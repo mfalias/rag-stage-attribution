@@ -1,0 +1,91 @@
+# rag-stage-attribution
+
+Retrieval measured on its own terms, against a frozen relevance set, before any
+generation-quality claim is made — and every failed answer attributed to a
+stage: the passage was not retrieved, or it was retrieved and the model did not
+use it.
+
+**How this differs from [text-to-sql-eval-harness](https://github.com/mfalias/text-to-sql-eval-harness):**
+that project measures an LLM system end-to-end against ground truth. This one
+isolates the retrieval stage, scores it against relevance labels, and only then
+asks what generation did with what it was given.
+
+## Status
+
+**Early. Nothing here is finished, and no retrieval number exists yet.**
+
+| Milestone | State |
+|---|---|
+| Corpus fetched, checksummed, manifest committed | **partial** — corpus and manifest done; see below |
+| Relevance set, labelling protocol, frozen suites | not started |
+| Retrieval measured against a stated baseline | not started |
+| Stage attribution and the endpoint | not started |
+
+## The corpus
+
+**US Federal Register, 2024 Q1** — 6,835 documents, 21.2M words, fetched from the
+[govinfo Bulk Data Repository](https://www.govinfo.gov/bulkdata) and spanning 114
+distinct agencies.
+
+```
+python3 scripts/fetch_corpus.py fetch     # download, extract, write the manifest
+python3 scripts/fetch_corpus.py verify    # re-derive every checksum, non-zero on drift
+```
+
+The corpus itself is **not tracked**. `manifests/corpus-manifest.json` carries a
+SHA-256 for every document plus a `corpus_sha256` over the sorted `(id, sha256)`
+pairs, so a rebuild is checkable rather than assumed. `verify` re-derives all
+6,835 checksums from disk and compares — the check is executable, not a claim in
+prose.
+
+**Three properties chosen deliberately:**
+
+- **The slice is a frozen historical quarter.** Those issues are published and
+  will not change, so the corpus cannot drift underneath the relevance labels.
+- **The fetch is anonymous.** `api.govinfo.gov` returns HTTP 401
+  `API_KEY_MISSING` without a registered key; the Bulk Data Repository serves the
+  same material over plain HTTPS. A stranger with a clean checkout can run the
+  fetch with no credentials. `scripts/fetch_corpus.py` must not be ported to the
+  API — that would silently break this for everyone who does not hold a key.
+- **Extraction is text-only, and the exclusion is counted.** Federal Register
+  issues are US Government works and not copyrightable, but two carve-outs sit
+  inside them: publications may embed third-party material included by
+  permission, and GPO licenses many images non-exclusively. Text-only extraction
+  is what makes the public-domain claim true of what this repository actually
+  holds. **2,200 graphic elements across 234 documents were dropped**, recorded
+  per document in the manifest. Full record: [docs/corpus-licence.md](docs/corpus-licence.md).
+
+## Why the corpus is this one
+
+Four candidates were licence-checked from source before selection. Two were
+declined on fit rather than licence, and one was eliminated on a check that a
+licence review alone would have passed:
+
+| Candidate | Licence | Outcome |
+|---|---|---|
+| **Federal Register (govinfo)** | public domain | **chosen** |
+| arXiv abstracts | CC0 1.0 (metadata only) | declined — an abstract is a single passage with nothing to chunk |
+| Wikipedia | CC BY-SA 4.0 + GFDL | declined — every embedding model is pretrained on it, so recall figures carry a permanent inflation caveat |
+| Stack Exchange | CC BY-SA 4.0 | **eliminated** — dumps went behind a login in 2024; a stranger cannot run the fetch |
+
+Stack Exchange was the strongest fit on structure, being the only candidate with
+natural query–answer pairs. It passed the licence check and failed on anonymous
+fetchability, which is why both checks are required rather than one.
+
+A measured check settled the corpus shape: govinfo's Bill Summaries collection
+was sampled first and is **arXiv-shaped** — median 255 words, only 3.1% of
+documents over 500 words. The Federal Register runs a median of 829 words with
+**72.9% over 500** and 22.6% over 2,000, which is the difference between a corpus
+with passages to retrieve and a corpus of one-passage documents.
+
+## Not in scope
+
+No fine-tuning, no vector database as infrastructure, no chat UI, no multi-hop or
+agentic retrieval in v1, no leaderboard attempt, and no LLM judge as the primary
+scorer for either retrieval or attribution. Domain-neutral by design: no clinical
+or patient corpus.
+
+## Licence
+
+Code in this repository is licensed under Apache-2.0. The corpus is not
+redistributed here; see [docs/corpus-licence.md](docs/corpus-licence.md).
