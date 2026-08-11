@@ -36,6 +36,14 @@ quiet corruption: it is hand-made, it determines every number here, and the
 author of the retriever must not also be the quiet author of the fixture that
 flatters it.
 
+*Clarified 2026-08-12, because the two-phase pool would otherwise read as a
+contradiction of this rule.* **The freeze happens once, after pooling phase 2**
+— see [docs/labelling-protocol.md](docs/labelling-protocol.md) §4. Phase 2 is
+**construction, not editing**: both phases were declared before either had run,
+and the top-up adds only documents a second retriever newly surfaces. What this
+rule forbids is changing membership *after* the freeze, or in response to a
+number. Neither describes phase 2.
+
 **`holdout` is never touched during tuning.** Every use is logged with date and
 reason in `docs/holdout-log.md`.
 

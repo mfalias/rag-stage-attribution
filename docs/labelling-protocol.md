@@ -1,0 +1,202 @@
+# Labelling protocol
+
+**Written 2026-08-12, before any query exists and before any label is written.**
+That ordering is the criterion, not a courtesy: a protocol written after
+labelling describes what was done rather than constraining it, and the relevance
+set is the artefact every number in this project rests on.
+
+This document satisfies Now #1's third acceptance criterion. It gates the
+second — no labelling starts until this is committed.
+
+---
+
+## 1. What is being labelled
+
+A **judgement** is a `(query, document, label)` triple. The corpus is the frozen
+Federal Register 2024 Q1 slice: 6,835 documents, `corpus_sha256` recorded in
+`manifests/corpus-manifest.json`. A judgement is only valid against that
+corpus digest; if the corpus changes, every judgement is void.
+
+**Bars, both of which must be met:**
+
+| | Bar | Why this number |
+|---|---|---|
+| Judgements | **≥150** query–document pairs | The plan's original bar |
+| Queries | **≥50** distinct hand-written queries | Amended 2026-08-12. Queries, not pairs, are the denominator of recall@k, nDCG@k and the McNemar comparison in Now #2. At pool depth 10 the pair bar alone is satisfiable with 15 queries, which cannot support any of those statistics |
+
+At 50 queries and pool depth 10 the phase-1 sheet holds **up to 500 rows**. That
+is the real labelling effort, stated here so it is sized before it is started
+rather than discovered halfway.
+
+## 2. Who writes the queries, and who labels
+
+**Every query is hand-written by MF.** Not drafted by a model and adjudicated,
+not lifted from corpus text, not taken from a benchmark. The standing rule in
+`CLAUDE.md` gives three independent reasons; this section records the operational
+consequence and the precedent behind it.
+
+**The precedent is a paid-for one, not a hypothetical.** In
+`text-to-sql-eval-harness`, 114 failure labels were model-drafted and
+human-adjudicated. That project's criterion 3 closed **NOT MET on provenance
+independently of its number** — the labels missed the *hand-labelled* wording,
+and a separate 30-row genuinely hand-labelled set had to be built afterwards to
+get a single provenance-clean figure. Repeating that shortcut here would close
+this criterion NOT MET on exactly the same ground.
+
+**Claude's role is bounded and stated:** the pooling machinery, this protocol,
+the blank sheet, and the analysis of completed labels. Claude does not author
+queries, does not assign labels, and does not see a draft query before it is
+committed. That last clause matters — a model-authored specimen query cannot be
+un-seen by whoever writes the real ones, so the contamination would be
+irreversible rather than merely recorded.
+
+**Labelling is single-rater.** MF is the only labeller. Section 7's agreement
+check is therefore **intra-rater and must never be reported as inter-rater** —
+the same distinction that `text-to-sql-eval-harness` recorded when its 90.0%
+convergence figure turned out to measure one person against themselves.
+
+## 3. The relevance scale
+
+Three grades, because Now #2 commits to **nDCG@k**, which is a graded metric and
+collapses to a near-duplicate of recall ordering under binary labels.
+
+| Label | Name | Definition |
+|---|---|---|
+| **2** | Fully relevant | The document contains the passage that answers the query. A reader could answer from this document alone |
+| **1** | Partially relevant | On-topic and bearing on the query, but a reader could **not** answer from this document alone — background, a cross-reference, a related action, or part of the answer |
+| **0** | Not relevant | Off-topic, or the query's terms appear only incidentally |
+
+**Decision rules, applied in order:**
+
+1. **Judge the document, not the retriever.** Whether a document *should* have
+   been retrieved is not the question. Whether it answers the query is.
+2. **Judge on content, not on prominence.** A document that answers the query in
+   one paragraph of forty pages is a **2**. Length, agency, and document type
+   carry no weight.
+3. **Term overlap is not relevance.** A document that repeats the query's words
+   while addressing a different matter is a **0**. This is the failure mode a
+   lexical pool actively selects for, so expect it and label it honestly.
+4. **A document listing the topic only as a cross-reference is a 1, never a 2** —
+   it points at the answer, it does not contain it.
+5. **When torn between 1 and 2, ask whether a reader could stop here.** If yes,
+   2. If they would need another document, 1.
+6. **When genuinely undecidable, label it and say why in `notes`.** Do not skip
+   the row. A skipped row is an unrecorded judgement; a noted one is evidence.
+
+### Every label of 2 records its answering passage
+
+The `answering_passage` column takes a short verbatim quote — one sentence is
+enough — locating the text that answers the query. **Required for every 2,
+optional for 1, left empty for 0.**
+
+This is not bookkeeping. Now #3 defines `retrieval_miss` as *"the answering
+passage was not in the retrieved set"*, so without a recorded passage that rule
+has no ground truth to compute against. Captured now it costs a copy-paste;
+reconstructed later it costs re-reading every judged document.
+
+## 4. How candidates are chosen — two phases, declared before either runs
+
+The corpus holds 6,835 documents. Exhaustive judgement is unreachable by hand,
+and the standing rule forbids the cheap shortcut of writing a query from a
+document. So candidates are **pooled by retriever**, as TREC does.
+
+**The cost of pooling, stated up front: a relevant document that no pooling
+system surfaces can never be labelled relevant, so measured recall is bounded by
+the pool rather than by the corpus.** Every recall figure this project publishes
+inherits that ceiling.
+
+**Phase 1 — BM25, depth 10.** `scripts/pool_candidates.py pool`. Lexical,
+deterministic, $0, and needs no embedding model — so labelling starts without
+waiting on a choice that is still open.
+
+**Phase 2 — dense retriever, depth 10, newly-surfaced documents only.** Run once
+the embedding model is chosen, with `--exclude` pointing at the completed phase-1
+labels so no pair is judged twice.
+
+**Both phases are declared here, before either has run, and the freeze happens
+after phase 2.** A BM25-only pool would bias every later baseline-versus-dense
+comparison toward the lexical side, because the dense retriever would be scored
+against candidates BM25 chose. Declaring phase 2 in advance is what keeps the
+top-up from looking like a set edited after seeing a number.
+
+**Parameters are pinned in the script, not passed at the call site**:
+BM25 `k1=1.2`, `b=0.75`, depth 10, shuffle seed 20260812. Changing any of them
+changes which documents get labelled. Treat a change as a recorded decision and
+a re-pool, never as a tweak — and note that **depth may only be changed before
+the first label is written**. Reducing depth to 5 halves the effort and lowers
+the recall ceiling by the same act; that trade is the reason the number is fixed
+in advance rather than settled once the numbers are in view.
+
+## 5. The sheet, and what it withholds
+
+`labels/labelling-sheet-*.csv`, one row per candidate pair, with:
+
+- **Rank and score removed**, and rows **shuffled within each query** under seed
+  20260812. Showing the retriever's ordering to the person judging relevance
+  anchors the judgement to the thing being measured. Same reasoning as
+  `text-to-sql-eval-harness`, whose review file withheld the engine's label.
+- Document `agency`, `type`, `issue` and `subject` from the manifest, plus the
+  path to the text, so a judgement is made against the document rather than
+  against its title.
+
+Fill `label`, `answering_passage` and `notes`. Change nothing else — `query_id`
+and `doc_id` are the join keys.
+
+## 6. Freezing
+
+Once phase 2 labelling is complete:
+
+1. Labels are consolidated into `labels/relevance-labels.jsonl`.
+2. Queries are split into **`dev`** and **`holdout`**, disjoint by construction,
+   each committed with its content hash.
+3. The split is by **query**, never by pair — splitting pairs would put the same
+   query on both sides and leak the tuning set into the held-out one.
+4. `holdout` is untouched during tuning. Every use is logged with date and reason
+   in `docs/holdout-log.md`, on project 2's pattern.
+
+**After the freeze, membership is fixed.** A label that turns out wrong is
+corrected in `docs/label-corrections.md` with the date, the old label, the new
+one and the reason — never silently, and never because it improved a number.
+
+## 7. The agreement check
+
+**≥30 pairs re-labelled**, per Now #1's criterion.
+
+- **Selection:** random sample of judged pairs, **seed fixed and recorded before
+  the draw**, on project 3's hand-check precedent.
+- **Blind:** the re-labelling sheet withholds the original label. A visible prior
+  label measures memory, not agreement.
+- **Washout:** at least 7 days after the original judgement.
+- **Reported as two figures, not one:** exact three-way agreement, *and*
+  agreement after collapsing {1,2} → relevant. The gap between them is the
+  measurement — it says whether disagreement is about relevance at all or only
+  about degree. Reporting only the exact figure repeats
+  `text-to-sql-eval-harness`'s single-primary-label trap, where co-occurring
+  structure was invisible until the labels were re-cut.
+- **Intra-rater**, and labelled as such wherever the figure appears.
+
+**No agreement threshold gates the freeze.** The criterion requires the rate be
+*computed and committed*, not that it clear a bar. A threshold here would create
+pressure to relabel toward agreement, which is precisely the quiet corruption
+this protocol exists to prevent.
+
+## 8. Provenance record
+
+`labels/provenance.md`, written when labelling completes, stating: who wrote the
+queries, who assigned the labels, the dates, what Claude did and did not touch,
+and the pooling systems used. Written as a record rather than an attestation of
+quality.
+
+## 9. What this protocol cannot establish
+
+Stated so no later reader has to infer it:
+
+- **It cannot establish that the relevance judgements are correct**, only that
+  they were made under stated rules by a stated person and are reproducible.
+- **The agreement figure is intra-rater**, so it measures consistency, not
+  validity. A consistently wrong labeller scores well on it.
+- **Recall is bounded by the pool**, per section 4, in a way no amount of
+  labelling effort inside the pool can fix.
+- **Fifty queries is a small evaluation set.** Per-query statistics will have
+  wide intervals, which is why Now #2 commits to paired comparison with named
+  moved queries rather than to an aggregate delta.

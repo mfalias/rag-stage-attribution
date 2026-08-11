@@ -1,0 +1,50 @@
+// queries.template.jsonl -- copy to suites/queries.jsonl and write the queries by hand.
+//
+// EVERY QUERY IN THIS FILE IS HAND-WRITTEN BY A PERSON.
+// Not drafted by a model, not lifted from corpus text, not taken from a
+// benchmark. See docs/labelling-protocol.md section 2 for why, and for what
+// happened in text-to-sql-eval-harness when a comparable set was model-drafted.
+//
+// This template is deliberately empty of example queries. A specimen written
+// here would be a model-authored query sitting in the repository, and it cannot
+// be un-seen by whoever writes the real ones.
+//
+// FORMAT -- one JSON object per line, lines starting with // are ignored:
+//
+//   {"query_id": "q001", "query": "<your question, in your own words>"}
+//
+// query_id must be unique. Zero-padded q001..q0NN keeps the sort order sane.
+//
+// BARS (docs/labelling-protocol.md section 1):
+//   - at least 50 distinct queries
+//   - which at pool depth 10 yields up to 500 pairs, comfortably over the 150 bar
+//
+// WHAT MAKES A USABLE QUERY HERE -- properties, not examples:
+//
+//   1. A real information need. Something a person might actually want to know
+//      about US federal regulatory activity in the first quarter of 2024.
+//   2. Answerable from a document, not from the corpus as a whole. "How many
+//      rules mention X" is a corpus statistic, not a retrieval query.
+//   3. Written before you look at any document. If you write a query after
+//      reading a document, that document is guaranteed to answer it and the
+//      relevance judgement is manufactured -- the exact failure the standing
+//      rule blocks.
+//   4. Specific enough that a wrong document is recognisably wrong. A query so
+//      broad that half the corpus is partially relevant measures nothing.
+//   5. Varied across agencies and across document types (RULE, PRORULE,
+//      NOTICE, PRESDOCU). A set concentrated in one agency measures retrieval
+//      on one writing style.
+//   6. Some queries should be hard. A set where the first BM25 hit is always
+//      correct cannot distinguish a good retriever from a bad one -- and
+//      cannot show a hybrid beating a baseline, which is Now #2's whole point.
+//   7. Phrased as you would actually ask it. Do not pre-translate into keywords;
+//      keyword-shaped queries flatter the lexical baseline by construction.
+//
+// It is fine, and expected, that some queries turn out to have no relevant
+// document in the corpus. Those are kept, not deleted -- a query with no
+// relevant document is a real retrieval case, and deleting it after seeing the
+// pool is editing the set to improve a number.
+//
+// When the file is ready:
+//   python3 scripts/pool_candidates.py pool
+// then label labels/labelling-sheet-bm25.csv per docs/labelling-protocol.md.

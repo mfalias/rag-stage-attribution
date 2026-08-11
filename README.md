@@ -17,7 +17,7 @@ asks what generation did with what it was given.
 | Milestone | State |
 |---|---|
 | Corpus fetched, checksummed, manifest committed | **partial** — corpus and manifest done; see below |
-| Relevance set, labelling protocol, frozen suites | not started |
+| Relevance set, labelling protocol, frozen suites | **partial** — protocol written and pooling built; **no query written, no label assigned** |
 | Retrieval measured against a stated baseline | not started |
 | Stage attribution and the endpoint | not started |
 
@@ -54,6 +54,34 @@ prose.
   is what makes the public-domain claim true of what this repository actually
   holds. **2,200 graphic elements across 234 documents were dropped**, recorded
   per document in the manifest. Full record: [docs/corpus-licence.md](docs/corpus-licence.md).
+
+## The relevance set
+
+**Not built yet.** The protocol that governs it is written and committed first,
+deliberately — [docs/labelling-protocol.md](docs/labelling-protocol.md). A
+protocol written after labelling describes what was done rather than
+constraining it, and the relevance set is the artefact every number here will
+rest on.
+
+```
+python3 scripts/pool_candidates.py pool      # score the corpus, emit candidates + a blank sheet
+python3 scripts/pool_candidates.py verify    # re-derive the pool, non-zero on drift
+```
+
+Three properties of the design worth stating before any number exists:
+
+- **Every query is hand-written by a person** — not drafted by a model and
+  adjudicated, not lifted from corpus text, not taken from a benchmark. A query
+  lifted from a document is one that document is guaranteed to answer, which
+  manufactures the judgement the protocol is supposed to make independently.
+- **Candidates are pooled by retriever, and the cost of that is stated rather
+  than buried**: a relevant document that no pooling system surfaces can never
+  be labelled relevant, so measured recall is bounded by the pool, not by the
+  corpus. Pooling runs in two declared phases — lexical now, dense once an
+  embedding model is chosen — and the suites freeze only after both.
+- **The labelling sheet withholds the retriever's ordering.** Rank and score are
+  removed and rows are shuffled under a fixed seed, so judgements are not
+  anchored to the thing being measured.
 
 ## Why the corpus is this one
 
