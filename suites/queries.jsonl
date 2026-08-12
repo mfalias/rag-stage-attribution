@@ -1,0 +1,121 @@
+// queries.template.jsonl -- copy to suites/queries.jsonl and write the queries by hand.
+//
+// EVERY QUERY IN THIS FILE IS HAND-WRITTEN BY A PERSON.
+// Not drafted by a model, not lifted from corpus text, not taken from a
+// benchmark. See docs/labelling-protocol.md section 2 for why, and for what
+// happened in text-to-sql-eval-harness when a comparable set was model-drafted.
+//
+// This template is deliberately empty of example queries. A specimen written
+// here would be a model-authored query sitting in the repository, and it cannot
+// be un-seen by whoever writes the real ones.
+//
+// FORMAT -- one JSON object per line, lines starting with // are ignored:
+//
+//   {"query_id": "q001", "query": "<your question, in your own words>"}
+//
+// query_id must be unique. Zero-padded q001..q0NN keeps the sort order sane.
+//
+// BARS (docs/labelling-protocol.md section 1):
+//   - at least 50 distinct queries
+//   - which at pool depth 10 yields up to 500 pairs, comfortably over the 150 bar
+//
+// WHAT MAKES A USABLE QUERY HERE -- properties, not examples:
+//
+//   1. A real information need. Something a person might actually want to know
+//      about US federal regulatory activity in the first quarter of 2024.
+//   2. Answerable from a document, not from the corpus as a whole. "How many
+//      rules mention X" is a corpus statistic, not a retrieval query.
+//   3. Not derived from any document. Writing a query after reading a document
+//      -- or after reading its subject line in the manifest, or after searching
+//      the corpus for the topic -- manufactures the relevance judgement, because
+//      that document is then guaranteed to answer it.
+//      This is about derivation, not ignorance: you SHOULD know roughly what is
+//      in the corpus. docs/corpus-overview.md gives you that at the aggregate
+//      level -- agencies, types, date range, lengths -- with no per-document
+//      description in it. See labelling-protocol.md section 2a for the full line.
+//   4. Specific enough that a wrong document is recognisably wrong. A query so
+//      broad that half the corpus is partially relevant measures nothing.
+//   5. Varied across agencies and across document types (RULE, PRORULE,
+//      NOTICE, PRESDOCU). A set concentrated in one agency measures retrieval
+//      on one writing style.
+//   6. Some queries should be hard. A set where the first BM25 hit is always
+//      correct cannot distinguish a good retriever from a bad one -- and
+//      cannot show a hybrid beating a baseline, which is Now #2's whole point.
+//   7. Phrased as you would actually ask it. Do not pre-translate into keywords;
+//      keyword-shaped queries flatter the lexical baseline by construction.
+//
+// It is fine, and expected, that some queries turn out to have no relevant
+// document in the corpus. Those are kept, not deleted -- a query with no
+// relevant document is a real retrieval case, and deleting it after seeing the
+// pool is editing the set to improve a number.
+//
+// ONE TOKENIZER GOTCHA, because it silently collapses queries:
+//   Single-character tokens are DROPPED. "section 5" and "section 8" both
+//   reduce to ("section",) and are the same query to every retriever here.
+//   Multi-character numbers survive: "section 50", "part 121", "2024" are fine.
+//   The validator fails this as a duplicate rather than letting it through.
+//
+// WORKFLOW -- you can run all of this yourself; none of it needs Claude:
+//
+//   1. cp suites/queries.template.jsonl suites/queries.jsonl
+//      (keep these // lines if you like -- the loader skips them)
+//   2. Append one JSON object per line as you write.
+//   3. python3 scripts/validate_queries.py
+//      Reports by query_id and diagnostic only -- it NEVER prints query text,
+//      which is asserted by a test, so the output is safe to paste to anyone.
+//      FAIL blocks; WARN is a heuristic worth a look and blocks nothing.
+//   4. python3 scripts/pool_candidates.py pool
+//   5. Label labels/labelling-sheet-bm25.csv per docs/labelling-protocol.md.
+//
+// 50 Queries below:
+{"query_id": "q001", "query": "What is National Aeronautics and Space Administration (NASA) now doing regarding communication efforts and ethics?"}
+{"query_id": "q002", "query": "What are the applicant eligibility and veterans preference NASA applicants must answer specific to questions regarding their status to determine hiring?"}
+{"query_id": "q003", "query": "How does NASA define and distinguish between a Grant, a Cooperative Agreement, and a Contract?"}
+{"query_id": "q004", "query": "What are the core components of a NASA Notice of Funding Opportunity (NOFO)?"}
+{"query_id": "q005", "query": "What environmental and safety questions must proposers answer during submission for NASA related projects?"}
+{"query_id": "q006", "query": "How is the National Weather Service (NWS) structured and directed?"}
+{"query_id": "q007", "query": "What are the core components of weather research and forecasting innovation under NWS?"}
+{"query_id": "q008", "query": "How are commercial weather data and satellite systems regulated by NWS?"}
+{"query_id": "q009", "query": "What are the operational criteria for NWS office modernization?"}
+{"query_id": "q010", "query": "What specific research and reporting mandates apply to precipitation and agriculture under NWS?"}
+{"query_id": "q011", "query": "How does the Postal Service Reform Act of 2022 (PSRA) impact U.S. Postal Service (USPS) financial stability and operations?"}
+{"query_id": "q012", "query": "What are the key differences in legal requirements and costs between USPS and private competitors?"}
+{"query_id": "q013", "query": "How does USPS plan to pay for its unfunded liabilities and debt?"}
+{"query_id": "q014", "query": "What governance and structural questions are raised regarding the future of the USPS?"}
+{"query_id": "q015", "query": "What are the primary cost drivers and challenges limiting USPS’s ability to respond to market changes?"}
+{"query_id": "q016", "query": "What are common U.S. Department of Veterans Affairs (VA) federal work and hiring interview questions?"}
+{"query_id": "q017", "query": "Regarding VA Health Care, what are key eligibility criteria, enrollment processes, and the scope of medical benefits for veterans?"}
+{"query_id": "q018", "query": "Under the Vietnam Era Veterans' Readjustment Assistance Act (VEVRAA), federal contractors must implement what specific employment regulations?"}
+{"query_id": "q019", "query": "What are the requirements for Veteran Service Organizations (VSO) to receive grants from the Department of Veterans Affairs (VA) or other agencies?"}
+{"query_id": "q020", "query": "How do special authorities like the Veterans Recruitment Appointment (VRA) or Veterans Employment Opportunity Act (VEOA) differ from standard competitive hiring?"}
+{"query_id": "q021", "query": "What is the Social Security Fairness Act by the Social security Administration (SSA) and who does it help?"}
+{"query_id": "q022", "query": "How does the Ticket to Work Program assist disability beneficiaries?"}
+{"query_id": "q023", "query": "What are Section 218 Agreements between States and the SSA?"}
+{"query_id": "q024", "query": "How is Substantial Gainful Activity (SGA) defined by the SSA?"}
+{"query_id": "q025", "query": "What are the key policy documents governing SSA operations?"}
+{"query_id": "q026", "query": "What is the purpose of the U.S. Department of Agriculture (USDA)?"}
+{"query_id": "q027", "query": "How does the USDA regulate biotechnology products?"}
+{"query_id": "q028", "query": "How does a product become certified as ORGANIC by USDA?"}
+{"query_id": "q029", "query": "How does the USDA address agricultural labor shortages and worker conditions?"}
+{"query_id": "q030", "query": "What are the USDA’s key responsibilities regarding rural development and tribal lands?"}
+{"query_id": "q031", "query": "How does the EPA define and regulate Waters of the United States under the Clean Water Act?"}
+{"query_id": "q032", "query": "What are the primary federal laws governing air quality and pollution control?"}
+{"query_id": "q033", "query": "How does the EPA manage hazardous waste and contaminated land remediation?"}
+{"query_id": "q034", "query": "What is the role of the EPA in environmental impact assessments for federal projects?"}
+{"query_id": "q035", "query": "How does the EPA enforce regulations on chemical substances and pesticides?"}
+{"query_id": "q036", "query": "What are some regulatory powers of the Centers for Disease Control and Prevention (CDC)?"}
+{"query_id": "q037", "query": "What CDC programs are authorized under the Public Health Service Act (PHSA)?"}
+{"query_id": "q038", "query": "How does the CDC balances its role as the nation's lead agency for health promotion against its limited capacity to enforce public health regulations?"}
+{"query_id": "q039", "query": "How do CDC funds support state and local health departments, data modernization efforts, and initiatives such as the Public Health Infrastructure Grant program?"}
+{"query_id": "q040", "query": "What authority does the CDC have to issue public health orders regarding international travel and entry restrictions?"}
+{"query_id": "q041", "query": "How does the Federal Aviation Administration (FAA) Reauthorization Act of 2024 impact staffing and safety oversight?"}
+{"query_id": "q042", "query": "What are the primary safety regulations and certification standards enforced by the FAA?"}
+{"query_id": "q043", "query": "How is the FAA funding and managing airport development and modernization projects?"}
+{"query_id": "q044", "query": "What regulations govern commercial space transportation and emerging technologies like drones?"}
+{"query_id": "q045", "query": "How does the FAA address aviation cybersecurity and international safety cooperation?"}
+{"query_id": "q046", "query": "What specific products does the (Food and Drug Administration) FDA regulate to ensure public health?"}
+{"query_id": "q047", "query": "How does the FDA conduct the review and approval process for new human drugs and medical devices?"}
+{"query_id": "q048", "query": "What enforcement authorities does the FDA possess under laws like the Food Safety Modernization Act (FSMA)?"}
+{"query_id": "q049", "query": "How does the FDA utilize regulatory science to resolve scientific challenges?"}
+{"query_id": "q050", "query": "What FDA initiatives support the development of standards for emerging technologies in toxicology and applied nutrition?"}
+
