@@ -163,6 +163,35 @@ comparison toward the lexical side, because the dense retriever would be scored
 against candidates BM25 chose. Declaring phase 2 in advance is what keeps the
 top-up from looking like a set edited after seeing a number.
 
+### Measured property of the phase-1 pool: it leans long
+
+*Recorded 2026-08-12, after the pool was built and before any label was written.*
+
+| | Median words |
+|---|---|
+| Corpus (6,835 documents) | **829** |
+| Pooled documents (334 distinct) | **3,000** |
+
+**A 3.6× skew.** BM25's `b=0.75` normalizes for length partially, and this corpus
+spans 51 to 648,112 words, so partial is not enough. One 232,314-word proposed
+rule appears in **7 of 50** query pools. 500 pairs draw on 334 distinct
+documents; 239 of those appear in exactly one pool.
+
+**The parameters were not changed in response.** `b=0.75` is the standard default
+and was fixed blind, before any query existed. Re-tuning it having seen the pool
+it produced would be tuning against observed output — the *"before the first
+label"* window exists to correct decisions made blind, not to react to results.
+Depth 10 was likewise kept (MF, 2026-08-12) with the effort cost accepted.
+
+**Consequences, both stated rather than left to surface later:**
+
+- **The label set will lean lexically long**, which compounds the pool ceiling
+  above rather than sitting beside it. Any recall figure carries both.
+- **This is a further argument for phase 2, not merely a caveat.** A dense
+  retriever has different length behaviour, so the top-up will surface documents
+  this pool structurally under-reaches — which is exactly what a second pooling
+  system is for.
+
 **Parameters are pinned in the script, not passed at the call site**:
 BM25 `k1=1.2`, `b=0.75`, depth 10, shuffle seed 20260812. Changing any of them
 changes which documents get labelled. Treat a change as a recorded decision and
