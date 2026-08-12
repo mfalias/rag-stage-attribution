@@ -138,6 +138,78 @@ passage was not in the retrieved set"*, so without a recorded passage that rule
 has no ground truth to compute against. Captured now it costs a copy-paste;
 reconstructed later it costs re-reading every judged document.
 
+## 3a. Judging a long document — searching it is not derivation
+
+*Added 2026-08-12, raised by MF before labelling began. The protocol addressed
+where a query may come from and said nothing about how a document may be read.*
+
+**The short answer: search it freely. That is not derivation, and it cannot
+become derivation.**
+
+**Derivation is temporally closed, and git proves it.** The 50 queries were
+committed at `ca11c06` **before** the pool ran at `24749da`. No query can be
+derived from a document that had not been selected when the query was written.
+§2a governs where a query comes from; once the queries are frozen and the
+ordering is on record, nothing done while labelling can reach back and
+contaminate them. This is the same structure that makes a pre-registered
+analysis plan safe to execute against data.
+
+**But the question exposed three real risks that are not derivation**, and they
+matter more than the one it was asked about. 124 of the 334 pooled documents run
+over 5,000 words, accounting for **214 of the 500 judgements** — so this is not
+an edge case about one 232k-word outlier.
+
+### The one that damages the measurement: search-term bias
+
+**If you search a document using the query's own words, you find lexical matches
+— which is exactly what BM25 already found.** A document that answers the query
+in *different* words gets labelled 0, and the label set then agrees with the
+lexical baseline by construction. That **inflates the baseline and understates
+the dense retriever**, which is precisely the comparison this project exists to
+make. It compounds the pool's length skew rather than sitting beside it.
+
+**Rule: for each key concept in the query, try at least one alternative
+phrasing** before concluding the document does not answer it. Regulatory prose
+is unusually prone to this — agencies write *"issuance"* for *"publication"*,
+*"person"* for *"company"*, and name a statute where a reader would name a topic.
+**When the answering passage uses words the query does not, say so in `notes`.**
+Those cases are the most valuable rows in the set: they are exactly where a
+lexical retriever fails and a dense one should not.
+
+### Use the document's own structure first
+
+**305 of 334 pooled documents (91%) carry a `SUMMARY` header near the top**, and
+114 of the 124 long ones (92%) do — verified against the extracted text, not
+assumed from Federal Register conventions. Read it before searching. `ACTION`
+(91%) and `DATES` (87%) are similarly reliable. For a long rule the summary
+usually settles grade 0 versus not-0 on its own.
+
+### A stopping rule, because "not found" means different things
+
+Without one, *"I searched and did not find it"* is near-exhaustive on a
+600-word notice and a thin sample on a 232,000-word rule — **the same label
+carrying two different claims, silently.**
+
+For any document **over 5,000 words** labelled **0**, record in `notes` the
+search terms you actually tried. That makes the negative auditable rather than
+an assertion, it is the same discipline as counting the excluded graphics rather
+than asserting text-only extraction, and it is scoped to the 214 judgements
+where it carries information. Below 5,000 words, no note is needed.
+
+**Time-box: if a single judgement exceeds roughly ten minutes, label it on best
+available evidence and note that the judgement was time-boxed.** A rushed label
+that says it was rushed is usable evidence. A rushed label indistinguishable
+from a careful one is not.
+
+### Effort asymmetry, named so it can be resisted
+
+A long document is expensive to judge, which creates quiet pressure to label it
+0 and move on. **That would bias long documents toward non-relevant — the
+opposite direction to the pool's length skew, which means it partially masks the
+skew and makes it harder to detect.** No mechanism can prevent this; naming it
+is the mitigation, and the search-term notes above are what make it visible
+afterwards.
+
 ## 4. How candidates are chosen — two phases, declared before either runs
 
 The corpus holds 6,835 documents. Exhaustive judgement is unreachable by hand,
