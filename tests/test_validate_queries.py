@@ -233,7 +233,8 @@ def test_overlap_is_clean_when_no_run_matches(tmp_path):
     assert vq.check_corpus_overlap(queries, corpus, ngram=6) == []
 
 
-def test_overlap_counts_occurrences(tmp_path):
+def test_overlap_reports_the_occurrence_count(tmp_path):
+    """The count must survive into the message -- it is what the reader judges on."""
     corpus = tmp_path / "corpus"
     corpus.mkdir()
     run = "alpha bravo charlie delta echo foxtrot"
@@ -241,7 +242,7 @@ def test_overlap_counts_occurrences(tmp_path):
     queries = [{"query_id": "q001", "query": run, "line": 1}]
     findings = vq.check_corpus_overlap(queries, corpus, ngram=6)
     assert len(findings) == 1
-    assert "2 occurrences" in findings[0]
+    assert "2 times" in findings[0]
 
 
 def test_tokenizer_is_shared_with_the_pooler():
@@ -260,3 +261,48 @@ def test_non_object_lines_fail(tmp_path, bad):
     queries, errors = vq.read_queries(path)
     assert queries == []
     assert errors
+
+
+# --- occurrence count inverts the meaning of an overlap ---------------------
+
+
+def _overlap_finding(tmp_path, repeats):
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    run = "alpha bravo charlie delta echo foxtrot"
+    (corpus / "doc-a.txt").write_text(" zulu ".join([run] * repeats))
+    queries = [{"query_id": "q001", "query": run, "line": 1}]
+    findings = vq.check_corpus_overlap(queries, corpus, ngram=6)
+    assert len(findings) == 1
+    return findings[0]
+
+
+def test_rare_overlap_is_called_distinctive(tmp_path):
+    assert "DISTINCTIVE" in _overlap_finding(tmp_path, 1)
+
+
+def test_common_overlap_is_called_boilerplate(tmp_path):
+    finding = _overlap_finding(tmp_path, vq.COMMON_OCCURRENCES + 5)
+    assert "boilerplate" in finding
+    assert "DISTINCTIVE" not in finding
+
+
+def test_middling_overlap_is_neither(tmp_path):
+    finding = _overlap_finding(tmp_path, vq.RARE_OCCURRENCES + 2)
+    assert "uncommon" in finding
+    assert "DISTINCTIVE" not in finding and "boilerplate" not in finding
+
+
+def test_findings_are_sorted_rarest_first(tmp_path):
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    rare = "alpha bravo charlie delta echo foxtrot"
+    common = "golf hotel india juliet kilo lima"
+    (corpus / "doc-a.txt").write_text(rare + " zulu " + " yankee ".join([common] * 40))
+    queries = [
+        {"query_id": "q_common", "query": common, "line": 1},
+        {"query_id": "q_rare", "query": rare, "line": 2},
+    ]
+    findings = vq.check_corpus_overlap(queries, corpus, ngram=6)
+    assert "q_rare" in findings[0], "rarest finding must sort first"
+    assert "q_common" in findings[1]

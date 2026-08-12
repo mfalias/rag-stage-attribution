@@ -62,6 +62,12 @@ MIN_QUERIES = 50
 # to catch a lifted clause.
 NGRAM = 6
 
+# Occurrence bands for a verbatim corpus run. A run found once or twice is a
+# distinctive passage and is the actual signature of lifting; a run found
+# hundreds of times is stock phrasing an author would write independently.
+RARE_OCCURRENCES = 2
+COMMON_OCCURRENCES = 20
+
 # Below this many tokens a query is usually a keyword string rather than a
 # stated information need.
 MIN_TOKENS = 4
@@ -197,12 +203,30 @@ def check_corpus_overlap(queries: list[dict], corpus_dir: Path, ngram: int) -> l
             if qid is not None:
                 hits[qid] = hits.get(qid, 0) + 1
 
-    return [
-        f"WARN  {qid}: contains a {ngram}-token run found verbatim in the corpus"
-        f" ({count} occurrence{'s' if count != 1 else ''})"
-        " -- check it was not lifted from a document"
-        for qid, count in sorted(hits.items())
-    ]
+    # Occurrence count inverts the meaning, which is the opposite of how a raw
+    # "found in the corpus" warning reads. A run appearing hundreds of times is
+    # stock regulatory phrasing that any author would produce independently. A
+    # run appearing once or twice is a distinctive passage, and that is what
+    # lifting actually looks like. Sorted rarest first, so the informative ones
+    # are at the top rather than buried among boilerplate.
+    findings = []
+    for qid, count in sorted(hits.items(), key=lambda kv: (kv[1], kv[0])):
+        plural = "s" if count != 1 else ""
+        if count <= RARE_OCCURRENCES:
+            verdict = (
+                f"DISTINCTIVE -- appears only {count} time{plural} in 6,835 documents."
+                " This is what lifting looks like; re-check this one against how you"
+                " wrote it"
+            )
+        elif count <= COMMON_OCCURRENCES:
+            verdict = f"uncommon ({count} occurrences) -- worth a glance"
+        else:
+            verdict = (
+                f"boilerplate ({count} occurrences) -- stock regulatory phrasing,"
+                " almost certainly not lifted"
+            )
+        findings.append(f"WARN  {qid}: {ngram}-token run found verbatim; {verdict}")
+    return findings
 
 
 def summarise(queries: list[dict]) -> list[str]:
