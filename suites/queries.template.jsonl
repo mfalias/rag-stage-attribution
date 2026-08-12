@@ -25,10 +25,14 @@
 //      about US federal regulatory activity in the first quarter of 2024.
 //   2. Answerable from a document, not from the corpus as a whole. "How many
 //      rules mention X" is a corpus statistic, not a retrieval query.
-//   3. Written before you look at any document. If you write a query after
-//      reading a document, that document is guaranteed to answer it and the
-//      relevance judgement is manufactured -- the exact failure the standing
-//      rule blocks.
+//   3. Not derived from any document. Writing a query after reading a document
+//      -- or after reading its subject line in the manifest, or after searching
+//      the corpus for the topic -- manufactures the relevance judgement, because
+//      that document is then guaranteed to answer it.
+//      This is about derivation, not ignorance: you SHOULD know roughly what is
+//      in the corpus. docs/corpus-overview.md gives you that at the aggregate
+//      level -- agencies, types, date range, lengths -- with no per-document
+//      description in it. See labelling-protocol.md section 2a for the full line.
 //   4. Specific enough that a wrong document is recognisably wrong. A query so
 //      broad that half the corpus is partially relevant measures nothing.
 //   5. Varied across agencies and across document types (RULE, PRORULE,
@@ -45,6 +49,20 @@
 // relevant document is a real retrieval case, and deleting it after seeing the
 // pool is editing the set to improve a number.
 //
-// When the file is ready:
-//   python3 scripts/pool_candidates.py pool
-// then label labels/labelling-sheet-bm25.csv per docs/labelling-protocol.md.
+// ONE TOKENIZER GOTCHA, because it silently collapses queries:
+//   Single-character tokens are DROPPED. "section 5" and "section 8" both
+//   reduce to ("section",) and are the same query to every retriever here.
+//   Multi-character numbers survive: "section 50", "part 121", "2024" are fine.
+//   The validator fails this as a duplicate rather than letting it through.
+//
+// WORKFLOW -- you can run all of this yourself; none of it needs Claude:
+//
+//   1. cp suites/queries.template.jsonl suites/queries.jsonl
+//      (keep these // lines if you like -- the loader skips them)
+//   2. Append one JSON object per line as you write.
+//   3. python3 scripts/validate_queries.py
+//      Reports by query_id and diagnostic only -- it NEVER prints query text,
+//      which is asserted by a test, so the output is safe to paste to anyone.
+//      FAIL blocks; WARN is a heuristic worth a look and blocks nothing.
+//   4. python3 scripts/pool_candidates.py pool
+//   5. Label labels/labelling-sheet-bm25.csv per docs/labelling-protocol.md.

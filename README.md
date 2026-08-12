@@ -64,6 +64,7 @@ constraining it, and the relevance set is the artefact every number here will
 rest on.
 
 ```
+python3 scripts/validate_queries.py          # check the hand-written queries, non-zero on failure
 python3 scripts/pool_candidates.py pool      # score the corpus, emit candidates + a blank sheet
 python3 scripts/pool_candidates.py verify    # re-derive the pool, non-zero on drift
 ```
@@ -82,6 +83,15 @@ Three properties of the design worth stating before any number exists:
 - **The labelling sheet withholds the retriever's ordering.** Rank and score are
   removed and rows are shuffled under a fixed seed, so judgements are not
   anchored to the thing being measured.
+
+`validate_queries.py` reports findings by `query_id` and diagnostic and **never
+prints query text** — a property asserted by a test, so the author can check
+private drafts and share the output freely. It flags runs of six or more tokens
+appearing verbatim in the corpus, which catches literal lifting; it cannot reach
+paraphrase or read-then-write, and says so rather than implying otherwise.
+[docs/corpus-overview.md](docs/corpus-overview.md) gives the aggregate shape of
+the corpus — agencies, types, dates, lengths — with no per-document description,
+so scope can be calibrated without reading into the collection.
 
 ## Why the corpus is this one
 

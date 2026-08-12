@@ -55,6 +55,50 @@ check is therefore **intra-rater and must never be reported as inter-rater** —
 the same distinction that `text-to-sql-eval-harness` recorded when its 90.0%
 convergence figure turned out to measure one person against themselves.
 
+## 2a. What may be consulted when writing a query
+
+*Added 2026-08-12, after the protocol's first version said only "written before
+you look at any document" and was silent on **metadata** — which is the line
+someone actually crosses by accident.*
+
+The rule is about **derivation, not ignorance**. Writing 50 queries with no idea
+what the corpus contains produces 50 queries with no relevant documents, which
+measures nothing. Standard IR practice — TREC included — has topic authors who
+know the collection. What is forbidden is deriving a query from a *document*.
+
+**Permitted:**
+
+- **Your own knowledge** of US federal regulatory activity: what agencies do,
+  what kinds of action the Federal Register carries, what a person might want to
+  know about early 2024.
+- **[docs/corpus-overview.md](corpus-overview.md)** — aggregate only. Agency
+  names with document counts, type counts, the date range, the length
+  distribution. It exists precisely so scope can be calibrated without opening a
+  document, and it is generated to contain no per-document description.
+
+**Not permitted:**
+
+- **The manifest's per-document `subject` lines.** A subject line is a one-line
+  summary of one document. A query written from it is a query that document is
+  guaranteed to answer — the same failure as lifting body text, weaker in form
+  and identical in effect. This is why `corpus-overview.md` omits them.
+- **Document text**, in whole or in part.
+- **Searching the corpus for a topic and then writing the query.** The query is
+  document-derived even when every word of it is yours, because the document
+  selected the topic. If you want to know whether a topic is represented, that
+  is what the pool tells you *after* the query is written and committed.
+
+**A query that turns out to have no relevant document is kept, not deleted.** It
+is a real retrieval case, and deleting it after seeing the pool is editing the
+set to improve a number — the one thing this protocol exists to prevent.
+
+**What enforcement reaches, stated plainly.** `scripts/validate_queries.py`
+flags any run of 6+ consecutive tokens appearing verbatim in the corpus, which
+catches literal lifting and nothing else. It cannot detect paraphrase, and it
+cannot detect read-then-write, which leaves no lexical trace at all. Those two
+rest on the author's discipline, and the protocol says so rather than implying
+the check covers them.
+
 ## 3. The relevance scale
 
 Three grades, because Now #2 commits to **nDCG@k**, which is a graded metric and
