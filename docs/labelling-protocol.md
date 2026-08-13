@@ -178,11 +178,28 @@ lexical retriever fails and a dense one should not.
 
 ### Use the document's own structure first
 
-**305 of 334 pooled documents (91%) carry a `SUMMARY` header near the top**, and
-114 of the 124 long ones (92%) do — verified against the extracted text, not
-assumed from Federal Register conventions. Read it before searching. `ACTION`
-(91%) and `DATES` (87%) are similarly reliable. For a long rule the summary
-usually settles grade 0 versus not-0 on its own.
+~~**305 of 334 pooled documents (91%) carry a `SUMMARY` header near the top**, and
+114 of the 124 long ones (92%) do~~ **→ CORRECTED 2026-08-13: 304 of 334 (91.0%)
+and 113 of 124 (91.1%).** Read it before searching. ~~`ACTION`
+(91%) and `DATES` (87%) are similarly reliable.~~ **→ RE-DERIVED 2026-08-13
+under the same predicate: `ACTION:` 304 of 334 (91.0%), unchanged; `DATES:` 283
+of 334 (84.7%), down from 87%** — still reliable, and all three rates are now
+printed by `pool_document_stats.py` on every run rather than quoted from a
+check nobody can repeat. For a long rule the summary usually settles grade 0
+versus not-0 on its own.
+
+**Why the figure moved by one, and why that is the smaller half of the
+correction.** The original check was run ad hoc and **its predicate was never
+written down**, so the number was not re-derivable — no matcher tried on
+2026-08-13 reproduces both original figures. It is now computed by
+`scripts/pool_document_stats.py` under a stated predicate: the literal uppercase
+`SUMMARY:` within the first 2,000 characters. Both halves of that matter.
+Extraction flows each document into a **single line**, so a line-anchored
+`^SUMMARY` matches nothing and would report zero; a **case-insensitive** match
+counts prose like *"provides summary descriptions"* as a header, which is how
+the count reaches 307 and 315. Each is pinned by a test. **The guidance is
+unchanged under every variant tried** (113–119 of 124 long documents, ≥91%) —
+what changed is that the number can now be recomputed instead of trusted.
 
 ### A stopping rule, because "not found" means different things
 
@@ -195,6 +212,16 @@ search terms you actually tried. That makes the negative auditable rather than
 an assertion, it is the same discipline as counting the excluded graphics rather
 than asserting text-only extraction, and it is scoped to the 214 judgements
 where it carries information. Below 5,000 words, no note is needed.
+
+**Which rows those are: look the `doc_id` up in `labels/doc-lengths.csv`**
+(`over_5000_words`, plus `has_summary_header` and the word count itself). Added
+2026-08-13, because until then this rule was **scoped to a threshold the
+labeller had no way to evaluate** — the sheet carries no length, so "over 5,000
+words" would have been judged by eye, applied unevenly, and with no way to tell
+afterwards which rows had been assessed against the real bar. The table is
+generated and re-checked by `scripts/pool_document_stats.py`; word counts come
+from the committed manifest rather than being recounted, so it cannot disagree
+with the corpus figures derived from it.
 
 **Time-box: if a single judgement exceeds roughly ten minutes, label it on best
 available evidence and note that the judgement was time-boxed.** A rushed label
@@ -286,6 +313,15 @@ in advance rather than settled once the numbers are in view.
 
 Fill `label`, `answering_passage` and `notes`. Change nothing else — `query_id`
 and `doc_id` are the join keys.
+
+**Document length is deliberately *not* a column here.** It lives in
+`labels/doc-lengths.csv`, joined on `doc_id` (added 2026-08-13). Two reasons.
+The blank sheet is committed as the state the labeller was presented with, and
+editing it after the fact destroys that record. And length is correlated with
+BM25's length normalisation — a weaker case than rank or score, since anyone
+opening the document can see how long it is, but weak enough to keep out of the
+per-row eyeline. Consulting it makes §3a's threshold exact; it does not put a
+number beside every judgement.
 
 ## 6. Freezing
 
