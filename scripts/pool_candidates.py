@@ -58,6 +58,9 @@ from pathlib import Path
 
 # --- configuration ----------------------------------------------------------
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import embeddings  # noqa: E402
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CORPUS_DIR = REPO_ROOT / "data" / "corpus"
 MANIFEST_PATH = REPO_ROOT / "manifests" / "corpus-manifest.json"
@@ -210,6 +213,49 @@ def score_corpus(queries: list[dict], doc_ids: list[str]) -> dict[str, list[tupl
     return ranked
 
 
+def score_corpus_dense(
+    queries: list[dict],
+    doc_ids: list[str],
+    store: "embeddings.EmbeddingStore",
+) -> dict[str, list[tuple[float, str]]]:
+    """Rank every document against every query by cosine similarity.
+
+    Returns the same shape as `score_corpus`, including the same tie-break, so
+    `build_pool` does not care which system produced the ranking.
+
+    **Both matrices come from the store, never from the API.** A vendor
+    embedding call is not promised to be bit-identical across invocations, so
+    re-embedding at pool or verify time would make the pool a function of when
+    it was built. Reading stored vectors makes it a function of an artefact that
+    is hashed, which is the property `verify` needs to be able to check.
+    """
+    if store.query_matrix is None or store.query_ids is None:
+        sys.exit("embedding store carries no query vectors; re-run embed_corpus.py")
+
+    missing = [q["query_id"] for q in queries if q["query_id"] not in set(store.query_ids)]
+    if missing:
+        sys.exit(f"no stored query vector for: {', '.join(missing[:5])}")
+    absent = [d for d in doc_ids if d not in set(store.doc_ids)]
+    if absent:
+        sys.exit(f"no stored document vector for {len(absent)} documents, e.g. {absent[:3]}")
+
+    doc_index = store.index_of()
+    query_index = {qid: i for i, qid in enumerate(store.query_ids)}
+    rows = [doc_index[d] for d in doc_ids]
+    doc_matrix = store.matrix[rows]
+
+    ranked: dict[str, list[tuple[float, str]]] = {}
+    for query in queries:
+        qid = query["query_id"]
+        sims = doc_matrix @ store.query_matrix[query_index[qid]]
+        scored = [(float(score), doc_id) for score, doc_id in zip(sims, doc_ids, strict=True)]
+        # Identical tie-break to BM25: descending score, ascending document id.
+        # Reproducible rather than merely repeatable.
+        scored.sort(key=lambda pair: (-pair[0], pair[1]))
+        ranked[qid] = scored
+    return ranked
+
+
 # --- artefacts --------------------------------------------------------------
 
 
@@ -228,15 +274,50 @@ def pool_digest(records: list[dict]) -> str:
     return sha256_text("\n".join(f"{q}\t{d}" for q, d in pairs))
 
 
+def _params_for(system: str, depth: int, store: "embeddings.EmbeddingStore | None") -> dict:
+    """Provenance that describes the scorer that actually ran.
+
+    A pool file is read later by someone deciding whether two pools are
+    comparable. BM25 parameters on a dense pool are not merely noise -- they are
+    a false answer to that question.
+    """
+    if system == "bm25":
+        return {
+            "bm25_k1": BM25_K1,
+            "bm25_b": BM25_B,
+            "depth": depth,
+            "tokenizer": "lowercase [a-z0-9]+ tokens of length > 1; no stemming, no stoplist",
+        }
+    if store is None:  # pragma: no cover - build_pool exits before reaching here
+        raise ValueError(f"dense system '{system}' needs an embedding store")
+    return {"depth": depth, **store.provenance()}
+
+
 def build_pool(
     queries: list[dict],
     system: str,
     depth: int,
     excluded: set[tuple[str, str]],
     manifest: dict,
+    store: "embeddings.EmbeddingStore | None" = None,
 ) -> dict:
+    """Score, take the top `depth` per query, and record how it was scored.
+
+    `system` selects the scorer -- it is not a label. Before 2026-08-26 it was:
+    `build_pool` always called BM25 and wrote `system` into the metadata, so a
+    dense pool would have carried BM25 parameters and a BM25 tokenizer note
+    describing scores neither had produced.
+    """
     doc_ids = sorted(doc["id"] for doc in manifest["documents"])
-    ranked = score_corpus(queries, doc_ids)
+    if system == "bm25":
+        ranked = score_corpus(queries, doc_ids)
+    else:
+        if store is None:
+            sys.exit(
+                f"system '{system}' is a dense system and needs an embedding store; "
+                "run scripts/embed_corpus.py first"
+            )
+        ranked = score_corpus_dense(queries, doc_ids, store)
 
     records: list[dict] = []
     shortfalls: list[str] = []
@@ -260,12 +341,7 @@ def build_pool(
         "schema": "pool/1",
         "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "system": system,
-        "params": {
-            "bm25_k1": BM25_K1,
-            "bm25_b": BM25_B,
-            "depth": depth,
-            "tokenizer": "lowercase [a-z0-9]+ tokens of length > 1; no stemming, no stoplist",
-        },
+        "params": _params_for(system, depth, store),
         "corpus_sha256": manifest["corpus"]["corpus_sha256"],
         "n_queries": len(queries),
         "queries_sha256": sha256_text(queries_blob),
@@ -339,17 +415,37 @@ def write_labelling_sheet(pool: dict, queries: list[dict], manifest: dict, path:
 # --- commands ---------------------------------------------------------------
 
 
+def _load_store(args: argparse.Namespace, system: str | None = None):
+    """Read the embedding store, but only when the pooling system needs one."""
+    system = system if system is not None else args.system
+    if system == "bm25":
+        return None
+    manifest_path = Path(getattr(args, "embeddings", None) or embeddings.EMBEDDING_MANIFEST)
+    try:
+        return embeddings.EmbeddingStore.read(manifest_path)
+    except (FileNotFoundError, ValueError) as exc:
+        sys.exit(str(exc))
+
+
 def do_pool(args: argparse.Namespace) -> int:
     manifest = load_manifest()
     queries = load_queries(Path(args.queries))
     excluded = load_excluded_pairs(Path(args.exclude) if args.exclude else None)
 
+    store = _load_store(args)
+
     print(f"Queries: {len(queries)}   corpus: {len(manifest['documents'])} documents")
     if excluded:
         print(f"Excluding {len(excluded)} already-labelled pairs")
-    print(f"Scoring with BM25(k1={BM25_K1}, b={BM25_B}), depth {args.depth}...")
+    if args.system == "bm25":
+        print(f"Scoring with BM25(k1={BM25_K1}, b={BM25_B}), depth {args.depth}...")
+    else:
+        print(
+            f"Scoring with {store.model} ({store.dimension}d, cosine) from the stored "
+            f"matrix, depth {args.depth}..."
+        )
 
-    pool = build_pool(queries, args.system, args.depth, excluded, manifest)
+    pool = build_pool(queries, args.system, args.depth, excluded, manifest, store)
 
     out_pool = Path(args.out)
     out_pool.parent.mkdir(parents=True, exist_ok=True)
@@ -383,11 +479,22 @@ def do_verify(args: argparse.Namespace) -> int:
     excluded = load_excluded_pairs(Path(args.exclude) if args.exclude else None)
 
     print(f"Re-deriving {committed_path} from {args.queries} and the local corpus...")
+    store = _load_store(args, system=committed["system"])
     rebuilt = build_pool(
-        queries, committed["system"], committed["params"]["depth"], excluded, manifest
+        queries, committed["system"], committed["params"]["depth"], excluded, manifest, store
     )
 
     failures: list[str] = []
+    # For a dense pool the matrix digest is part of what is being verified: a
+    # pool that follows from a *different* matrix than the one it names is not
+    # the pool that was committed, even when every pair happens to match.
+    for field in ("embedding_matrix_sha256", "embedding_query_matrix_sha256"):
+        if field in committed.get("params", {}):
+            if committed["params"][field] != rebuilt["params"].get(field):
+                failures.append(
+                    f"{field}: committed {committed['params'][field]} != "
+                    f"rebuilt {rebuilt['params'].get(field)}"
+                )
     for field in ("corpus_sha256", "queries_sha256", "pool_sha256", "n_queries"):
         if committed.get(field) != rebuilt.get(field):
             failures.append(f"{field}: committed {committed.get(field)} != rebuilt {rebuilt.get(field)}")
@@ -419,12 +526,21 @@ def main() -> int:
 
     pool = sub.add_parser("pool", help="score the corpus and emit the candidate pool")
     pool.add_argument("--queries", default=str(QUERIES_PATH), help="hand-written queries, JSONL")
-    pool.add_argument("--system", default="bm25", help="name of the pooling system")
+    pool.add_argument(
+        "--system",
+        default="bm25",
+        help="pooling system: 'bm25', or a dense model name scored from the embedding store",
+    )
     pool.add_argument("--depth", type=int, default=POOL_DEPTH, help="candidates per query")
     pool.add_argument("--exclude", default=None, help="already-labelled pairs to skip (JSONL)")
     pool.add_argument("--out", default="suites/pool-bm25.json", help="pool output path")
     pool.add_argument(
         "--sheet", default="labels/labelling-sheet-bm25.csv", help="blank labelling sheet path"
+    )
+    pool.add_argument(
+        "--embeddings",
+        default=None,
+        help="embedding manifest for a dense system (default: manifests/embedding-manifest.json)",
     )
     pool.set_defaults(func=do_pool)
 
@@ -432,6 +548,11 @@ def main() -> int:
     verify.add_argument("--queries", default=str(QUERIES_PATH), help="hand-written queries, JSONL")
     verify.add_argument("--pool", default="suites/pool-bm25.json", help="committed pool to check")
     verify.add_argument("--exclude", default=None, help="already-labelled pairs to skip (JSONL)")
+    verify.add_argument(
+        "--embeddings",
+        default=None,
+        help="embedding manifest for a dense system (default: manifests/embedding-manifest.json)",
+    )
     verify.set_defaults(func=do_verify)
 
     args = parser.parse_args()
