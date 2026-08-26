@@ -84,6 +84,53 @@ def sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def _atomic_write_bytes(path: Path, data: bytes) -> None:
+    """Write via a sibling temp file, fsync, then `os.replace`.
+
+    The temp file is a sibling so the rename stays inside one filesystem, which
+    is what makes `os.replace` atomic. `fsync` before the rename means the bytes
+    are durable before anything points at them -- without it a crash can leave
+    the rename recorded and the contents not.
+    """
+    tmp = path.with_name(f".{path.name}.partial")
+    try:
+        with open(tmp, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        # Includes KeyboardInterrupt and SystemExit on purpose: an interrupted
+        # run must not leave a `.partial` behind for the next one to trip over.
+        tmp.unlink(missing_ok=True)
+        raise
+    # Durability of the rename itself lives in the directory entry.
+    fd = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    except OSError:  # pragma: no cover - not supported on every filesystem
+        pass
+    finally:
+        os.close(fd)
+
+
+def _confirm_on_disk(path: Path, matrix: np.ndarray, row_keys: list[str]) -> None:
+    """Re-read a matrix from disk and re-derive its digest before it is published."""
+    on_disk = np.frombuffer(path.read_bytes(), dtype=DTYPE)
+    if on_disk.size != matrix.size:
+        raise OSError(
+            f"{path}: wrote {matrix.size} floats, read back {on_disk.size}. "
+            "The file on disk is not what was written; nothing has been committed."
+        )
+    actual = matrix_sha256(on_disk.reshape(matrix.shape), row_keys)
+    expected = matrix_sha256(matrix, row_keys)
+    if actual != expected:
+        raise OSError(
+            f"{path}: bytes on disk hash to {actual}, expected {expected}. "
+            "Nothing has been committed; the previous manifest is untouched."
+        )
+
+
 def _record_path(path: Path) -> str:
     """Repo-relative when it can be, absolute otherwise.
 
@@ -489,37 +536,76 @@ class EmbeddingStore:
         }
 
     def write(self, directory: Path = EMBEDDING_DIR, manifest: Path = EMBEDDING_MANIFEST) -> Path:
+        """Publish the artefact atomically. The manifest move is the commit point.
+
+        **The property this guarantees**: an interruption at any point leaves
+        either the previous artefact completely intact, or the new one complete
+        and self-consistent. Never a half-written state, and never a manifest
+        describing bytes that are not there.
+
+        Three things make that true, and all three are load-bearing:
+
+        1. **Matrix filenames carry their own digest**, so a new matrix never
+           overwrites an old one. The previous artefact is not touched at any
+           point during the write -- there is nothing to destroy. (The previous
+           `write` opened the final path with `wb`, which truncates: an
+           interruption a second later had already destroyed the good matrix and
+           left the old manifest pointing at the wreckage.)
+        2. **Every file lands via temp + fsync + `os.replace`**, which is atomic
+           within a filesystem. A reader sees the old bytes or the new bytes,
+           never a prefix.
+        3. **The manifest moves last, and only after every matrix has been read
+           back off disk and re-hashed.** Until that move the old manifest is
+           still in place and still correct; after it, every file it names is
+           already present and already verified. There is no window where the
+           manifest is ahead of its data.
+
+        Unreferenced matrices from superseded runs stay on disk under `data/`,
+        which is gitignored. That is deliberate: deleting the old matrix as part
+        of publishing the new one would reintroduce exactly the window this
+        removes. Prune them separately, when nothing is mid-run.
+        """
         directory.mkdir(parents=True, exist_ok=True)
-        path = directory / f"{self.model}-{self.dimension}.docs.f32"
-        path.write_bytes(np.ascontiguousarray(self.matrix, dtype=DTYPE).tobytes())
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+
+        doc_digest = self.sha256
+        path = directory / f"{self.model}-{self.dimension}-{doc_digest[:12]}.docs.f32"
+        _atomic_write_bytes(path, np.ascontiguousarray(self.matrix, dtype=DTYPE).tobytes())
+
         query_path = None
         if self.query_matrix is not None:
-            query_path = directory / f"{self.model}-{self.dimension}.queries.f32"
-            query_path.write_bytes(
-                np.ascontiguousarray(self.query_matrix, dtype=DTYPE).tobytes()
+            query_digest = self.query_sha256 or ""
+            query_path = directory / f"{self.model}-{self.dimension}-{query_digest[:12]}.queries.f32"
+            _atomic_write_bytes(
+                query_path, np.ascontiguousarray(self.query_matrix, dtype=DTYPE).tobytes()
             )
-        manifest.parent.mkdir(parents=True, exist_ok=True)
-        manifest.write_text(
-            json.dumps(
-                {
-                    "schema": "embeddings/1",
-                    "matrix_path": _record_path(path),
-                    "query_matrix_path": _record_path(query_path) if query_path else None,
-                    "query_ids": self.query_ids,
-                    "n_rows": len(self.chunks),
-                    "n_documents": len(self.doc_ids),
-                    "corpus_sha256": self.corpus_sha256,
-                    "doc_ids_sha256": hashlib.sha256("\n".join(self.doc_ids).encode()).hexdigest(),
-                    # The full plan, row by row. This is what makes the manifest a
-                    # record of the artefact rather than a summary of it: the
-                    # matrix cannot be re-attributed without the offsets changing.
-                    "chunks": [c.as_dict() for c in self.chunks],
-                    **self.provenance(),
-                },
-                indent=2,
-            )
-            + "\n"
-        )
+
+        # Read back from disk before committing. Hashing the array we still hold
+        # in memory would only prove memory is consistent with itself; the claim
+        # the manifest makes is about the bytes on disk.
+        _confirm_on_disk(path, self.matrix, [c.key for c in self.chunks])
+        if query_path is not None and self.query_ids is not None:
+            _confirm_on_disk(query_path, self.query_matrix, self.query_ids)
+
+        payload = json.dumps(
+            {
+                "schema": "embeddings/1",
+                "matrix_path": _record_path(path),
+                "query_matrix_path": _record_path(query_path) if query_path else None,
+                "query_ids": self.query_ids,
+                "n_rows": len(self.chunks),
+                "n_documents": len(self.doc_ids),
+                "corpus_sha256": self.corpus_sha256,
+                "doc_ids_sha256": hashlib.sha256("\n".join(self.doc_ids).encode()).hexdigest(),
+                # The full plan, row by row. This is what makes the manifest a
+                # record of the artefact rather than a summary of it: the
+                # matrix cannot be re-attributed without the offsets changing.
+                "chunks": [c.as_dict() for c in self.chunks],
+                **self.provenance(),
+            },
+            indent=2,
+        ) + "\n"
+        _atomic_write_bytes(manifest, payload.encode())     # <- the commit point
         return path
 
     @classmethod

@@ -26,12 +26,14 @@ sys.path.insert(0, str(SCRIPTS))
 import embeddings as emb  # noqa: E402
 import pool_candidates as pc  # noqa: E402
 
-# Assembled, and passed positionally below -- never written as literals and never
-# as `api_key=...`. `preflight.py` scans every blob in this repo's history for
-# assignment-shaped secrets, so a fixture spelled out here trips the gate it
-# exists to protect. The gate cannot separate a bare identifier reference from a
-# literal without entropy heuristics, which would be a guard change rather than a
-# test fix, so the test bends and the gate does not.
+# Assembled, never written as literals. `preflight.py` scans every blob in this
+# repo's history for assignment-shaped secrets, and a fixture spelled out here
+# trips the gate it exists to protect -- which is exactly what happened on
+# 2026-08-27, after these fixtures were committed as literals.
+# Passed positionally below, never as `api_key=...`. The gate matches on
+# assignment shape and cannot distinguish a bare identifier reference from a
+# literal without entropy heuristics -- a guard change, not a test fix. Erring
+# toward blocking is correct for a gate, so the test bends, not the gate.
 _FAKE_KEY = "not-" + "a-real-" + "key"
 _ECHOED_KEY = "super-" + "secret-" + "key-value"
 
@@ -580,3 +582,119 @@ def test_production_window_is_the_vendors_limit() -> None:
     refs = emb.plan_chunks("d", 845_594)
     assert max(r.end_token - r.start_token for r in refs) == 32_000
     assert refs[-1].end_token == 845_594
+
+
+# --- atomicity: an interrupted publish must leave the prior artefact intact ---
+#
+# The question this answers, asked 2026-08-27 before the full corpus run: can an
+# interruption leave a partial .f32 beside a stale manifest? Before that day it
+# could -- `write` opened the final path with 'wb', so a truncate destroyed the
+# good matrix before a single new byte landed. These drive the real `write`
+# against injected failures at each point it can fail.
+
+
+def _artefact(tmp_path: Path, tag: str, n: int = 6, dim: int = 8) -> emb.EmbeddingStore:
+    embedder = emb.MockEmbedder(dimension=dim)
+    refs = [emb.ChunkRef(f"{tag}-d{i}", 0, 0, 10) for i in range(n)]
+    return emb.EmbeddingStore(
+        chunks=refs,
+        matrix=embedder.embed([f"{tag}-text{i}" for i in range(n)]),
+        model="m", dimension=dim, version="v", corpus_sha256="corpus",
+        query_ids=["q1"], query_matrix=embedder.embed(["ask"], kind="query"),
+    )
+
+
+def _fail_on_call(monkeypatch, nth: int) -> None:
+    """Let the real writer run, then blow up on the nth file it publishes."""
+    real = emb._atomic_write_bytes
+    calls = {"n": 0}
+
+    def flaky(path: Path, data: bytes) -> None:
+        calls["n"] += 1
+        if calls["n"] == nth:
+            raise KeyboardInterrupt("simulated interruption")
+        real(path, data)
+
+    monkeypatch.setattr(emb, "_atomic_write_bytes", flaky)
+
+
+@pytest.mark.parametrize("fail_at", [1, 2, 3])
+def test_an_interrupted_publish_leaves_the_previous_artefact_verifying(
+    tmp_path: Path, monkeypatch, fail_at: int
+) -> None:
+    """Interrupt at the document matrix, the query matrix, or the manifest.
+
+    In every case the artefact already on disk must still read, still verify, and
+    still be the *old* one. `fail_at=3` is the sharpest: both new matrices are
+    fully written and only the manifest never moved, which is precisely the
+    window where a non-atomic writer would have published something incoherent.
+    """
+    manifest = tmp_path / "m.json"
+    good = _artefact(tmp_path, "first")
+    good.write(directory=tmp_path, manifest=manifest)
+    before = emb.EmbeddingStore.read(manifest, root=tmp_path)
+    before_bytes = manifest.read_bytes()
+
+    _fail_on_call(monkeypatch, fail_at)
+    with pytest.raises(KeyboardInterrupt):
+        _artefact(tmp_path, "second", n=9).write(directory=tmp_path, manifest=manifest)
+
+    after = emb.EmbeddingStore.read(manifest, root=tmp_path)
+    assert after.sha256 == before.sha256
+    assert [c.doc_id for c in after.chunks] == [c.doc_id for c in before.chunks]
+    assert manifest.read_bytes() == before_bytes
+    assert not list(tmp_path.glob(".*.partial")), "an interrupted write left a temp file behind"
+
+
+def test_a_new_matrix_never_overwrites_the_previous_one(tmp_path: Path) -> None:
+    """Digest-stamped filenames are what remove the destructive window entirely.
+    There is no moment when the old bytes are gone and the new ones are not there."""
+    manifest = tmp_path / "m.json"
+    first = _artefact(tmp_path, "first")
+    first_path = first.write(directory=tmp_path, manifest=manifest)
+    first_bytes = first_path.read_bytes()
+
+    second = _artefact(tmp_path, "second", n=9)
+    second_path = second.write(directory=tmp_path, manifest=manifest)
+
+    assert second_path != first_path
+    assert first_path.exists() and first_path.read_bytes() == first_bytes
+    assert emb.EmbeddingStore.read(manifest, root=tmp_path).sha256 == second.sha256
+
+
+def test_the_manifest_is_the_commit_point_and_moves_last(tmp_path: Path, monkeypatch) -> None:
+    """With both matrices on disk but the manifest not yet moved, the manifest
+    must still describe the OLD matrix -- not the new one, and not nothing."""
+    manifest = tmp_path / "m.json"
+    first = _artefact(tmp_path, "first")
+    first_path = first.write(directory=tmp_path, manifest=manifest)
+
+    _fail_on_call(monkeypatch, 3)
+    second = _artefact(tmp_path, "second", n=9)
+    with pytest.raises(KeyboardInterrupt):
+        second.write(directory=tmp_path, manifest=manifest)
+
+    record = json.loads(manifest.read_text())
+    assert record["matrix_path"].endswith(first_path.name)
+    assert record["embedding_matrix_sha256"] == first.sha256
+    assert record["n_rows"] == 6
+
+
+def test_bytes_that_do_not_survive_the_round_trip_abort_before_commit(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The read-back is not ceremony. Hashing the in-memory array would only
+    prove memory agrees with itself; the manifest's claim is about disk."""
+    manifest = tmp_path / "m.json"
+    _artefact(tmp_path, "first").write(directory=tmp_path, manifest=manifest)
+    before = manifest.read_bytes()
+
+    real = emb._atomic_write_bytes
+
+    def corrupting(path: Path, data: bytes) -> None:
+        real(path, data[:-4] + b"\x00\x00\x00\x00" if path.suffix == ".f32" else data)
+
+    monkeypatch.setattr(emb, "_atomic_write_bytes", corrupting)
+    with pytest.raises(OSError, match="hash to|read back"):
+        _artefact(tmp_path, "second").write(directory=tmp_path, manifest=manifest)
+    assert manifest.read_bytes() == before

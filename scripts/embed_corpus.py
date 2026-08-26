@@ -163,6 +163,20 @@ def do_verify(args: argparse.Namespace) -> int:
     if store.corpus_sha256 != record["corpus_sha256"]:
         print("FAILED -- corpus digest drift", file=sys.stderr)
         return 1
+    # Surface leftovers. A SIGKILL cannot run the writer's cleanup, so an
+    # interrupted run leaves its temp file behind. It is inert -- dot-prefixed
+    # and referenced by nothing -- but a 200MB inert file in a gitignored
+    # directory is exactly the kind of thing nobody notices for months.
+    recorded = Path(record["matrix_path"]).parent
+    search = recorded if recorded.is_absolute() else embeddings.REPO_ROOT / recorded
+    stale = sorted(search.glob(".*.partial")) if search.exists() else []
+    if stale:
+        total = sum(f.stat().st_size for f in stale)
+        print(f"\n{len(stale)} leftover temp file(s) from an interrupted run, {total:,} bytes:")
+        for f in stale:
+            print(f"  {f}")
+        print("  Nothing references them and they do not affect this verify. Safe to delete.")
+
     print("\nembedding artefact verified against the bytes on disk")
     return 0
 
