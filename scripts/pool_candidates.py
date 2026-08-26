@@ -59,6 +59,8 @@ from pathlib import Path
 # --- configuration ----------------------------------------------------------
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import numpy as np  # noqa: E402
+
 import embeddings  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -218,37 +220,67 @@ def score_corpus_dense(
     doc_ids: list[str],
     store: "embeddings.EmbeddingStore",
 ) -> dict[str, list[tuple[float, str]]]:
-    """Rank every document against every query by cosine similarity.
+    """Rank every document against every query, reducing over the document's chunks.
 
-    Returns the same shape as `score_corpus`, including the same tie-break, so
-    `build_pool` does not care which system produced the ranking.
+    Returns the same shape as `score_corpus`, with the same tie-break, so
+    `build_pool`, the labelling sheet and the judgement all stay document-level.
+    That is deliberate: the protocol's relevance judgement is about documents, and
+    moving it to chunks would invalidate phase 1.
 
-    **Both matrices come from the store, never from the API.** A vendor
-    embedding call is not promised to be bit-identical across invocations, so
-    re-embedding at pool or verify time would make the pool a function of when
-    it was built. Reading stored vectors makes it a function of an artefact that
-    is hashed, which is the property `verify` needs to be able to check.
+    **Aggregation is max over a document's chunks** (decided 2026-08-26, recorded
+    in the store's provenance and read from it rather than assumed here). Pooling
+    is recall-oriented candidate generation: a false positive costs one cheap
+    *not relevant* label, a false negative permanently excludes a document from
+    the step that exists to catch what BM25 missed. Mean would dilute one
+    answering passage across the chunks that do not answer it -- on a 27-chunk
+    document, to a twenty-seventh.
+
+    **Both matrices come from the store, never from the API.** A vendor embedding
+    call is not promised to be bit-identical across invocations, so re-embedding
+    at pool or verify time would make the pool a function of when it was built.
+
+    The winning chunk is not returned. It is a scorer internal: putting it on the
+    labelling sheet would anchor the labeller to a passage, which protocol §5
+    exists to prevent.
     """
     if store.query_matrix is None or store.query_ids is None:
         sys.exit("embedding store carries no query vectors; re-run embed_corpus.py")
+    if store.aggregation != "max":
+        sys.exit(
+            f"unsupported chunk aggregation '{store.aggregation}'. Only 'max' is "
+            "implemented, and changing it is a recorded decision, not a flag."
+        )
 
-    missing = [q["query_id"] for q in queries if q["query_id"] not in set(store.query_ids)]
+    stored_queries = set(store.query_ids)
+    missing = [q["query_id"] for q in queries if q["query_id"] not in stored_queries]
     if missing:
         sys.exit(f"no stored query vector for: {', '.join(missing[:5])}")
-    absent = [d for d in doc_ids if d not in set(store.doc_ids)]
-    if absent:
-        sys.exit(f"no stored document vector for {len(absent)} documents, e.g. {absent[:3]}")
 
-    doc_index = store.index_of()
+    rows_for_doc = store.rows_for_doc()
+    absent = [d for d in doc_ids if d not in rows_for_doc]
+    if absent:
+        sys.exit(f"no stored vectors for {len(absent)} documents, e.g. {absent[:3]}")
+
+    # One flat row block, plus the document each row belongs to. Scoring every
+    # chunk at once keeps this a single matrix multiply; the reduction is then a
+    # grouped maximum over rows.
+    flat_rows: list[int] = []
+    owner: list[int] = []
+    for position, doc_id in enumerate(doc_ids):
+        for row in rows_for_doc[doc_id]:
+            flat_rows.append(row)
+            owner.append(position)
+    chunk_matrix = store.matrix[flat_rows]
+    owner_index = np.asarray(owner)
     query_index = {qid: i for i, qid in enumerate(store.query_ids)}
-    rows = [doc_index[d] for d in doc_ids]
-    doc_matrix = store.matrix[rows]
 
     ranked: dict[str, list[tuple[float, str]]] = {}
     for query in queries:
         qid = query["query_id"]
-        sims = doc_matrix @ store.query_matrix[query_index[qid]]
-        scored = [(float(score), doc_id) for score, doc_id in zip(sims, doc_ids, strict=True)]
+        sims = chunk_matrix @ store.query_matrix[query_index[qid]]
+        best = np.full(len(doc_ids), -np.inf, dtype=np.float64)
+        np.maximum.at(best, owner_index, sims)
+        scored = [(float(score), doc_id) for score, doc_id in zip(best, doc_ids, strict=True)]
         # Identical tie-break to BM25: descending score, ascending document id.
         # Reproducible rather than merely repeatable.
         scored.sort(key=lambda pair: (-pair[0], pair[1]))
@@ -495,6 +527,14 @@ def do_verify(args: argparse.Namespace) -> int:
                     f"{field}: committed {committed['params'][field]} != "
                     f"rebuilt {rebuilt['params'].get(field)}"
                 )
+    # The chunk plan is checked separately from the matrix digest. A matrix can
+    # match while the plan behind it differs only if the digest failed to bind
+    # the offsets, which is the defect the 2026-08-26 binding closes -- so this
+    # is the check that would notice if that binding ever regressed.
+    committed_plan = (committed.get("params", {}).get("chunking") or {}).get("chunk_plan_sha256")
+    rebuilt_plan = (rebuilt.get("params", {}).get("chunking") or {}).get("chunk_plan_sha256")
+    if committed_plan is not None and committed_plan != rebuilt_plan:
+        failures.append(f"chunk_plan_sha256: committed {committed_plan} != rebuilt {rebuilt_plan}")
     for field in ("corpus_sha256", "queries_sha256", "pool_sha256", "n_queries"):
         if committed.get(field) != rebuilt.get(field):
             failures.append(f"{field}: committed {committed.get(field)} != rebuilt {rebuilt.get(field)}")

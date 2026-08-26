@@ -26,13 +26,30 @@ sys.path.insert(0, str(SCRIPTS))
 import embeddings as emb  # noqa: E402
 import pool_candidates as pc  # noqa: E402
 
+# Assembled, and passed positionally below -- never written as literals and never
+# as `api_key=...`. `preflight.py` scans every blob in this repo's history for
+# assignment-shaped secrets, so a fixture spelled out here trips the gate it
+# exists to protect. The gate cannot separate a bare identifier reference from a
+# literal without entropy heuristics, which would be a guard change rather than a
+# test fix, so the test bends and the gate does not.
+_FAKE_KEY = "not-" + "a-real-" + "key"
+_ECHOED_KEY = "super-" + "secret-" + "key-value"
+
 
 def _store(tmp_path: Path, doc_ids: list[str], texts: list[str],
-           query_ids: list[str], queries: list[str], dim: int = 16) -> emb.EmbeddingStore:
+           query_ids: list[str], queries: list[str], dim: int = 16,
+           chunks_per_doc: int = 1) -> emb.EmbeddingStore:
+    """One row per chunk. Defaults to one chunk per document, which is the shape
+    6,669 of the corpus's 6,835 documents actually have."""
     embedder = emb.MockEmbedder(dimension=dim)
+    refs, row_texts = [], []
+    for doc_id, text in zip(doc_ids, texts):
+        for k in range(chunks_per_doc):
+            refs.append(emb.ChunkRef(doc_id, k, k * 100, (k + 1) * 100))
+            row_texts.append(f"{text}::chunk{k}")
     return emb.EmbeddingStore(
-        doc_ids=doc_ids,
-        matrix=embedder.embed(texts, kind="document"),
+        chunks=refs,
+        matrix=embedder.embed(row_texts, kind="document"),
         model=embedder.name,
         dimension=dim,
         version=embedder.version,
@@ -81,13 +98,12 @@ def test_store_round_trips_through_disk(tmp_path: Path) -> None:
     assert np.array_equal(back.matrix, store.matrix)
 
 
-def test_digest_binds_row_order_not_just_bytes(tmp_path: Path) -> None:
-    """Permuting the ids without the rows is a different artefact, and the
-    digest has to say so -- otherwise a matrix could be mis-attributed to the
-    wrong documents and still verify."""
+def test_digest_binds_row_identity_not_just_bytes(tmp_path: Path) -> None:
+    """Re-attributing rows without touching the floats is a different artefact,
+    and the digest has to say so."""
     store = _store(tmp_path, ["d1", "d2"], ["one", "two"], ["q1"], ["ask"])
     before = store.sha256
-    store.doc_ids = ["d2", "d1"]
+    store.chunks = [emb.ChunkRef("d2", 0, 0, 100), emb.ChunkRef("d1", 0, 0, 100)]
     assert store.sha256 != before
 
 
@@ -124,6 +140,7 @@ def test_dense_scorer_ranks_by_cosine_and_breaks_ties_like_bm25(tmp_path: Path) 
 
     # A deliberate tie must resolve by ascending document id, not by input order.
     store.matrix = np.tile(store.matrix[0], (3, 1))
+    store.chunks = [emb.ChunkRef(d, 0, 0, 100) for d in ("d1", "d2", "d3")]
     tied = pc.score_corpus_dense([{"query_id": "q1", "query": "a"}], ["d3", "d1", "d2"], store)
     assert [doc for _, doc in tied["q1"]] == ["d1", "d2", "d3"]
 
@@ -216,3 +233,350 @@ def test_exclude_verify_fails_when_the_sheet_moves_under_it(tmp_path: Path) -> N
     assert _run(["verify", "--sheet", str(sheet), "--out", str(out)]).returncode == 0
     sheet.write_text("query_id,doc_id,label\nq1,d1,1\nq2,d9,0\n")
     assert _run(["verify", "--sheet", str(sheet), "--out", str(out)]).returncode == 1
+
+
+# --- the real client's request shape, exercised without a network ----------
+#
+# These are the one place `VoyageEmbedder` is driven in the suite, and they still
+# make no network call: `urlopen` is replaced. Today's two probes already proved
+# both sides against the live API -- a 648,112-word document returning a vector
+# identical to its own first 15%, and the same input refused with HTTP 400 once
+# truncation was disabled. What these tests hold is that the client keeps sending
+# the flag that turns the first outcome into the second.
+
+
+class _FakeResponse:
+    def __init__(self, body: dict) -> None:
+        self._body = json.dumps(body).encode()
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self) -> _FakeResponse:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+
+def test_real_client_sends_truncation_false(monkeypatch) -> None:
+    """Refusing beats truncating, and the flag must be on the wire to do it."""
+    captured: dict = {}
+
+    def fake_urlopen(request, timeout=None):
+        captured["payload"] = json.loads(request.data)
+        return _FakeResponse(
+            {"data": [{"embedding": [0.0, 1.0]}], "usage": {"total_tokens": 7}}
+        )
+
+    monkeypatch.setattr(emb.urllib.request, "urlopen", fake_urlopen)
+    client = emb.VoyageEmbedder(_FAKE_KEY, dimension=2)
+    client.embed(["some document text"], kind="document")
+
+    assert captured["payload"]["truncation"] is False
+    assert captured["payload"]["input_type"] == "document"
+    assert captured["payload"]["model"] == emb.VOYAGE_MODEL
+    assert client.tokens_used == 7
+
+
+def test_truncation_default_is_false_not_merely_settable() -> None:
+    """A default, not an option. The failure it prevents is invisible, so the
+    safe value has to be the one nobody has to remember to pass."""
+    assert emb.VoyageEmbedder(_FAKE_KEY).truncation is False
+
+
+def _http_error(code: int, detail: str) -> Exception:
+    import io
+
+    return emb.urllib.error.HTTPError(
+        emb.VOYAGE_ENDPOINT, code, "err", {}, io.BytesIO(json.dumps({"detail": detail}).encode())
+    )
+
+
+def test_http_400_is_named_rather_than_surfaced_as_a_bare_status(monkeypatch) -> None:
+    """The refusal must arrive as an explanation. A bare `HTTP 400` sends the
+    next reader hunting, and the obvious fix they land on is re-enabling
+    truncation, which is the one thing that must not happen."""
+
+    def fake_urlopen(request, timeout=None):
+        raise _http_error(400, "context length exceeded")
+
+    monkeypatch.setattr(emb.urllib.request, "urlopen", fake_urlopen)
+    client = emb.VoyageEmbedder(_FAKE_KEY)
+    with pytest.raises(RuntimeError) as caught:
+        client.embed(["a very long document"], kind="document")
+    message = str(caught.value)
+    assert "400" in message
+    assert "32,000-token context window" in message
+    assert "Chunk the document" in message
+
+
+def test_error_messages_never_carry_the_key(monkeypatch) -> None:
+    """The error body can echo the request back, key included."""
+
+    def fake_urlopen(request, timeout=None):
+        raise _http_error(400, f"echoed request: Bearer {_ECHOED_KEY}")
+
+    monkeypatch.setattr(emb.urllib.request, "urlopen", fake_urlopen)
+    client = emb.VoyageEmbedder(_ECHOED_KEY)
+    with pytest.raises(RuntimeError) as caught:
+        client.embed(["x"])
+    assert _ECHOED_KEY not in str(caught.value)
+
+
+def test_http_429_still_explains_the_rate_cap(monkeypatch) -> None:
+    def fake_urlopen(request, timeout=None):
+        raise _http_error(429, "rate limited")
+
+    monkeypatch.setattr(emb.urllib.request, "urlopen", fake_urlopen)
+    client = emb.VoyageEmbedder(_FAKE_KEY)
+    with pytest.raises(RuntimeError, match="rate limited"):
+        client.embed(["x"])
+
+
+# --- chunking: the plan ----------------------------------------------------
+
+
+def test_a_document_inside_the_window_is_one_chunk_covering_all_of_it() -> None:
+    """6,669 of the corpus's 6,835 documents are this case, so it is the common
+    path rather than an edge one."""
+    refs = emb.plan_chunks("d1", 1_000, max_tokens=32_000, overlap_fraction=0.10)
+    assert refs == [emb.ChunkRef("d1", 0, 0, 1_000)]
+
+
+def test_a_document_exactly_at_the_window_is_still_one_chunk() -> None:
+    assert len(emb.plan_chunks("d1", 32_000, 32_000, 0.10)) == 1
+
+
+def test_chunks_overlap_by_the_stated_fraction_and_cover_the_document() -> None:
+    refs = emb.plan_chunks("d1", 100_000, max_tokens=1_000, overlap_fraction=0.10)
+    assert refs[0].start_token == 0
+    assert refs[-1].end_token == 100_000
+    # step = 1000 * 0.9
+    assert refs[1].start_token - refs[0].start_token == 900
+    # every token is covered by at least one chunk
+    covered = set()
+    for ref in refs:
+        covered.update(range(ref.start_token, ref.end_token))
+    assert covered == set(range(100_000))
+    assert all(r.end_token - r.start_token <= 1_000 for r in refs)
+
+
+def test_the_tail_case_holds_not_just_the_median(tmp_path: Path) -> None:
+    """`2023-25797` is 845,594 tokens, 26.4 windows. The design has to work there,
+    not only at the 1.6x median of the 166 over-limit documents."""
+    refs = emb.plan_chunks("2023-25797", 845_594, 32_000, 0.10)
+    assert len(refs) >= 27
+    assert refs[-1].end_token == 845_594
+    assert all(r.end_token - r.start_token <= 32_000 for r in refs)
+    assert [r.chunk_index for r in refs] == list(range(len(refs)))
+
+
+def test_zero_length_and_impossible_overlap_are_refused() -> None:
+    with pytest.raises(ValueError):
+        emb.plan_chunks("d1", 0)
+    with pytest.raises(ValueError):
+        emb.plan_chunks("d1", 100, 50, overlap_fraction=1.0)
+
+
+def test_mock_tokenizer_slices_match_the_plan() -> None:
+    tok = emb.MockTokenizer()
+    text = " ".join(f"w{i}" for i in range(10))
+    assert tok.count(text) == 10
+    assert tok.slice(text, 0, 3) == "w0 w1 w2"
+    assert tok.slice(text, 7, 10) == "w7 w8 w9"
+
+
+# --- chunking: the digest binding (failure mode 1) -------------------------
+
+
+def test_same_floats_different_plan_hash_differently(tmp_path: Path) -> None:
+    """The specific defect the 2026-08-26 binding closes.
+
+    Two chunk plans over the same corpus produce different rows. With rows bound
+    only by document id, a matrix chunked one way could verify against a pool
+    built another. Identical bytes, identical documents, different offsets: the
+    digest must separate them.
+    """
+    store = _store(tmp_path, ["d1"], ["text"], ["q1"], ["ask"], chunks_per_doc=3)
+    first = store.sha256
+    same_bytes = store.matrix.copy()
+    store.chunks = [emb.ChunkRef("d1", k, k * 90, k * 90 + 100) for k in range(3)]
+    assert np.array_equal(store.matrix, same_bytes)
+    assert store.sha256 != first
+    assert store.chunk_plan_sha256 != emb.chunk_plan_sha256(
+        [emb.ChunkRef("d1", k, k * 100, (k + 1) * 100) for k in range(3)]
+    )
+
+
+def test_a_manifest_whose_plan_disagrees_with_its_digest_is_rejected(tmp_path: Path) -> None:
+    store = _store(tmp_path, ["d1"], ["text"], ["q1"], ["ask"], chunks_per_doc=2)
+    manifest = tmp_path / "m.json"
+    store.write(directory=tmp_path, manifest=manifest)
+    record = json.loads(manifest.read_text())
+    record["chunks"][1]["start_token"] = 999          # re-plan without re-hashing
+    manifest.write_text(json.dumps(record))
+    with pytest.raises(ValueError, match="chunk plan does not match"):
+        emb.EmbeddingStore.read(manifest, root=tmp_path)
+
+
+def test_a_pool_built_under_one_plan_does_not_verify_under_another(tmp_path: Path) -> None:
+    """End to end: the pool records the plan, so re-deriving under a different
+    plan is a detectable mismatch rather than a silent pass."""
+    manifest = {"documents": [{"id": "d1"}, {"id": "d2"}], "corpus": {"corpus_sha256": "x"}}
+    queries = [{"query_id": "q1", "query": "ask"}]
+    plan_a = _store(tmp_path, ["d1", "d2"], ["one", "two"], ["q1"], ["ask"], chunks_per_doc=2)
+    pool_a = pc.build_pool(queries, plan_a.model, 2, set(), manifest, plan_a)
+
+    plan_b = _store(tmp_path, ["d1", "d2"], ["one", "two"], ["q1"], ["ask"], chunks_per_doc=3)
+    pool_b = pc.build_pool(queries, plan_b.model, 2, set(), manifest, plan_b)
+
+    assert pool_a["params"]["chunking"]["chunk_plan_sha256"] != (
+        pool_b["params"]["chunking"]["chunk_plan_sha256"]
+    )
+    assert pool_a["params"]["embedding_matrix_sha256"] != pool_b["params"]["embedding_matrix_sha256"]
+
+
+def test_provenance_records_the_whole_chunk_plan(tmp_path: Path) -> None:
+    store = _store(tmp_path, ["d1", "d2"], ["one", "two"], ["q1"], ["ask"], chunks_per_doc=2)
+    chunking = store.provenance()["chunking"]
+    assert chunking["max_tokens"] == emb.CONTEXT_WINDOW
+    assert chunking["overlap_fraction"] == emb.CHUNK_OVERLAP_FRACTION
+    assert chunking["aggregation"] == "max"
+    assert chunking["n_chunks"] == 4
+    assert chunking["n_documents"] == 2
+    assert chunking["chunk_plan_sha256"] == store.chunk_plan_sha256
+
+
+# --- chunking: the scorer (failure mode 2) ---------------------------------
+
+
+def _handmade_store(vectors: dict[str, list[list[float]]], query: list[float]) -> emb.EmbeddingStore:
+    refs, rows = [], []
+    for doc_id, chunk_vectors in vectors.items():
+        for k, vec in enumerate(chunk_vectors):
+            refs.append(emb.ChunkRef(doc_id, k, k * 10, k * 10 + 10))
+            rows.append(vec)
+    return emb.EmbeddingStore(
+        chunks=refs,
+        matrix=emb._normalise(np.asarray(rows, dtype=emb.DTYPE)),
+        model="handmade", dimension=len(query), version="v",
+        corpus_sha256="x",
+        query_ids=["q1"],
+        query_matrix=emb._normalise(np.asarray([query], dtype=emb.DTYPE)),
+    )
+
+
+def test_a_documents_score_is_its_best_chunk_not_an_average() -> None:
+    """The decision, made executable.
+
+    `d_split` has one chunk that answers the query and two that do not. Under mean
+    its score is a third of the good chunk's and it loses to a mediocre
+    single-chunk document. Under max it wins, which is the whole point: a false
+    negative here permanently excludes a document from the step that exists to
+    catch what BM25 missed.
+    """
+    query = [1.0, 0.0, 0.0]
+    store = _handmade_store(
+        {
+            "d_split": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            "d_single": [[0.6, 0.8, 0.0]],
+        },
+        query,
+    )
+    ranked = pc.score_corpus_dense([{"query_id": "q1", "query": "ask"}], ["d_split", "d_single"], store)
+    scores = dict((doc, score) for score, doc in ranked["q1"])
+
+    assert scores["d_split"] == pytest.approx(1.0, abs=1e-5)      # its best chunk
+    assert scores["d_single"] == pytest.approx(0.6, abs=1e-5)
+    mean_of_split = (1.0 + 0.0 + 0.0) / 3
+    assert scores["d_split"] > mean_of_split                       # not an average
+    assert ranked["q1"][0][1] == "d_split"                         # and it ranks first
+
+
+def test_extra_chunks_never_lower_a_documents_score() -> None:
+    """Max is monotone in chunks. Stated as a test because it is also the known
+    risk: more chunks means more draws at the maximum, which is why the decision
+    carries a post-hoc length-distribution check rather than a normalisation."""
+    query = [1.0, 0.0]
+    one = _handmade_store({"d": [[0.6, 0.8]]}, query)
+    many = _handmade_store({"d": [[0.6, 0.8], [0.0, 1.0], [0.3, 0.95]]}, query)
+    q = [{"query_id": "q1", "query": "ask"}]
+    assert (
+        pc.score_corpus_dense(q, ["d"], many)["q1"][0][0]
+        >= pc.score_corpus_dense(q, ["d"], one)["q1"][0][0]
+    )
+
+
+def test_an_unimplemented_aggregation_is_refused_rather_than_silently_maxed() -> None:
+    store = _handmade_store({"d": [[1.0, 0.0]]}, [1.0, 0.0])
+    store.aggregation = "mean"
+    with pytest.raises(SystemExit):
+        pc.score_corpus_dense([{"query_id": "q1", "query": "ask"}], ["d"], store)
+
+
+# --- the length-distribution check the chunking decision depends on --------
+
+
+def test_length_report_runs_over_two_pools_and_refuses_unknown_documents(tmp_path: Path) -> None:
+    """The `Revisit if` on max-over-chunks is only as good as the check standing
+    in for it, so the check is exercised rather than assumed to exist."""
+    lengths = tmp_path / "len.csv"
+    lengths.write_text("doc_id,words,tokens\nd1,100,150\nd2,9000,13000\nd3,500,700\nd4,20,30\n")
+
+    def pool(path: Path, docs: list[str]) -> Path:
+        path.write_text(json.dumps({"records": [{"query_id": "q1", "doc_id": d} for d in docs]}))
+        return path
+
+    p1 = pool(tmp_path / "p1.json", ["d1", "d2"])
+    p2 = pool(tmp_path / "p2.json", ["d3", "d4"])
+    script = SCRIPTS / "pool_length_report.py"
+    ok = subprocess.run(
+        [sys.executable, str(script), "--phase1", str(p1), "--phase2", str(p2),
+         "--lengths", str(lengths)], capture_output=True, text=True,
+    )
+    assert ok.returncode == 0, ok.stderr
+    assert "phase 1 (BM25)" in ok.stdout and "phase 2 (dense)" in ok.stdout
+
+    bad = pool(tmp_path / "p3.json", ["d1", "not-in-the-table"])
+    missing = subprocess.run(
+        [sys.executable, str(script), "--phase1", str(bad), "--phase2", str(p2),
+         "--lengths", str(lengths)], capture_output=True, text=True,
+    )
+    assert missing.returncode != 0
+    assert "absent from the length table" in missing.stderr
+
+
+def test_adjacent_chunks_share_exactly_the_stated_fraction() -> None:
+    """The overlap decision, asserted directly rather than implied by the step.
+
+    10% was chosen so a passage straddling a boundary survives intact in one of
+    the two chunks. That property is about how many tokens adjacent chunks
+    *share*, so that is what this measures -- at the production window, and at a
+    couple of others so the arithmetic is not fitted to one number.
+    """
+    for window, fraction in ((emb.CONTEXT_WINDOW, 0.10), (1_000, 0.10), (500, 0.25)):
+        refs = emb.plan_chunks("d1", window * 5, max_tokens=window, overlap_fraction=fraction)
+        assert len(refs) > 2, (window, fraction)
+        expected = int(round(window * fraction))
+        for earlier, later in zip(refs, refs[1:]):
+            if later.end_token - later.start_token < window:
+                continue                      # the final short chunk overlaps more
+            shared = earlier.end_token - later.start_token
+            assert shared == expected, (window, fraction, earlier, later, shared)
+            assert shared / window == pytest.approx(fraction, abs=1e-9)
+
+
+def test_production_window_is_the_vendors_limit() -> None:
+    """Pinned so a debugging value cannot become the production one.
+
+    The mock end-to-end run used a 2,000-token window to force chunking on a
+    corpus whose documents mostly fit; nothing in that run may leak into the
+    default a real embed uses.
+    """
+    assert emb.CONTEXT_WINDOW == 32_000
+    assert emb.CHUNK_OVERLAP_FRACTION == 0.10
+    assert emb.CHUNK_AGGREGATION == "max"
+    refs = emb.plan_chunks("d", 845_594)
+    assert max(r.end_token - r.start_token for r in refs) == 32_000
+    assert refs[-1].end_token == 845_594

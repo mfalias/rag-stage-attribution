@@ -59,11 +59,29 @@ VOYAGE_MODEL = "voyage-4-lite"
 VOYAGE_ENDPOINT = "https://api.voyageai.com/v1/embeddings"
 VOYAGE_BATCH = 128
 
+# The model's context window, and the chunk plan built around it. Settled
+# 2026-08-26; see decisions/portfolio.md in the vault and docs/chunking-proposal.md.
+#
+# The window is the vendor's, verified: with truncation disabled the API refuses
+# an over-long input with "does not fit into the model's context window of 32000
+# tokens". 166 of 6,835 documents exceed it, and they carry 45.6% of the corpus
+# by tokens -- so this is not a tail case.
+CONTEXT_WINDOW = 32000
+CHUNK_OVERLAP_FRACTION = 0.10
+# max over a document's chunks, never mean and never capped. A false positive
+# here costs one cheap "not relevant" label; a false negative permanently
+# excludes a document from the step that exists to catch what BM25 missed.
+CHUNK_AGGREGATION = "max"
+
 # Cosine over unit-normalised vectors is a dot product. Normalising once at
 # write time keeps the scorer a single matrix multiply and makes the stored
 # matrix self-describing: whatever reads it does not need to know whether
 # normalisation happened.
 DTYPE = np.float32
+
+
+def sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def _record_path(path: Path) -> str:
@@ -78,6 +96,150 @@ def _record_path(path: Path) -> str:
         return str(path.relative_to(REPO_ROOT))
     except ValueError:
         return str(path)
+
+
+@dataclass(frozen=True)
+class ChunkRef:
+    """One row of the embedding matrix, and where it came from.
+
+    `start_token` and `end_token` are half-open token offsets into the document.
+    They are part of the artefact's identity, not decoration: two chunk plans over
+    the same corpus produce different rows, and a digest that binds only document
+    ids would let a matrix chunked one way verify against a pool built another.
+    """
+
+    doc_id: str
+    chunk_index: int
+    start_token: int
+    end_token: int
+
+    @property
+    def key(self) -> str:
+        return f"{self.doc_id}\t{self.chunk_index}\t{self.start_token}\t{self.end_token}"
+
+    def as_dict(self) -> dict:
+        return {
+            "doc_id": self.doc_id,
+            "chunk_index": self.chunk_index,
+            "start_token": self.start_token,
+            "end_token": self.end_token,
+        }
+
+    @classmethod
+    def from_dict(cls, record: dict) -> ChunkRef:
+        return cls(
+            str(record["doc_id"]),
+            int(record["chunk_index"]),
+            int(record["start_token"]),
+            int(record["end_token"]),
+        )
+
+
+def plan_chunks(
+    doc_id: str,
+    n_tokens: int,
+    max_tokens: int = CONTEXT_WINDOW,
+    overlap_fraction: float = CHUNK_OVERLAP_FRACTION,
+) -> list[ChunkRef]:
+    """Split a document into <=`max_tokens` windows, overlapping by a fraction.
+
+    Pure arithmetic on a token count, so it is testable without a tokenizer or a
+    network. A document at or under the window gets exactly one chunk covering
+    all of it -- 6,669 of 6,835 documents, which stay one vector each.
+
+    Overlap is 10% by decision, not by tuning: a passage straddling a boundary is
+    in neither chunk in full and loses coherence in both halves. It costs seven
+    cents over this corpus, so it was not chosen on cost.
+    """
+    if n_tokens <= 0:
+        raise ValueError(f"{doc_id}: refusing to plan chunks for {n_tokens} tokens")
+    if not 0.0 <= overlap_fraction < 1.0:
+        raise ValueError(f"overlap fraction must be in [0, 1), got {overlap_fraction}")
+    if n_tokens <= max_tokens:
+        return [ChunkRef(doc_id, 0, 0, n_tokens)]
+
+    step = max(1, int(round(max_tokens * (1.0 - overlap_fraction))))
+    refs: list[ChunkRef] = []
+    start = 0
+    while start < n_tokens:
+        end = min(start + max_tokens, n_tokens)
+        refs.append(ChunkRef(doc_id, len(refs), start, end))
+        if end >= n_tokens:
+            break
+        start += step
+    return refs
+
+
+def chunk_plan_sha256(refs: "list[ChunkRef]") -> str:
+    """Digest over the plan alone, independent of any vectors.
+
+    Lets a pool state which plan produced it without carrying the plan inline,
+    and lets two runs be compared for plan equality before anything is scored.
+    """
+    return sha256_text("\n".join(r.key for r in refs))
+
+
+class Tokenizer:
+    """The two operations chunking needs, and nothing else.
+
+    Kept this narrow so the mock is honest: anything a test exercises through
+    this interface, the real tokenizer does the same way.
+    """
+
+    name = "abstract"
+
+    def count(self, text: str) -> int:
+        raise NotImplementedError
+
+    def slice(self, text: str, start: int, end: int) -> str:
+        raise NotImplementedError
+
+
+class MockTokenizer(Tokenizer):
+    """Whitespace words as tokens. Offline, deterministic, and never a measurement.
+
+    Chunk *arithmetic* is identical whatever a token is, which is what makes this
+    a fair stand-in for planning and slicing. It is not a fair stand-in for token
+    counts, and nothing here should be used to size a real run.
+    """
+
+    name = "mock-whitespace"
+
+    def count(self, text: str) -> int:
+        return len(text.split())
+
+    def slice(self, text: str, start: int, end: int) -> str:
+        return " ".join(text.split()[start:end])
+
+
+class VoyageTokenizer(Tokenizer):
+    """The model's own tokenizer, run client-side.
+
+    `count_tokens` in the Voyage SDK resolves to `Tokenizer.from_pretrained` in
+    the `tokenizers` package: the tokenizer file is fetched once from the
+    HuggingFace Hub and every count after that is local. **No Voyage API call, no
+    billing, no rate-limit exposure** -- verified 2026-08-26 by reading the SDK
+    before running it, and by agreement with the meter: one document counted
+    6,580 locally against 6,579 billed.
+    """
+
+    def __init__(self, model: str = VOYAGE_MODEL) -> None:
+        try:
+            from tokenizers import Tokenizer as HFTokenizer  # type: ignore
+        except ImportError as exc:  # pragma: no cover - dependency, not logic
+            raise ImportError(
+                "chunking needs the `tokenizers` package for real token offsets. "
+                "`pip install tokenizers`. Tests use MockTokenizer and need none of it."
+            ) from exc
+        self.name = model
+        self._tok = HFTokenizer.from_pretrained(f"voyageai/{model}")
+        self._tok.no_truncation()
+
+    def count(self, text: str) -> int:
+        return len(self._tok.encode(text).ids)
+
+    def slice(self, text: str, start: int, end: int) -> str:
+        return self._tok.decode(self._tok.encode(text).ids[start:end])
 
 
 class Embedder:
@@ -129,6 +291,27 @@ class VoyageEmbedder(Embedder):
     model: str = VOYAGE_MODEL
     dimension: int = 1024
     version: str = VOYAGE_MODEL
+    # Refuse rather than truncate. This is a default, not an option, and the
+    # reason is recorded because a later reader will be tempted to flip it back
+    # when a long document fails a run.
+    #
+    # Voyage truncates silently at a 32,000-token context window: HTTP 200, a
+    # well-formed unit-norm vector, no warning. Verified 2026-08-26 -- the
+    # corpus's 648,112-word document billed 31,993 tokens, exactly what a
+    # 30,208-word document billed, and its vector came back bit-identical to the
+    # vector of its own first 15% (cosine 1.000000). A truncated embedding has
+    # the same shape and the same norm as a correct one and passes every digest
+    # check here, because the artefact faithfully records the wrong answer.
+    #
+    # With truncation disabled the same input returns HTTP 400 naming the limit.
+    # A loud refusal is the correct failure: it costs a run, where the default
+    # costs a measurement nobody can see is wrong.
+    truncation: bool = False
+    # Tokens the vendor says it billed, accumulated across calls. Reported rather
+    # than estimated. The corpus total is now measured (32,021,422 tokens, counted
+    # client-side), but this is still the only number that comes from the meter,
+    # and the two agreed to within one token on the document that checked them.
+    tokens_used: int = 0
 
     @property
     def name(self) -> str:  # type: ignore[override]
@@ -157,7 +340,12 @@ class VoyageEmbedder(Embedder):
         for start in range(0, len(texts), VOYAGE_BATCH):
             batch = texts[start : start + VOYAGE_BATCH]
             payload = json.dumps(
-                {"input": batch, "model": self.model, "input_type": kind}
+                {
+                    "input": batch,
+                    "model": self.model,
+                    "input_type": kind,
+                    "truncation": self.truncation,
+                }
             ).encode()
             request = urllib.request.Request(
                 VOYAGE_ENDPOINT,
@@ -171,9 +359,31 @@ class VoyageEmbedder(Embedder):
                 with urllib.request.urlopen(request, timeout=120) as response:
                     body = json.loads(response.read())
             except urllib.error.HTTPError as exc:  # pragma: no cover - network
-                # The body can carry the key back in an echoed request. Never
-                # propagate it: raise the status and nothing else.
-                raise RuntimeError(f"Voyage API returned HTTP {exc.code}") from None
+                # The body can echo the request back, key included. Never
+                # propagate it. 429 is the one status worth naming, because on
+                # this account it means a rate cap rather than a spent balance:
+                # without a payment method the free tier runs at 3 RPM / 10K TPM,
+                # so any single input over ~10K tokens can never succeed.
+                detail = ""
+                if exc.code == 400:
+                    # Almost always an input past the context window, which is
+                    # what `truncation=False` exists to surface.
+                    detail = (
+                        " -- the request was refused, most likely because an input "
+                        "exceeds the model's 32,000-token context window. This client "
+                        "sets truncation=False deliberately: the alternative is a "
+                        "silently truncated vector that looks correct. Chunk the "
+                        "document rather than re-enabling truncation."
+                    )
+                if exc.code == 429:
+                    detail = (
+                        " -- rate limited. Without a payment method the free tier is "
+                        "capped at 3 requests/min and 10,000 tokens/min, and a single "
+                        "input above that cap cannot be embedded at all."
+                    )
+                raise RuntimeError(f"Voyage API returned HTTP {exc.code}{detail}") from None
+            usage = body.get("usage") or {}
+            self.tokens_used += int(usage.get("total_tokens", 0))
             vectors.extend(item["embedding"] for item in body["data"])
         return _normalise(np.asarray(vectors, dtype=DTYPE))
 
@@ -184,17 +394,22 @@ def _normalise(matrix: np.ndarray) -> np.ndarray:
     return (matrix / norms).astype(DTYPE)
 
 
-def matrix_sha256(matrix: np.ndarray, doc_ids: list[str]) -> str:
-    """Hash the bytes AND the row order.
+def matrix_sha256(matrix: np.ndarray, row_keys: list[str]) -> str:
+    """Hash the bytes, the shape, AND what each row is.
 
-    The matrix alone is not the artefact -- a matrix whose rows were permuted
-    would hash differently but so would one whose *documents* changed, and the
-    two are not the same failure. Binding the id order in makes the digest a
-    statement about which document each row belongs to.
+    `row_keys` are `ChunkRef.key` strings for a document matrix -- document id,
+    chunk index, and the half-open token offsets -- or query ids for a query
+    matrix.
+
+    **Binding offsets rather than document ids is a decision, not a detail**
+    (2026-08-26). With rows bound only by document id, two different chunk plans
+    over the same corpus can produce matrices that verify against pools they did
+    not produce: same documents, same order, different content per row. The plan
+    is part of what the artefact is, so it belongs in what the artefact hashes.
     """
     h = hashlib.sha256()
     h.update(struct.pack("<II", matrix.shape[0], matrix.shape[1]))
-    h.update("\n".join(doc_ids).encode())
+    h.update("\n".join(row_keys).encode())
     h.update(np.ascontiguousarray(matrix, dtype=DTYPE).tobytes())
     return h.hexdigest()
 
@@ -203,12 +418,17 @@ def matrix_sha256(matrix: np.ndarray, doc_ids: list[str]) -> str:
 class EmbeddingStore:
     """A matrix, its row order, and the provenance of both."""
 
-    doc_ids: list[str]
+    # One ChunkRef per matrix row. A document under the context window has exactly
+    # one chunk covering all of it, so the short-document case is not special.
+    chunks: list[ChunkRef]
     matrix: np.ndarray
     model: str
     dimension: int
     version: str
     corpus_sha256: str
+    max_tokens: int = CONTEXT_WINDOW
+    overlap_fraction: float = CHUNK_OVERLAP_FRACTION
+    aggregation: str = CHUNK_AGGREGATION
     # Query vectors are stored too, for the same reason document vectors are:
     # `verify` must recompute similarity without calling the API, and a query
     # re-embedded at verify time is exactly as unreproducible as a document
@@ -218,7 +438,19 @@ class EmbeddingStore:
 
     @property
     def sha256(self) -> str:
-        return matrix_sha256(self.matrix, self.doc_ids)
+        return matrix_sha256(self.matrix, [c.key for c in self.chunks])
+
+    @property
+    def chunk_plan_sha256(self) -> str:
+        return chunk_plan_sha256(self.chunks)
+
+    @property
+    def doc_ids(self) -> list[str]:
+        """Distinct documents, in first-appearance row order."""
+        seen: dict[str, None] = {}
+        for chunk in self.chunks:
+            seen.setdefault(chunk.doc_id, None)
+        return list(seen)
 
     @property
     def query_sha256(self) -> str | None:
@@ -226,8 +458,15 @@ class EmbeddingStore:
             return None
         return matrix_sha256(self.query_matrix, self.query_ids)
 
-    def index_of(self) -> dict[str, int]:
-        return {doc_id: i for i, doc_id in enumerate(self.doc_ids)}
+    def rows_for_doc(self) -> dict[str, list[int]]:
+        """Document id to the matrix rows that belong to it.
+
+        The scorer reduces over these rows; it never assumes one row per document.
+        """
+        rows: dict[str, list[int]] = {}
+        for i, chunk in enumerate(self.chunks):
+            rows.setdefault(chunk.doc_id, []).append(i)
+        return rows
 
     def provenance(self) -> dict:
         """Exactly what a dense pool must record about where its scores came from."""
@@ -238,6 +477,15 @@ class EmbeddingStore:
             "embedding_matrix_sha256": self.sha256,
             "embedding_query_matrix_sha256": self.query_sha256,
             "similarity": "cosine (dot product over unit-normalised vectors)",
+            "chunking": {
+                "max_tokens": self.max_tokens,
+                "overlap_fraction": self.overlap_fraction,
+                "boundary": "token-index",
+                "aggregation": self.aggregation,
+                "chunk_plan_sha256": self.chunk_plan_sha256,
+                "n_chunks": len(self.chunks),
+                "n_documents": len(self.doc_ids),
+            },
         }
 
     def write(self, directory: Path = EMBEDDING_DIR, manifest: Path = EMBEDDING_MANIFEST) -> Path:
@@ -258,10 +506,14 @@ class EmbeddingStore:
                     "matrix_path": _record_path(path),
                     "query_matrix_path": _record_path(query_path) if query_path else None,
                     "query_ids": self.query_ids,
+                    "n_rows": len(self.chunks),
                     "n_documents": len(self.doc_ids),
                     "corpus_sha256": self.corpus_sha256,
                     "doc_ids_sha256": hashlib.sha256("\n".join(self.doc_ids).encode()).hexdigest(),
-                    "doc_ids": self.doc_ids,
+                    # The full plan, row by row. This is what makes the manifest a
+                    # record of the artefact rather than a summary of it: the
+                    # matrix cannot be re-attributed without the offsets changing.
+                    "chunks": [c.as_dict() for c in self.chunks],
                     **self.provenance(),
                 },
                 indent=2,
@@ -285,8 +537,9 @@ class EmbeddingStore:
                 "The matrix is gitignored; the manifest is the committed record. "
                 "Re-run scripts/embed_corpus.py to rebuild it."
             )
-        n, dim = record["n_documents"], record["embedding_dimension"]
-        matrix = np.frombuffer(path.read_bytes(), dtype=DTYPE).reshape(n, dim)
+        dim = record["embedding_dimension"]
+        chunks = [ChunkRef.from_dict(c) for c in record["chunks"]]
+        matrix = np.frombuffer(path.read_bytes(), dtype=DTYPE).reshape(len(chunks), dim)
         query_ids = record.get("query_ids")
         query_matrix = None
         if record.get("query_matrix_path"):
@@ -296,16 +549,27 @@ class EmbeddingStore:
             query_matrix = np.frombuffer(query_path.read_bytes(), dtype=DTYPE).reshape(
                 len(query_ids or []), dim
             )
+        chunking = record.get("chunking", {})
         store = cls(
-            doc_ids=list(record["doc_ids"]),
+            chunks=chunks,
             matrix=matrix,
             model=record["embedding_model"],
             dimension=dim,
             version=record["embedding_version"],
             corpus_sha256=record["corpus_sha256"],
+            max_tokens=int(chunking.get("max_tokens", CONTEXT_WINDOW)),
+            overlap_fraction=float(chunking.get("overlap_fraction", CHUNK_OVERLAP_FRACTION)),
+            aggregation=str(chunking.get("aggregation", CHUNK_AGGREGATION)),
             query_ids=list(query_ids) if query_ids else None,
             query_matrix=query_matrix,
         )
+        recorded_plan = chunking.get("chunk_plan_sha256")
+        if recorded_plan is not None and store.chunk_plan_sha256 != recorded_plan:
+            raise ValueError(
+                "chunk plan does not match the manifest digest -- the plan on disk "
+                f"hashes to {store.chunk_plan_sha256}, the manifest claims "
+                f"{recorded_plan}. The matrix and the plan describing it disagree."
+            )
         if store.sha256 != record["embedding_matrix_sha256"]:
             raise ValueError(
                 "embedding matrix does not match the manifest digest -- the matrix on "

@@ -315,7 +315,10 @@ Fill `label`, `answering_passage` and `notes`. Change nothing else — `query_id
 and `doc_id` are the join keys.
 
 **Document length is deliberately *not* a column here.** It lives in
-`labels/doc-lengths.csv`, joined on `doc_id` (added 2026-08-13). Two reasons.
+`labels/doc-lengths.csv`, joined on `doc_id` (added 2026-08-13). **It covers the
+334 pooled documents only, not the corpus** — `labels/doc-token-counts.csv` is the
+6,835-row corpus-wide file, and the two are not interchangeable; see
+`labels/README.md`. Two reasons.
 The blank sheet is committed as the state the labeller was presented with, and
 editing it after the fact destroys that record. And length is correlated with
 BM25's length normalisation — a weaker case than rank or score, since anyone
