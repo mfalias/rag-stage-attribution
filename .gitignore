@@ -7,8 +7,12 @@
 #      work authored here, plus checksums of material fetched from elsewhere.
 data/
 
-# Environment and credentials. Nothing in this project needs a credential --
-# the corpus fetch is anonymous by design -- but the generation half will.
+# Environment and credentials. The corpus fetch is anonymous by design and
+# needs none -- that property is load-bearing and is recorded in
+# scripts/fetch_corpus.py's module docstring (no test asserts it).
+# The retrieval half does need one as of 2026-08-26:
+# pooling phase 2 embeds the corpus with voyage-4-lite, so a Voyage API key
+# lives in .env and is never tracked. The generation half will need one too.
 .env
 .env.*
 *.key
