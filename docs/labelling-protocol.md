@@ -323,6 +323,13 @@ and `doc_id` are the join keys.
 334 pooled documents only, not the corpus** — `labels/doc-token-counts.csv` is the
 6,835-row corpus-wide file, and the two are not interchangeable; see
 `labels/README.md`. Two reasons.
+
+- *2026-08-27: `doc-lengths.csv` now holds 637 rows, the union of both pools —
+  the 334 phase-1 pooled documents plus the 303 phase-2 documents not already in
+  it. The sentence above describes its phase-1-only population, correct at time
+  of writing. What it says about `doc-token-counts.csv` is unchanged: that file
+  is still the 6,835-row corpus-wide one, and the two are still not
+  interchangeable.*
 The blank sheet is committed as the state the labeller was presented with, and
 editing it after the fact destroys that record. And length is correlated with
 BM25's length normalisation — a weaker case than rank or score, since anyone

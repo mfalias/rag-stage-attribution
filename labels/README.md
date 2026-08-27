@@ -12,6 +12,27 @@ hold 334. Row counts are stated here so the next reader does not rediscover it.
 | `doc-lengths.csv` | **334** | **phase-1 pooled documents only** — the distinct documents the 500 pairs draw on | `pool_document_stats.py` |
 | `doc-token-counts.csv` | **6,835** | **the full corpus** — every document in `manifests/corpus-manifest.json` | tokenizer sweep, 2026-08-26 |
 
+- *2026-08-27: `doc-lengths.csv` now holds **637** rows, not 334 — the union of
+  both pools, being the 334 phase-1 pooled documents plus the 303 phase-2
+  documents not already in it. The row above describes its phase-1-only
+  population, correct at time of writing. It also no longer carries a
+  `judgements` column; that count is per-pool rather than a fact about the
+  document, and is derived at run time by `pool_document_stats.py`.*
+
+- *2026-08-27: phase 2 added files this table never listed. Rows as they would
+  read:*
+
+  | File | Rows | Population | Written by |
+  |---|---|---|---|
+  | `labelling-sheet-dense.csv` | 500 | phase-2 candidate **pairs**: 50 queries × depth 10, newly-surfaced documents only (366 distinct) | `pool_candidates.py pool --system voyage-4-lite` |
+  | `../suites/pool-dense.json` | 500 | the phase-2 pool those pairs are drawn from | `pool_candidates.py pool --system voyage-4-lite` |
+
+  *`pool-dense.json` lives in `suites/`, not here, and its phase-1 counterpart
+  `../suites/pool-bm25.json` (500 records, 334 distinct documents) is absent from
+  this table for the same reason — this file is scoped to `labels/`. Both are
+  named anyway, because the population question this table exists to answer is
+  the one a reader asks about the pools too.*
+
 **The two document-level files are not interchangeable.** `doc-lengths.csv` exists
 to make labelling protocol §3a's over-5,000-words threshold exact for the rows a
 labeller actually sees, so its population is the pool. `doc-token-counts.csv`
