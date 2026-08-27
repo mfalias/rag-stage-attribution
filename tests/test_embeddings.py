@@ -133,6 +133,34 @@ def test_read_reports_a_missing_matrix_rather_than_guessing(tmp_path: Path) -> N
 # --- the dense scorer ------------------------------------------------------
 
 
+class _InjectedSimilarities:
+    """Stands in for the stored matrix and returns chosen similarities.
+
+    `score_corpus_dense` reaches the scores through exactly two operations --
+    `store.matrix[flat_rows]` and then `@ store.query_matrix[i]` -- so supplying
+    those two is enough to drive the reduction and the tie-break with an array
+    written by hand.
+
+    **Why the scores are injected rather than computed.** The tie used to be
+    manufactured by tiling one row three times and trusting the dot products to
+    come back bit-identical. That holds under OpenBLAS and fails under Apple
+    Accelerate, where three identical rows against one vector returned
+    1.0000001192092896, 1.0000001192092896 and 1 -- not a tie, so the tie-break
+    never engaged and the test failed on the environment rather than on the
+    code. Nothing promises a reduction order, so a test that needs an exact tie
+    must not ask a BLAS to produce one.
+    """
+
+    def __init__(self, sims: np.ndarray) -> None:
+        self._sims = sims
+
+    def __getitem__(self, rows: object) -> "_InjectedSimilarities":
+        return self
+
+    def __matmul__(self, vector: object) -> np.ndarray:
+        return self._sims
+
+
 def test_dense_scorer_ranks_by_cosine_and_breaks_ties_like_bm25(tmp_path: Path) -> None:
     store = _store(tmp_path, ["d1", "d2", "d3"], ["a", "b", "c"], ["q1"], ["a"])
     ranked = pc.score_corpus_dense([{"query_id": "q1", "query": "a"}], ["d1", "d2", "d3"], store)
@@ -140,11 +168,23 @@ def test_dense_scorer_ranks_by_cosine_and_breaks_ties_like_bm25(tmp_path: Path) 
     assert scores == sorted(scores, reverse=True)
     assert len(ranked["q1"]) == 3
 
-    # A deliberate tie must resolve by ascending document id, not by input order.
-    store.matrix = np.tile(store.matrix[0], (3, 1))
     store.chunks = [emb.ChunkRef(d, 0, 0, 100) for d in ("d1", "d2", "d3")]
+
+    # Score still decides first, and the injected path must be able to show it --
+    # otherwise an all-equal fixture would pass a scorer that had stopped ranking.
+    # Deliberately the reverse of ascending document id, so a scorer that had
+    # collapsed into "sort by doc_id" could not pass this.
+    store.matrix = _InjectedSimilarities(np.array([0.90, 0.10, 0.50], dtype=np.float64))
+    by_score = pc.score_corpus_dense([{"query_id": "q1", "query": "a"}], ["d3", "d1", "d2"], store)
+    assert [doc for _, doc in by_score["q1"]] == ["d3", "d2", "d1"]
+    assert [round(s, 6) for s, _ in by_score["q1"]] == [0.90, 0.50, 0.10]
+
+    # A deliberate tie must resolve by ascending document id, not by input order.
+    # Exact by construction: these are the numbers the reduction sees.
+    store.matrix = _InjectedSimilarities(np.array([0.42, 0.42, 0.42], dtype=np.float64))
     tied = pc.score_corpus_dense([{"query_id": "q1", "query": "a"}], ["d3", "d1", "d2"], store)
     assert [doc for _, doc in tied["q1"]] == ["d1", "d2", "d3"]
+    assert {s for s, _ in tied["q1"]} == {0.42}
 
 
 def test_dense_scorer_refuses_a_store_missing_a_query(tmp_path: Path) -> None:
