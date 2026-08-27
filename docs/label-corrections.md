@@ -15,6 +15,24 @@ Line numbers are 1-indexed into `labels/labelling-sheet-bm25.csv`, counting the
 header, and are given as a locator only — the `(query_id, doc_id)` pair is the
 identity.
 
+**Amended 2026-08-27, when phase-2 labelling opened a second sheet.** Every entry
+must now **name the sheet** it indexes, beside the line number:
+
+```
+- **q001, doc 2024-02869 (labelling-sheet-dense.csv line 2): 0 → 1.** ...
+```
+
+Nothing above changes. The entries dated 2026-08-15 predate the second sheet and
+index `labelling-sheet-bm25.csv`, which is what the sentence above said when they
+were written; they are correct as they stand and are not being rewritten.
+
+**Why this is a small change rather than a renumbering.** The line number was
+only ever a human shortcut for finding the row — the `(query_id, doc_id)` pair is
+the declared identity and is unambiguous across both sheets, because the two
+pools share no pair. So a bare line number is now ambiguous about *which file*,
+but never about *which judgement*. Naming the sheet restores the shortcut; it
+does not change what identifies a correction.
+
 ---
 
 ## 2026-08-15
