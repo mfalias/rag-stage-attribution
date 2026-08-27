@@ -28,9 +28,17 @@ asks what generation did with what it was given.
 distinct agencies.
 
 ```
-python3 scripts/fetch_corpus.py fetch     # download, extract, write the manifest
-python3 scripts/fetch_corpus.py verify    # re-derive every checksum, non-zero on drift
+python3 -m venv .venv                                   # once
+.venv/bin/python -m pip install -r requirements.txt
+
+.venv/bin/python scripts/fetch_corpus.py fetch     # download, extract, write the manifest
+.venv/bin/python scripts/fetch_corpus.py verify    # re-derive every checksum, non-zero on drift
 ```
+
+Commands here name `.venv/bin/python` rather than `python3` on purpose.
+`requirements.txt` pins the tokenizer exactly because the chunk plan it produces
+is hashed into the embedding artefact, and a bare `python3` resolves to whatever
+interpreter happens to be first on PATH.
 
 The corpus itself is **not tracked**. `manifests/corpus-manifest.json` carries a
 SHA-256 for every document plus a `corpus_sha256` over the sorted `(id, sha256)`
@@ -64,9 +72,18 @@ constraining it, and the relevance set is the artefact every number here will
 rest on.
 
 ```
-python3 scripts/validate_queries.py          # check the hand-written queries, non-zero on failure
-python3 scripts/pool_candidates.py pool      # score the corpus, emit candidates + a blank sheet
-python3 scripts/pool_candidates.py verify    # re-derive the pool, non-zero on drift
+.venv/bin/python scripts/validate_queries.py       # check the hand-written queries, non-zero on failure
+.venv/bin/python scripts/pool_candidates.py pool   # score the corpus, emit candidates + a blank sheet
+.venv/bin/python scripts/pool_candidates.py verify # re-derive the pool, non-zero on drift
+```
+
+Pooling phase 2 scores against a dense retriever and needs the corpus embedded
+first. The matrix is gitignored; `manifests/embedding-manifest.json` is the
+committed record, the same arrangement the corpus uses.
+
+```
+.venv/bin/python scripts/embed_corpus.py run     # embed the corpus and the queries
+.venv/bin/python scripts/embed_corpus.py verify  # re-derive the digest off the bytes on disk
 ```
 
 Three properties of the design worth stating before any number exists:

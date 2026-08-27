@@ -1,0 +1,25 @@
+# Pinned exactly, not ranged. Two reasons specific to this repo:
+#
+#   1. The chunk plan is computed with the model's own tokenizer, and the plan's
+#      token offsets are bound into embedding_matrix_sha256. A tokenizer revision
+#      that shifted a single boundary would produce an artefact that verifies
+#      cleanly against a plan nobody can reproduce.
+#   2. Every phase-2 number descends from that plan.
+#
+# Sibling portfolio repos range their dependencies (`>=`) because nothing there
+# hashes a library's output. Here the library's output *is* the artefact.
+#
+# Installed into .venv/ (gitignored), never the base environment. On 2026-08-27
+# these went into base conda by mistake during the corpus embed and had to be
+# backed out; that is what this file exists to prevent recurring.
+#
+#   python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt
+#   .venv/bin/python scripts/embed_corpus.py run
+
+numpy==2.3.5
+tokenizers==0.23.1
+huggingface-hub==1.28.0
+
+# Test-only. The suite reaches no network and needs neither of the above at
+# import time, but `pytest` is what `make`-less repos here run directly.
+pytest==8.4.2
