@@ -273,7 +273,7 @@ def test_real_client_sends_truncation_false(monkeypatch) -> None:
 
     monkeypatch.setattr(emb.urllib.request, "urlopen", fake_urlopen)
     client = emb.VoyageEmbedder(_FAKE_KEY, dimension=2)
-    client.embed(["some document text"], kind="document")
+    client.embed(["some document text"], kind="document", token_counts=[3])
 
     assert captured["payload"]["truncation"] is False
     assert captured["payload"]["input_type"] == "document"
@@ -306,7 +306,7 @@ def test_http_400_is_named_rather_than_surfaced_as_a_bare_status(monkeypatch) ->
     monkeypatch.setattr(emb.urllib.request, "urlopen", fake_urlopen)
     client = emb.VoyageEmbedder(_FAKE_KEY)
     with pytest.raises(RuntimeError) as caught:
-        client.embed(["a very long document"], kind="document")
+        client.embed(["a very long document"], kind="document", token_counts=[40_000])
     message = str(caught.value)
     assert "400" in message
     assert "32,000-token context window" in message
@@ -322,7 +322,7 @@ def test_error_messages_never_carry_the_key(monkeypatch) -> None:
     monkeypatch.setattr(emb.urllib.request, "urlopen", fake_urlopen)
     client = emb.VoyageEmbedder(_ECHOED_KEY)
     with pytest.raises(RuntimeError) as caught:
-        client.embed(["x"])
+        client.embed(["x"], token_counts=[1])
     assert _ECHOED_KEY not in str(caught.value)
 
 
@@ -333,7 +333,7 @@ def test_http_429_still_explains_the_rate_cap(monkeypatch) -> None:
     monkeypatch.setattr(emb.urllib.request, "urlopen", fake_urlopen)
     client = emb.VoyageEmbedder(_FAKE_KEY)
     with pytest.raises(RuntimeError, match="rate limited"):
-        client.embed(["x"])
+        client.embed(["x"], token_counts=[1])
 
 
 # --- chunking: the plan ----------------------------------------------------
@@ -698,3 +698,146 @@ def test_bytes_that_do_not_survive_the_round_trip_abort_before_commit(
     with pytest.raises(OSError, match="hash to|read back"):
         _artefact(tmp_path, "second").write(directory=tmp_path, manifest=manifest)
     assert manifest.read_bytes() == before
+
+
+# --- request batching: two vendor caps, and a constant that outlived its shape ---
+#
+# Added 2026-08-27, before the full corpus run. `VOYAGE_BATCH = 128` sliced the
+# input list by count only. That was sound while a row was a document (~1,250
+# tokens, ~160K per request) and became wrong the moment chunking made a row up
+# to 32,000 tokens, which is 4.1M in a 128-slice against a 1M cap.
+#
+# The bug was never in a function. It was in the call path, where nothing was
+# watching -- so the tests that matter here drive the real client and read what
+# it puts on the wire, not just `plan_batches` in isolation.
+
+
+def _corpus_chunk_sizes() -> list[int]:
+    """The real chunk plan, from the committed per-document token counts."""
+    import csv
+
+    path = Path(__file__).resolve().parent.parent / "labels" / "doc-token-counts.csv"
+    with path.open() as handle:
+        counts = {row["doc_id"]: int(row["tokens"]) for row in csv.DictReader(handle)}
+    sizes = []
+    for doc_id in sorted(counts):
+        sizes += [r.end_token - r.start_token for r in emb.plan_chunks(doc_id, counts[doc_id])]
+    return sizes
+
+
+def test_batch_caps_are_the_vendors_documented_limits() -> None:
+    """Pinned to the vendor, with a stated margin -- not to a convenient number.
+
+    https://docs.voyageai.com/reference/embeddings-api, checked 2026-08-27:
+    1,000 inputs, and 1M total tokens for voyage-4-lite.
+    """
+    assert emb.VOYAGE_MAX_INPUTS == 1_000
+    assert emb.VOYAGE_REQUEST_TOKEN_CAP == 900_000
+    assert emb.VOYAGE_REQUEST_TOKEN_CAP < 1_000_000
+    assert not hasattr(emb, "VOYAGE_BATCH"), "the count-only batch size must not come back"
+
+
+def test_no_batch_exceeds_the_token_cap() -> None:
+    sizes = [32_000] * 200
+    for start, stop in emb.plan_batches(sizes):
+        assert sum(sizes[start:stop]) <= emb.VOYAGE_REQUEST_TOKEN_CAP
+
+
+def test_no_batch_exceeds_the_input_cap() -> None:
+    sizes = [1] * 2_500
+    batches = emb.plan_batches(sizes)
+    assert all(stop - start <= emb.VOYAGE_MAX_INPUTS for start, stop in batches)
+    assert len(batches) == 3
+
+
+def test_batches_are_contiguous_and_cover_every_input_exactly_once() -> None:
+    """Row order is what `matrix_sha256` binds. A batcher that reordered or
+    dropped inputs would change the artefact, not just the HTTP traffic."""
+    sizes = [7, 900_000, 3, 4, 899_999, 1]
+    batches = emb.plan_batches(sizes)
+    covered = [i for start, stop in batches for i in range(start, stop)]
+    assert covered == list(range(len(sizes)))
+
+
+def test_an_oversized_input_is_sent_alone_rather_than_split_or_dropped() -> None:
+    """Splitting here would re-chunk in the transport layer, where no digest
+    binds the offsets. Sending it alone earns a refusal that names the limit."""
+    sizes = [10, emb.VOYAGE_REQUEST_TOKEN_CAP + 1, 10]
+    assert emb.plan_batches(sizes) == [(0, 1), (1, 2), (2, 3)]
+
+
+def test_empty_input_makes_no_requests() -> None:
+    assert emb.plan_batches([]) == []
+
+
+def test_impossible_caps_and_negative_sizes_are_refused() -> None:
+    with pytest.raises(ValueError):
+        emb.plan_batches([1], cap_tokens=0)
+    with pytest.raises(ValueError):
+        emb.plan_batches([1], max_inputs=0)
+    with pytest.raises(ValueError):
+        emb.plan_batches([1, -1])
+
+
+def test_the_real_corpus_plan_fits_the_cap_and_the_old_batching_did_not() -> None:
+    """The positive control the original batching never had.
+
+    Asserting the new rule holds proves nothing on its own -- a batcher that
+    returned one request per input would also pass. So this also re-runs the
+    old count-only rule over the same plan and watches it break the cap. If
+    that half ever stops failing, this test has stopped testing anything.
+    """
+    sizes = _corpus_chunk_sizes()
+    assert len(sizes) == 7_247
+    assert sum(sizes) == 33_339_822
+
+    requests = emb.plan_batches(sizes)
+    assert all(sum(sizes[a:b]) <= emb.VOYAGE_REQUEST_TOKEN_CAP for a, b in requests)
+
+    old = [sum(sizes[s : s + 128]) for s in range(0, len(sizes), 128)]
+    assert max(old) > 1_000_000, "the bug this replaced must still be demonstrable"
+
+
+def test_the_client_actually_splits_the_wire_traffic_by_token_count(monkeypatch) -> None:
+    """Drives the real `embed`, and reads the payloads it sent.
+
+    This is the check that was missing. `plan_batches` being correct is not the
+    property that matters -- what matters is that the client uses it, and the
+    only way to know is to look at what went out.
+    """
+    sent: list[list[str]] = []
+
+    def fake_urlopen(request, timeout=None):
+        payload = json.loads(request.data)
+        sent.append(payload["input"])
+        return _FakeResponse(
+            {
+                "data": [{"embedding": [0.0, 1.0]} for _ in payload["input"]],
+                "usage": {"total_tokens": 1},
+            }
+        )
+
+    monkeypatch.setattr(emb.urllib.request, "urlopen", fake_urlopen)
+    client = emb.VoyageEmbedder(_FAKE_KEY, dimension=2)
+    texts = [f"chunk-{i}" for i in range(100)]
+    counts = [32_000] * 100
+
+    matrix = client.embed(texts, kind="document", token_counts=counts)
+
+    assert len(sent) == 4, [len(b) for b in sent]
+    assert all(len(batch) * 32_000 <= emb.VOYAGE_REQUEST_TOKEN_CAP for batch in sent)
+    assert [t for batch in sent for t in batch] == texts, "row order must survive batching"
+    assert matrix.shape == (100, 2)
+
+
+def test_the_client_refuses_a_request_whose_size_it_was_not_told(monkeypatch) -> None:
+    """No guessing, and no silent fallback to slicing by count."""
+    def fail(*a, **k):  # pragma: no cover - must never be reached
+        raise AssertionError("a request was sent without knowing its size")
+
+    monkeypatch.setattr(emb.urllib.request, "urlopen", fail)
+    client = emb.VoyageEmbedder(_FAKE_KEY, dimension=2)
+    with pytest.raises(ValueError, match="token_counts is required"):
+        client.embed(["a"], kind="document")
+    with pytest.raises(ValueError, match="2 entries for 1 texts"):
+        client.embed(["a"], kind="document", token_counts=[1, 2])

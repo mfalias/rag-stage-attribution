@@ -57,7 +57,25 @@ EMBEDDING_MANIFEST = REPO_ROOT / "manifests" / "embedding-manifest.json"
 
 VOYAGE_MODEL = "voyage-4-lite"
 VOYAGE_ENDPOINT = "https://api.voyageai.com/v1/embeddings"
-VOYAGE_BATCH = 128
+# Two vendor caps bound a single request, and both are the vendor's, checked
+# 2026-08-27 against https://docs.voyageai.com/reference/embeddings-api:
+# the `input` list may hold at most 1,000 texts, and the total tokens across
+# that list may not exceed 1M for `voyage-4-lite`.
+#
+# **A count-only batch size cannot respect the token cap.** The previous
+# constant here was 128, chosen in a653aeb when a row was a document and the
+# median document is ~1,250 tokens -- about 160K per request, comfortable. When
+# chunking landed in 218b5b5 a row became up to 32,000 tokens and the constant
+# was not revisited: batching this corpus at 128 puts 2,993,329 tokens in the
+# first request, three times the cap. Nothing in between fails quietly --
+# `truncation=False` means the API refuses -- but the run dies on request 1.
+#
+# The margin is deliberate. The cap is enforced on the vendor's count and we
+# batch on ours; the two agreed to within one token on the document that
+# checked them (6,580 local against 6,579 billed, 2026-08-26), and 10% is far
+# more room than that gap needs.
+VOYAGE_MAX_INPUTS = 1_000
+VOYAGE_REQUEST_TOKEN_CAP = 900_000
 
 # The model's context window, and the chunk plan built around it. Settled
 # 2026-08-26; see decisions/portfolio.md in the vault and docs/chunking-proposal.md.
@@ -289,6 +307,45 @@ class VoyageTokenizer(Tokenizer):
         return self._tok.decode(self._tok.encode(text).ids[start:end])
 
 
+def plan_batches(
+    sizes: list[int],
+    cap_tokens: int = VOYAGE_REQUEST_TOKEN_CAP,
+    max_inputs: int = VOYAGE_MAX_INPUTS,
+) -> list[tuple[int, int]]:
+    """Group consecutive inputs into requests no larger than either vendor cap.
+
+    Returns half-open `(start, end)` index pairs over `sizes`, in order. Pure
+    arithmetic on token counts, like `plan_chunks`, so the batching rule is
+    testable without a key or a network -- which is the point, because the
+    version this replaces was never exercised at the sizes it would meet.
+
+    Order is preserved and batches are contiguous. The matrix's row order is
+    what `matrix_sha256` binds, so a batcher that reordered inputs to pack
+    requests more tightly would change what the artefact is for a few fewer
+    HTTP calls.
+
+    An input larger than `cap_tokens` on its own is sent on its own rather than
+    dropped or silently split. It will be refused, and a refusal naming the
+    limit is the correct outcome: splitting here would re-implement chunking in
+    the transport layer, where no digest binds the offsets.
+    """
+    if cap_tokens <= 0 or max_inputs <= 0:
+        raise ValueError(f"caps must be positive, got {cap_tokens} tokens / {max_inputs} inputs")
+    batches: list[tuple[int, int]] = []
+    start = 0
+    running = 0
+    for i, size in enumerate(sizes):
+        if size < 0:
+            raise ValueError(f"input {i} has a negative token count ({size})")
+        if i > start and (running + size > cap_tokens or i - start >= max_inputs):
+            batches.append((start, i))
+            start, running = i, 0
+        running += size
+    if start < len(sizes):
+        batches.append((start, len(sizes)))
+    return batches
+
+
 class Embedder:
     """Text in, unit-normalised vectors out."""
 
@@ -296,7 +353,17 @@ class Embedder:
     dimension = 0
     version = "unset"
 
-    def embed(self, texts: list[str], kind: str = "document") -> np.ndarray:
+    def embed(
+        self,
+        texts: list[str],
+        kind: str = "document",
+        token_counts: list[int] | None = None,
+    ) -> np.ndarray:
+        """`token_counts` sizes the requests an implementation makes.
+
+        Optional here because an offline embedder sends nothing and has no
+        request to size. `VoyageEmbedder` requires it -- see the note there.
+        """
         raise NotImplementedError
 
 
@@ -316,7 +383,14 @@ class MockEmbedder(Embedder):
     def __init__(self, dimension: int = 64) -> None:
         self.dimension = dimension
 
-    def embed(self, texts: list[str], kind: str = "document") -> np.ndarray:
+    def embed(
+        self,
+        texts: list[str],
+        kind: str = "document",
+        token_counts: list[int] | None = None,
+    ) -> np.ndarray:
+        # `token_counts` is accepted and ignored: nothing here crosses a network,
+        # so there is no request whose size it could bound.
         out = np.zeros((len(texts), self.dimension), dtype=DTYPE)
         for i, text in enumerate(texts):
             seed = hashlib.sha256(f"{kind}\x00{text}".encode()).digest()
@@ -382,10 +456,37 @@ class VoyageEmbedder(Embedder):
             )
         return cls(api_key=key, model=model)
 
-    def embed(self, texts: list[str], kind: str = "document") -> np.ndarray:
+    def embed(
+        self,
+        texts: list[str],
+        kind: str = "document",
+        token_counts: list[int] | None = None,
+    ) -> np.ndarray:
+        """`token_counts` is required, and the refusal is the point.
+
+        Both vendor caps on a request are counted in tokens or in inputs, and
+        only the caller knows the first. Defaulting to *unknown* would put this
+        client back to slicing by count -- the assumption that broke when a row
+        stopped being a document. A client that cannot size its own request
+        should say so rather than send it and find out.
+
+        Costs nothing at the call site: `embed_corpus.py` already has exact
+        counts for document chunks, because the chunk plan is expressed in
+        tokens, and the tokenizer it built for planning counts the queries.
+        """
+        if token_counts is None:
+            raise ValueError(
+                "token_counts is required: a request is capped at "
+                f"{VOYAGE_REQUEST_TOKEN_CAP:,} tokens and this client will not "
+                "guess the size of what it is about to send."
+            )
+        if len(token_counts) != len(texts):
+            raise ValueError(
+                f"token_counts has {len(token_counts)} entries for {len(texts)} texts"
+            )
         vectors: list[list[float]] = []
-        for start in range(0, len(texts), VOYAGE_BATCH):
-            batch = texts[start : start + VOYAGE_BATCH]
+        for start, stop in plan_batches(token_counts):
+            batch = texts[start:stop]
             payload = json.dumps(
                 {
                     "input": batch,

@@ -106,10 +106,26 @@ def do_run(args: argparse.Namespace) -> int:
         f"({split:,} documents split, {len(refs) - len(doc_ids):,} extra rows)"
     )
 
+    # The chunk plan is expressed in tokens, so the request sizes are already
+    # known here and nothing needs re-counting. Checked 2026-08-27 over 37 chunks
+    # from 6 of 6,835 documents, including the 30-chunk largest: the decoded
+    # slice re-encodes to exactly `end_token - start_token`, drift 0 on every
+    # one. The 10% cap margin covers far more than that sample bounds.
+    doc_counts = [ref.end_token - ref.start_token for ref in refs]
+    query_texts = [q["query"] for q in queries]
+    query_counts = [tokenizer.count(text) for text in query_texts]
+    doc_batches = embeddings.plan_batches(doc_counts)
+    largest = max((sum(doc_counts[a:b]) for a, b in doc_batches), default=0)
+    print(
+        f"  {len(doc_batches)} requests, largest {largest:,} tokens "
+        f"(cap {embeddings.VOYAGE_REQUEST_TOKEN_CAP:,}, "
+        f"{embeddings.VOYAGE_MAX_INPUTS:,} inputs)"
+    )
+
     print(f"Embedding {len(chunk_texts):,} chunks with {embedder.name}...")
-    doc_matrix = embedder.embed(chunk_texts, kind="document")
-    print(f"Embedding {len(queries)} queries...")
-    query_matrix = embedder.embed([q["query"] for q in queries], kind="query")
+    doc_matrix = embedder.embed(chunk_texts, kind="document", token_counts=doc_counts)
+    print(f"Embedding {len(queries)} queries ({sum(query_counts):,} tokens)...")
+    query_matrix = embedder.embed(query_texts, kind="query", token_counts=query_counts)
 
     store = embeddings.EmbeddingStore(
         chunks=refs,
