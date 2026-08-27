@@ -123,24 +123,57 @@ def test_threshold_is_strictly_greater_than():
 
 
 def test_rows_flag_long_documents_by_manifest_word_count(corpus, pool):
-    rows = {r["doc_id"]: r for r in pds.build_rows(pool, corpus)}
+    rows = {r["doc_id"]: r for r in pds.build_rows([pool], corpus)}
     assert rows["doc-short-sum"]["over_5000_words"] == "no"
     assert rows["doc-short-nosum"]["over_5000_words"] == "no"  # exactly 5,000
     assert rows["doc-long-nosum"]["over_5000_words"] == "yes"  # 5,001
     assert rows["doc-long-sum"]["over_5000_words"] == "yes"
 
 
-def test_rows_carry_summary_flag_and_judgement_counts(corpus, pool):
-    rows = {r["doc_id"]: r for r in pds.build_rows(pool, corpus)}
+def test_rows_carry_summary_flag(corpus, pool):
+    rows = {r["doc_id"]: r for r in pds.build_rows([pool], corpus)}
     assert rows["doc-long-sum"]["has_summary_header"] == "yes"
     assert rows["doc-long-nosum"]["has_summary_header"] == "no"
-    assert rows["doc-long-sum"]["judgements"] == 3
-    assert rows["doc-short-sum"]["judgements"] == 1
-    assert sum(r["judgements"] for r in rows.values()) == len(pool["records"])
+
+
+def test_the_table_stores_no_per_pool_count() -> None:
+    """`judgements` was on this table until 2026-08-27 and was never a fact
+    about the document -- it counts how often a *pool* drew it. Pinned so it
+    cannot come back by habit."""
+    assert pds.FIELDNAMES == ["doc_id", "words", "over_5000_words", "has_summary_header"]
+    assert "judgements" not in pds.FIELDNAMES
+
+
+def test_judgement_counts_are_derived_and_sum_across_pools(corpus, pool):
+    counts = pds.judgement_counts([pool])
+    assert counts["doc-long-sum"] == 3
+    assert counts["doc-short-sum"] == 1
+    assert sum(counts.values()) == len(pool["records"])
+
+    # The same document drawn by two pools carries the sum. This is exactly why
+    # the count cannot be stored: its value depends on which pools you ask about.
+    doubled = pds.judgement_counts([pool, pool])
+    assert doubled["doc-long-sum"] == 6
+    assert sum(doubled.values()) == 2 * len(pool["records"])
+
+
+def test_build_rows_covers_the_union_of_every_pool_given(corpus, pool):
+    """The defect fixed 2026-08-27, as a test.
+
+    build_rows over one pool rebuilt only that pool's documents, so `verify`
+    against a table spanning two pools reported the other pool's 303 rows as
+    "in committed table but not re-derived" -- a guard that failed on a table
+    that was correct.
+    """
+    second = {"records": [{"query_id": "q9", "doc_id": "doc-short-nosum", "rank": 1}]}
+    one = [r["doc_id"] for r in pds.build_rows([pool], corpus)]
+    both = [r["doc_id"] for r in pds.build_rows([pool, second], corpus)]
+    assert both == sorted(set(one) | {"doc-short-nosum"})
+    assert both == sorted(set(both)), "one row per document, no duplicates"
 
 
 def test_rows_are_one_per_distinct_document_sorted(corpus, pool):
-    rows = pds.build_rows(pool, corpus)
+    rows = pds.build_rows([pool], corpus)
     assert [r["doc_id"] for r in rows] == sorted({r["doc_id"] for r in pool["records"]})
 
 
@@ -149,7 +182,7 @@ def test_pooled_document_missing_from_manifest_is_fatal(corpus, pool):
         {"query_id": "q004", "doc_id": "doc-absent", "rank": 1, "score": 1.0}
     )
     with pytest.raises(SystemExit):
-        pds.build_rows(pool, corpus)
+        pds.build_rows([pool], corpus)
 
 
 # --- round-trip and drift ---------------------------------------------------
@@ -157,7 +190,7 @@ def test_pooled_document_missing_from_manifest_is_fatal(corpus, pool):
 
 def test_write_then_read_round_trips(corpus, pool, tmp_path):
     out = tmp_path / "doc-lengths.csv"
-    pds.write_rows(pds.build_rows(pool, corpus), out)
+    pds.write_rows(pds.build_rows([pool], corpus), out)
     with out.open(newline="") as handle:
         reader = csv.DictReader(handle)
         assert reader.fieldnames == pds.FIELDNAMES
@@ -171,9 +204,9 @@ def test_verify_passes_on_a_freshly_written_table(
     pool_path = tmp_path / "pool.json"
     pool_path.write_text(json.dumps(pool))
     monkeypatch.setattr(pds, "load_manifest", lambda *a, **k: corpus)
-    pds.write_rows(pds.build_rows(pool, corpus), out)
+    pds.write_rows(pds.build_rows([pool], corpus), out)
 
-    args = pds.argparse.Namespace(pool=str(pool_path), out=str(out))
+    args = pds.argparse.Namespace(pool=[str(pool_path)], out=str(out))
     assert pds.do_verify(args) == 0
 
 
@@ -186,13 +219,13 @@ def test_verify_fails_when_committed_table_drifts(
     pool_path.write_text(json.dumps(pool))
     monkeypatch.setattr(pds, "load_manifest", lambda *a, **k: corpus)
 
-    rows = pds.build_rows(pool, corpus)
+    rows = pds.build_rows([pool], corpus)
     for row in rows:
         if row["doc_id"] == "doc-long-nosum":
             row["over_5000_words"] = "no"  # the flag the stopping rule keys on
     pds.write_rows(rows, out)
 
-    args = pds.argparse.Namespace(pool=str(pool_path), out=str(out))
+    args = pds.argparse.Namespace(pool=[str(pool_path)], out=str(out))
     assert pds.do_verify(args) == 1
     assert "over_5000_words" in capsys.readouterr().out
 

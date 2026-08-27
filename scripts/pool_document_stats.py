@@ -66,7 +66,14 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CORPUS_DIR = REPO_ROOT / "data" / "corpus"
 MANIFEST_PATH = REPO_ROOT / "manifests" / "corpus-manifest.json"
-POOL_PATH = REPO_ROOT / "suites" / "pool-bm25.json"
+# Both committed pools, because the table is one union covering both. A default
+# of pool-bm25 alone was correct while phase 1 was the only pool and became a
+# defect on 2026-08-27, when the table was extended and `verify` began reporting
+# the 303 phase-2 rows as "in committed table but not re-derived".
+POOL_PATHS = [
+    REPO_ROOT / "suites" / "pool-bm25.json",
+    REPO_ROOT / "suites" / "pool-dense.json",
+]
 
 # The protocol's section 3a threshold. Strictly greater than: a document of
 # exactly 5,000 words is not "over 5,000 words". Changing this changes which
@@ -83,7 +90,13 @@ SUMMARY_MARKER = "SUMMARY:"
 # predicate. Only SUMMARY gets a column -- it is the one the guidance keys on.
 REPORTED_MARKERS = ("SUMMARY:", "ACTION:", "DATES:")
 
-FIELDNAMES = ["doc_id", "words", "over_5000_words", "has_summary_header", "judgements"]
+# What belongs on this table is a fact about the document. `judgements` was here
+# until 2026-08-27 and was never one: it counts how many times a *pool* drew the
+# document, so its value depends on which pools you ask about. With one table
+# spanning two pools it could not be stored consistently -- the 63 documents both
+# pools contain would carry a phase-1 count that a union rebuild contradicts.
+# It is derived at run time instead, by `judgement_counts`.
+FIELDNAMES = ["doc_id", "words", "over_5000_words", "has_summary_header"]
 
 
 # --- loading ----------------------------------------------------------------
@@ -141,20 +154,35 @@ def marker_rates(doc_ids: list[str]) -> dict[str, int]:
 # --- building ---------------------------------------------------------------
 
 
-def build_rows(pool: dict, manifest: dict) -> list[dict]:
+def judgement_counts(pools: list[dict]) -> dict[str, int]:
+    """How many judgements each document carries, summed across the pools given.
+
+    Derived, never stored. A document drawn by both pools carries the sum, and a
+    caller asking about one pool gets that pool's count -- which is exactly why
+    this cannot live in the table.
+    """
+    counts: dict[str, int] = {}
+    for pool in pools:
+        for record in pool["records"]:
+            counts[record["doc_id"]] = counts.get(record["doc_id"], 0) + 1
+    return counts
+
+
+def build_rows(pools: list[dict], manifest: dict) -> list[dict]:
     """One row per distinct pooled document, sorted by doc_id.
 
     Word counts come from the committed manifest rather than being recomputed,
     so this table cannot disagree with the corpus figures derived from it.
+
+    Takes every pool the table covers. Passing one pool rebuilds only that pool's
+    documents, which is what made a single-pool `verify` report the other pool's
+    rows as missing.
     """
     words_by_id = {doc["id"]: doc["words"] for doc in manifest["documents"]}
-
-    judgements: dict[str, int] = {}
-    for record in pool["records"]:
-        judgements[record["doc_id"]] = judgements.get(record["doc_id"], 0) + 1
+    pooled = judgement_counts(pools)
 
     rows = []
-    for doc_id in sorted(judgements):
+    for doc_id in sorted(pooled):
         if doc_id not in words_by_id:
             sys.exit(f"pooled document missing from manifest: {doc_id}")
         words = words_by_id[doc_id]
@@ -166,7 +194,6 @@ def build_rows(pool: dict, manifest: dict) -> list[dict]:
                 "has_summary_header": "yes"
                 if has_summary_header(document_text(doc_id))
                 else "no",
-                "judgements": judgements[doc_id],
             }
         )
     return rows
@@ -187,10 +214,16 @@ def read_rows(path: Path) -> list[dict]:
 
 
 def report(
-    rows: list[dict], pool_pairs: int, rates: dict[str, int] | None = None
+    rows: list[dict],
+    pool_pairs: int,
+    rates: dict[str, int] | None = None,
+    judgements: dict[str, int] | None = None,
 ) -> None:
+    """`judgements` is the derived cross-reference, passed in rather than read
+    off the rows. It is what §3a's note obligation is counted from."""
     long_rows = [r for r in rows if r["over_5000_words"] == "yes"]
-    long_judgements = sum(int(r["judgements"]) for r in long_rows)
+    counts = judgements or {}
+    long_judgements = sum(counts.get(r["doc_id"], 0) for r in long_rows)
     with_summary = sum(1 for r in rows if r["has_summary_header"] == "yes")
     long_with_summary = sum(1 for r in long_rows if r["has_summary_header"] == "yes")
 
@@ -223,14 +256,21 @@ def report(
 # --- subcommands ------------------------------------------------------------
 
 
+def _pools(args: argparse.Namespace) -> tuple[list[dict], list[Path]]:
+    paths = [Path(p) for p in (args.pool or [str(p) for p in POOL_PATHS])]
+    return [load_pool(path) for path in paths], paths
+
+
 def do_stats(args: argparse.Namespace) -> int:
-    pool = load_pool(Path(args.pool))
+    pools, paths = _pools(args)
     manifest = load_manifest()
-    rows = build_rows(pool, manifest)
+    rows = build_rows(pools, manifest)
+    pairs = sum(len(pool["records"]) for pool in pools)
 
     out = Path(args.out)
     write_rows(rows, out)
-    report(rows, len(pool["records"]), marker_rates([r["doc_id"] for r in rows]))
+    print(f"Pools: {', '.join(str(p) for p in paths)}")
+    report(rows, pairs, marker_rates([r["doc_id"] for r in rows]), judgement_counts(pools))
     print(f"\n  wrote {out}")
     return 0
 
@@ -246,12 +286,13 @@ def do_verify(args: argparse.Namespace) -> int:
         sys.exit(f"doc-lengths table not found: {committed_path}")
     committed = read_rows(committed_path)
 
-    pool = load_pool(Path(args.pool))
+    pools, paths = _pools(args)
     manifest = load_manifest()
     print(
-        f"Re-deriving {committed_path} from {args.pool}, the manifest and the local corpus..."
+        f"Re-deriving {committed_path} from {', '.join(str(p) for p in paths)}, "
+        "the manifest and the local corpus..."
     )
-    rebuilt = build_rows(pool, manifest)
+    rebuilt = build_rows(pools, manifest)
 
     failures: list[str] = []
     committed_ids = [r["doc_id"] for r in committed]
@@ -281,7 +322,8 @@ def do_verify(args: argparse.Namespace) -> int:
             print(f"  ... and {len(failures) - 40} more")
         return 1
 
-    report(rebuilt, len(pool["records"]), marker_rates([r["doc_id"] for r in rebuilt]))
+    pairs = sum(len(pool["records"]) for pool in pools)
+    report(rebuilt, pairs, marker_rates([r["doc_id"] for r in rebuilt]), judgement_counts(pools))
     print(f"\nTable re-derived and matching: {len(committed)} documents.")
     return 0
 
@@ -294,7 +336,9 @@ def main() -> int:
         "stats", help="emit the per-document length and header table"
     )
     stats.add_argument(
-        "--pool", default=str(POOL_PATH), help="committed candidate pool"
+        "--pool",
+        action="append",
+        help="committed candidate pool; repeatable, defaults to every committed pool",
     )
     stats.add_argument(
         "--out", default="labels/doc-lengths.csv", help="table output path"
@@ -305,7 +349,9 @@ def main() -> int:
         "verify", help="re-derive the table and compare to the committed file"
     )
     verify.add_argument(
-        "--pool", default=str(POOL_PATH), help="committed candidate pool"
+        "--pool",
+        action="append",
+        help="committed candidate pool; repeatable, defaults to every committed pool",
     )
     verify.add_argument(
         "--out", default="labels/doc-lengths.csv", help="committed table to check"
