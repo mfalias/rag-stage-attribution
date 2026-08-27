@@ -1,0 +1,3031 @@
+{
+  "schema": "pool/1",
+  "generated": "2026-08-27T03:28:49+00:00",
+  "system": "voyage-4-lite",
+  "params": {
+    "depth": 10,
+    "embedding_model": "voyage-4-lite",
+    "embedding_dimension": 1024,
+    "embedding_version": "voyage-4-lite",
+    "embedding_matrix_sha256": "60d9e0ecac486e9edffe48d663e13c3d6831dc889a3b744a1730100f14420c2a",
+    "embedding_query_matrix_sha256": "bb83e37cd9e8d523655386feba7878ff087eccaab78ac2c5873a43f3687328a2",
+    "similarity": "cosine (dot product over unit-normalised vectors)",
+    "chunking": {
+      "max_tokens": 32000,
+      "overlap_fraction": 0.1,
+      "boundary": "token-index",
+      "aggregation": "max",
+      "chunk_plan_sha256": "d0e3784c00b22bb5479e521bd41ea3c72b95e72c4c945f400c2544e47cd65c5d",
+      "n_chunks": 7247,
+      "n_documents": 6835
+    }
+  },
+  "corpus_sha256": "2be7ed5e64303c1ce0b2df1c5562d28cfd9f13a2712980657f3de85f9060a0f4",
+  "n_queries": 50,
+  "queries_sha256": "807916c161142533df181d10c2e92db2d353b908d50f0e8dff00ccb9cafb36f9",
+  "excluded_pairs": 500,
+  "shortfalls": [],
+  "pool_sha256": "29294f9f30c33324034ece6728575b0a3caa3c746986e813257ac70f6069b180",
+  "records": [
+    {
+      "query_id": "q001",
+      "doc_id": "2024-06301",
+      "rank": 1,
+      "score": 0.399164
+    },
+    {
+      "query_id": "q001",
+      "doc_id": "2024-02248",
+      "rank": 2,
+      "score": 0.380129
+    },
+    {
+      "query_id": "q001",
+      "doc_id": "2024-05129",
+      "rank": 3,
+      "score": 0.373945
+    },
+    {
+      "query_id": "q001",
+      "doc_id": "2024-03163",
+      "rank": 4,
+      "score": 0.354106
+    },
+    {
+      "query_id": "q001",
+      "doc_id": "2024-03660",
+      "rank": 5,
+      "score": 0.352721
+    },
+    {
+      "query_id": "q001",
+      "doc_id": "2024-03167",
+      "rank": 6,
+      "score": 0.349234
+    },
+    {
+      "query_id": "q001",
+      "doc_id": "2024-01347",
+      "rank": 7,
+      "score": 0.345975
+    },
+    {
+      "query_id": "q001",
+      "doc_id": "2024-01995",
+      "rank": 8,
+      "score": 0.34334
+    },
+    {
+      "query_id": "q001",
+      "doc_id": "2024-06418",
+      "rank": 9,
+      "score": 0.327276
+    },
+    {
+      "query_id": "q001",
+      "doc_id": "2024-02869",
+      "rank": 10,
+      "score": 0.319138
+    },
+    {
+      "query_id": "q002",
+      "doc_id": "2024-00707",
+      "rank": 1,
+      "score": 0.351932
+    },
+    {
+      "query_id": "q002",
+      "doc_id": "2024-02797",
+      "rank": 2,
+      "score": 0.34835
+    },
+    {
+      "query_id": "q002",
+      "doc_id": "2024-02209",
+      "rank": 3,
+      "score": 0.338135
+    },
+    {
+      "query_id": "q002",
+      "doc_id": "2024-05370",
+      "rank": 4,
+      "score": 0.337667
+    },
+    {
+      "query_id": "q002",
+      "doc_id": "2024-02248",
+      "rank": 5,
+      "score": 0.323619
+    },
+    {
+      "query_id": "q002",
+      "doc_id": "2024-00937",
+      "rank": 6,
+      "score": 0.322426
+    },
+    {
+      "query_id": "q002",
+      "doc_id": "2024-01874",
+      "rank": 7,
+      "score": 0.322121
+    },
+    {
+      "query_id": "q002",
+      "doc_id": "2024-04970",
+      "rank": 8,
+      "score": 0.320568
+    },
+    {
+      "query_id": "q002",
+      "doc_id": "2024-04609",
+      "rank": 9,
+      "score": 0.319973
+    },
+    {
+      "query_id": "q002",
+      "doc_id": "2024-03861",
+      "rank": 10,
+      "score": 0.315981
+    },
+    {
+      "query_id": "q003",
+      "doc_id": "2024-04069",
+      "rank": 1,
+      "score": 0.351964
+    },
+    {
+      "query_id": "q003",
+      "doc_id": "2024-00247",
+      "rank": 2,
+      "score": 0.341784
+    },
+    {
+      "query_id": "q003",
+      "doc_id": "2024-01124",
+      "rank": 3,
+      "score": 0.341611
+    },
+    {
+      "query_id": "q003",
+      "doc_id": "2024-02434",
+      "rank": 4,
+      "score": 0.339424
+    },
+    {
+      "query_id": "q003",
+      "doc_id": "2024-02436",
+      "rank": 5,
+      "score": 0.3376
+    },
+    {
+      "query_id": "q003",
+      "doc_id": "2024-05656",
+      "rank": 6,
+      "score": 0.32985
+    },
+    {
+      "query_id": "q003",
+      "doc_id": "2024-04248",
+      "rank": 7,
+      "score": 0.326122
+    },
+    {
+      "query_id": "q003",
+      "doc_id": "2024-03382",
+      "rank": 8,
+      "score": 0.323814
+    },
+    {
+      "query_id": "q003",
+      "doc_id": "2024-00056",
+      "rank": 9,
+      "score": 0.322967
+    },
+    {
+      "query_id": "q003",
+      "doc_id": "2024-01960",
+      "rank": 10,
+      "score": 0.322651
+    },
+    {
+      "query_id": "q004",
+      "doc_id": "2024-02335",
+      "rank": 1,
+      "score": 0.429386
+    },
+    {
+      "query_id": "q004",
+      "doc_id": "2024-03160",
+      "rank": 2,
+      "score": 0.419696
+    },
+    {
+      "query_id": "q004",
+      "doc_id": "2024-06183",
+      "rank": 3,
+      "score": 0.416934
+    },
+    {
+      "query_id": "q004",
+      "doc_id": "2024-01124",
+      "rank": 4,
+      "score": 0.412992
+    },
+    {
+      "query_id": "q004",
+      "doc_id": "2024-03040",
+      "rank": 5,
+      "score": 0.408842
+    },
+    {
+      "query_id": "q004",
+      "doc_id": "2024-03620",
+      "rank": 6,
+      "score": 0.387644
+    },
+    {
+      "query_id": "q004",
+      "doc_id": "2024-00476",
+      "rank": 7,
+      "score": 0.379229
+    },
+    {
+      "query_id": "q004",
+      "doc_id": "2024-03152",
+      "rank": 8,
+      "score": 0.374321
+    },
+    {
+      "query_id": "q004",
+      "doc_id": "2024-02818",
+      "rank": 9,
+      "score": 0.373909
+    },
+    {
+      "query_id": "q004",
+      "doc_id": "2024-03554",
+      "rank": 10,
+      "score": 0.373567
+    },
+    {
+      "query_id": "q005",
+      "doc_id": "2024-00056",
+      "rank": 1,
+      "score": 0.417318
+    },
+    {
+      "query_id": "q005",
+      "doc_id": "2024-02248",
+      "rank": 2,
+      "score": 0.406851
+    },
+    {
+      "query_id": "q005",
+      "doc_id": "2024-05107",
+      "rank": 3,
+      "score": 0.401529
+    },
+    {
+      "query_id": "q005",
+      "doc_id": "2024-03470",
+      "rank": 4,
+      "score": 0.395703
+    },
+    {
+      "query_id": "q005",
+      "doc_id": "2024-03554",
+      "rank": 5,
+      "score": 0.382976
+    },
+    {
+      "query_id": "q005",
+      "doc_id": "2024-05569",
+      "rank": 6,
+      "score": 0.375549
+    },
+    {
+      "query_id": "q005",
+      "doc_id": "2024-04970",
+      "rank": 7,
+      "score": 0.371309
+    },
+    {
+      "query_id": "q005",
+      "doc_id": "2024-05400",
+      "rank": 8,
+      "score": 0.368365
+    },
+    {
+      "query_id": "q005",
+      "doc_id": "2024-01285",
+      "rank": 9,
+      "score": 0.365676
+    },
+    {
+      "query_id": "q005",
+      "doc_id": "2024-01279",
+      "rank": 10,
+      "score": 0.364475
+    },
+    {
+      "query_id": "q006",
+      "doc_id": "2024-02018",
+      "rank": 1,
+      "score": 0.411893
+    },
+    {
+      "query_id": "q006",
+      "doc_id": "2024-04901",
+      "rank": 2,
+      "score": 0.404427
+    },
+    {
+      "query_id": "q006",
+      "doc_id": "2024-00094",
+      "rank": 3,
+      "score": 0.384067
+    },
+    {
+      "query_id": "q006",
+      "doc_id": "2024-01555",
+      "rank": 4,
+      "score": 0.381456
+    },
+    {
+      "query_id": "q006",
+      "doc_id": "2024-04082",
+      "rank": 5,
+      "score": 0.358145
+    },
+    {
+      "query_id": "q006",
+      "doc_id": "2024-05733",
+      "rank": 6,
+      "score": 0.352921
+    },
+    {
+      "query_id": "q006",
+      "doc_id": "2024-02869",
+      "rank": 7,
+      "score": 0.351895
+    },
+    {
+      "query_id": "q006",
+      "doc_id": "2024-00641",
+      "rank": 8,
+      "score": 0.335818
+    },
+    {
+      "query_id": "q006",
+      "doc_id": "2024-01597",
+      "rank": 9,
+      "score": 0.332256
+    },
+    {
+      "query_id": "q006",
+      "doc_id": "2024-04922",
+      "rank": 10,
+      "score": 0.331338
+    },
+    {
+      "query_id": "q007",
+      "doc_id": "2024-03400",
+      "rank": 1,
+      "score": 0.367963
+    },
+    {
+      "query_id": "q007",
+      "doc_id": "2024-02869",
+      "rank": 2,
+      "score": 0.359461
+    },
+    {
+      "query_id": "q007",
+      "doc_id": "2024-05504",
+      "rank": 3,
+      "score": 0.359424
+    },
+    {
+      "query_id": "q007",
+      "doc_id": "2024-00094",
+      "rank": 4,
+      "score": 0.351387
+    },
+    {
+      "query_id": "q007",
+      "doc_id": "2024-06147",
+      "rank": 5,
+      "score": 0.338148
+    },
+    {
+      "query_id": "q007",
+      "doc_id": "2024-04082",
+      "rank": 6,
+      "score": 0.334983
+    },
+    {
+      "query_id": "q007",
+      "doc_id": "2024-02637",
+      "rank": 7,
+      "score": 0.329092
+    },
+    {
+      "query_id": "q007",
+      "doc_id": "2024-05733",
+      "rank": 8,
+      "score": 0.325425
+    },
+    {
+      "query_id": "q007",
+      "doc_id": "2024-00479",
+      "rank": 9,
+      "score": 0.319735
+    },
+    {
+      "query_id": "q007",
+      "doc_id": "2024-03-21-PRESDOCU-0106",
+      "rank": 10,
+      "score": 0.318882
+    },
+    {
+      "query_id": "q008",
+      "doc_id": "2024-05004",
+      "rank": 1,
+      "score": 0.42547
+    },
+    {
+      "query_id": "q008",
+      "doc_id": "2024-00094",
+      "rank": 2,
+      "score": 0.42063
+    },
+    {
+      "query_id": "q008",
+      "doc_id": "2024-00466",
+      "rank": 3,
+      "score": 0.388286
+    },
+    {
+      "query_id": "q008",
+      "doc_id": "2024-00461",
+      "rank": 4,
+      "score": 0.365178
+    },
+    {
+      "query_id": "q008",
+      "doc_id": "2024-04922",
+      "rank": 5,
+      "score": 0.362317
+    },
+    {
+      "query_id": "q008",
+      "doc_id": "2024-06236",
+      "rank": 6,
+      "score": 0.362039
+    },
+    {
+      "query_id": "q008",
+      "doc_id": "2024-05847",
+      "rank": 7,
+      "score": 0.361915
+    },
+    {
+      "query_id": "q008",
+      "doc_id": "2024-05000",
+      "rank": 8,
+      "score": 0.361763
+    },
+    {
+      "query_id": "q008",
+      "doc_id": "2024-02756",
+      "rank": 9,
+      "score": 0.359412
+    },
+    {
+      "query_id": "q008",
+      "doc_id": "2024-05284",
+      "rank": 10,
+      "score": 0.358892
+    },
+    {
+      "query_id": "q009",
+      "doc_id": "2024-00549",
+      "rank": 1,
+      "score": 0.342338
+    },
+    {
+      "query_id": "q009",
+      "doc_id": "2024-00340",
+      "rank": 2,
+      "score": 0.336988
+    },
+    {
+      "query_id": "q009",
+      "doc_id": "2024-00094",
+      "rank": 3,
+      "score": 0.335838
+    },
+    {
+      "query_id": "q009",
+      "doc_id": "2024-00111",
+      "rank": 4,
+      "score": 0.332535
+    },
+    {
+      "query_id": "q009",
+      "doc_id": "2024-00795",
+      "rank": 5,
+      "score": 0.330677
+    },
+    {
+      "query_id": "q009",
+      "doc_id": "2023-27019",
+      "rank": 6,
+      "score": 0.330501
+    },
+    {
+      "query_id": "q009",
+      "doc_id": "2024-05843",
+      "rank": 7,
+      "score": 0.329022
+    },
+    {
+      "query_id": "q009",
+      "doc_id": "2024-02429",
+      "rank": 8,
+      "score": 0.327252
+    },
+    {
+      "query_id": "q009",
+      "doc_id": "2024-03780",
+      "rank": 9,
+      "score": 0.326435
+    },
+    {
+      "query_id": "q009",
+      "doc_id": "2024-00476",
+      "rank": 10,
+      "score": 0.324596
+    },
+    {
+      "query_id": "q010",
+      "doc_id": "2024-03281",
+      "rank": 1,
+      "score": 0.446629
+    },
+    {
+      "query_id": "q010",
+      "doc_id": "2024-05314",
+      "rank": 2,
+      "score": 0.435869
+    },
+    {
+      "query_id": "q010",
+      "doc_id": "2024-04678",
+      "rank": 3,
+      "score": 0.406711
+    },
+    {
+      "query_id": "q010",
+      "doc_id": "2024-03745",
+      "rank": 4,
+      "score": 0.39337
+    },
+    {
+      "query_id": "q010",
+      "doc_id": "2024-05086",
+      "rank": 5,
+      "score": 0.383539
+    },
+    {
+      "query_id": "q010",
+      "doc_id": "2024-03487",
+      "rank": 6,
+      "score": 0.373239
+    },
+    {
+      "query_id": "q010",
+      "doc_id": "2024-06001",
+      "rank": 7,
+      "score": 0.368805
+    },
+    {
+      "query_id": "q010",
+      "doc_id": "2024-04849",
+      "rank": 8,
+      "score": 0.364331
+    },
+    {
+      "query_id": "q010",
+      "doc_id": "2024-05872",
+      "rank": 9,
+      "score": 0.363333
+    },
+    {
+      "query_id": "q010",
+      "doc_id": "2024-01673",
+      "rank": 10,
+      "score": 0.357626
+    },
+    {
+      "query_id": "q011",
+      "doc_id": "2024-02435",
+      "rank": 1,
+      "score": 0.373446
+    },
+    {
+      "query_id": "q011",
+      "doc_id": "2024-03060",
+      "rank": 2,
+      "score": 0.372891
+    },
+    {
+      "query_id": "q011",
+      "doc_id": "2024-06108",
+      "rank": 3,
+      "score": 0.364929
+    },
+    {
+      "query_id": "q011",
+      "doc_id": "2024-00945",
+      "rank": 4,
+      "score": 0.356387
+    },
+    {
+      "query_id": "q011",
+      "doc_id": "2024-02533",
+      "rank": 5,
+      "score": 0.356315
+    },
+    {
+      "query_id": "q011",
+      "doc_id": "2024-00387",
+      "rank": 6,
+      "score": 0.351995
+    },
+    {
+      "query_id": "q011",
+      "doc_id": "2024-00931",
+      "rank": 7,
+      "score": 0.348637
+    },
+    {
+      "query_id": "q011",
+      "doc_id": "2024-02535",
+      "rank": 8,
+      "score": 0.348237
+    },
+    {
+      "query_id": "q011",
+      "doc_id": "2024-06567",
+      "rank": 9,
+      "score": 0.344303
+    },
+    {
+      "query_id": "q011",
+      "doc_id": "2024-02530",
+      "rank": 10,
+      "score": 0.342749
+    },
+    {
+      "query_id": "q012",
+      "doc_id": "2024-03060",
+      "rank": 1,
+      "score": 0.407658
+    },
+    {
+      "query_id": "q012",
+      "doc_id": "2024-03087",
+      "rank": 2,
+      "score": 0.36754
+    },
+    {
+      "query_id": "q012",
+      "doc_id": "2024-02535",
+      "rank": 3,
+      "score": 0.365833
+    },
+    {
+      "query_id": "q012",
+      "doc_id": "2024-02533",
+      "rank": 4,
+      "score": 0.365767
+    },
+    {
+      "query_id": "q012",
+      "doc_id": "2024-00931",
+      "rank": 5,
+      "score": 0.362703
+    },
+    {
+      "query_id": "q012",
+      "doc_id": "2024-03655",
+      "rank": 6,
+      "score": 0.361958
+    },
+    {
+      "query_id": "q012",
+      "doc_id": "2024-00945",
+      "rank": 7,
+      "score": 0.361419
+    },
+    {
+      "query_id": "q012",
+      "doc_id": "2024-03085",
+      "rank": 8,
+      "score": 0.36069
+    },
+    {
+      "query_id": "q012",
+      "doc_id": "2024-04135",
+      "rank": 9,
+      "score": 0.359627
+    },
+    {
+      "query_id": "q012",
+      "doc_id": "2024-02537",
+      "rank": 10,
+      "score": 0.358489
+    },
+    {
+      "query_id": "q013",
+      "doc_id": "2024-04014",
+      "rank": 1,
+      "score": 0.308667
+    },
+    {
+      "query_id": "q013",
+      "doc_id": "2024-03079",
+      "rank": 2,
+      "score": 0.300554
+    },
+    {
+      "query_id": "q013",
+      "doc_id": "2024-05095",
+      "rank": 3,
+      "score": 0.28903
+    },
+    {
+      "query_id": "q013",
+      "doc_id": "2024-00930",
+      "rank": 4,
+      "score": 0.288254
+    },
+    {
+      "query_id": "q013",
+      "doc_id": "2024-00313",
+      "rank": 5,
+      "score": 0.287622
+    },
+    {
+      "query_id": "q013",
+      "doc_id": "2024-03752",
+      "rank": 6,
+      "score": 0.283244
+    },
+    {
+      "query_id": "q013",
+      "doc_id": "2024-02958",
+      "rank": 7,
+      "score": 0.281859
+    },
+    {
+      "query_id": "q013",
+      "doc_id": "2024-00262",
+      "rank": 8,
+      "score": 0.280224
+    },
+    {
+      "query_id": "q013",
+      "doc_id": "2024-01810",
+      "rank": 9,
+      "score": 0.274732
+    },
+    {
+      "query_id": "q013",
+      "doc_id": "2024-01964",
+      "rank": 10,
+      "score": 0.272945
+    },
+    {
+      "query_id": "q014",
+      "doc_id": "2024-01810",
+      "rank": 1,
+      "score": 0.331611
+    },
+    {
+      "query_id": "q014",
+      "doc_id": "2024-00482",
+      "rank": 2,
+      "score": 0.319067
+    },
+    {
+      "query_id": "q014",
+      "doc_id": "2024-05187",
+      "rank": 3,
+      "score": 0.308216
+    },
+    {
+      "query_id": "q014",
+      "doc_id": "2024-05375",
+      "rank": 4,
+      "score": 0.308133
+    },
+    {
+      "query_id": "q014",
+      "doc_id": "2024-05374",
+      "rank": 5,
+      "score": 0.305132
+    },
+    {
+      "query_id": "q014",
+      "doc_id": "2024-06567",
+      "rank": 6,
+      "score": 0.29998
+    },
+    {
+      "query_id": "q014",
+      "doc_id": "2024-05959",
+      "rank": 7,
+      "score": 0.29953
+    },
+    {
+      "query_id": "q014",
+      "doc_id": "2024-05388",
+      "rank": 8,
+      "score": 0.29832
+    },
+    {
+      "query_id": "q014",
+      "doc_id": "2024-05373",
+      "rank": 9,
+      "score": 0.297651
+    },
+    {
+      "query_id": "q014",
+      "doc_id": "2024-05960",
+      "rank": 10,
+      "score": 0.295961
+    },
+    {
+      "query_id": "q015",
+      "doc_id": "2024-03060",
+      "rank": 1,
+      "score": 0.395286
+    },
+    {
+      "query_id": "q015",
+      "doc_id": "2024-06269",
+      "rank": 2,
+      "score": 0.327994
+    },
+    {
+      "query_id": "q015",
+      "doc_id": "2024-03270",
+      "rank": 3,
+      "score": 0.32405
+    },
+    {
+      "query_id": "q015",
+      "doc_id": "2024-00313",
+      "rank": 4,
+      "score": 0.322792
+    },
+    {
+      "query_id": "q015",
+      "doc_id": "2024-03087",
+      "rank": 5,
+      "score": 0.319975
+    },
+    {
+      "query_id": "q015",
+      "doc_id": "2024-02533",
+      "rank": 6,
+      "score": 0.317128
+    },
+    {
+      "query_id": "q015",
+      "doc_id": "2024-00945",
+      "rank": 7,
+      "score": 0.314259
+    },
+    {
+      "query_id": "q015",
+      "doc_id": "2024-02535",
+      "rank": 8,
+      "score": 0.313887
+    },
+    {
+      "query_id": "q015",
+      "doc_id": "2024-05378",
+      "rank": 9,
+      "score": 0.30816
+    },
+    {
+      "query_id": "q015",
+      "doc_id": "2024-05377",
+      "rank": 10,
+      "score": 0.30735
+    },
+    {
+      "query_id": "q016",
+      "doc_id": "2024-01301",
+      "rank": 1,
+      "score": 0.475171
+    },
+    {
+      "query_id": "q016",
+      "doc_id": "2024-02484",
+      "rank": 2,
+      "score": 0.453045
+    },
+    {
+      "query_id": "q016",
+      "doc_id": "2024-03138",
+      "rank": 3,
+      "score": 0.45102
+    },
+    {
+      "query_id": "q016",
+      "doc_id": "2024-04486",
+      "rank": 4,
+      "score": 0.447555
+    },
+    {
+      "query_id": "q016",
+      "doc_id": "2024-04948",
+      "rank": 5,
+      "score": 0.445654
+    },
+    {
+      "query_id": "q016",
+      "doc_id": "2024-02806",
+      "rank": 6,
+      "score": 0.435967
+    },
+    {
+      "query_id": "q016",
+      "doc_id": "2024-06090",
+      "rank": 7,
+      "score": 0.433495
+    },
+    {
+      "query_id": "q016",
+      "doc_id": "2024-04052",
+      "rank": 8,
+      "score": 0.428802
+    },
+    {
+      "query_id": "q016",
+      "doc_id": "2024-00937",
+      "rank": 9,
+      "score": 0.427211
+    },
+    {
+      "query_id": "q016",
+      "doc_id": "2024-03350",
+      "rank": 10,
+      "score": 0.427102
+    },
+    {
+      "query_id": "q017",
+      "doc_id": "2024-06431",
+      "rank": 1,
+      "score": 0.385955
+    },
+    {
+      "query_id": "q017",
+      "doc_id": "2024-05692",
+      "rank": 2,
+      "score": 0.369329
+    },
+    {
+      "query_id": "q017",
+      "doc_id": "2024-03787",
+      "rank": 3,
+      "score": 0.352879
+    },
+    {
+      "query_id": "q017",
+      "doc_id": "2023-28807",
+      "rank": 4,
+      "score": 0.352713
+    },
+    {
+      "query_id": "q017",
+      "doc_id": "2024-02777",
+      "rank": 5,
+      "score": 0.352078
+    },
+    {
+      "query_id": "q017",
+      "doc_id": "2024-01065",
+      "rank": 6,
+      "score": 0.338981
+    },
+    {
+      "query_id": "q017",
+      "doc_id": "2024-01204",
+      "rank": 7,
+      "score": 0.337201
+    },
+    {
+      "query_id": "q017",
+      "doc_id": "2024-04052",
+      "rank": 8,
+      "score": 0.336277
+    },
+    {
+      "query_id": "q017",
+      "doc_id": "2024-02945",
+      "rank": 9,
+      "score": 0.334344
+    },
+    {
+      "query_id": "q017",
+      "doc_id": "2024-05237",
+      "rank": 10,
+      "score": 0.33407
+    },
+    {
+      "query_id": "q018",
+      "doc_id": "2024-04486",
+      "rank": 1,
+      "score": 0.404106
+    },
+    {
+      "query_id": "q018",
+      "doc_id": "2024-04948",
+      "rank": 2,
+      "score": 0.384869
+    },
+    {
+      "query_id": "q018",
+      "doc_id": "2024-00816",
+      "rank": 3,
+      "score": 0.358399
+    },
+    {
+      "query_id": "q018",
+      "doc_id": "2024-01301",
+      "rank": 4,
+      "score": 0.35783
+    },
+    {
+      "query_id": "q018",
+      "doc_id": "2024-03586",
+      "rank": 5,
+      "score": 0.347553
+    },
+    {
+      "query_id": "q018",
+      "doc_id": "2024-02484",
+      "rank": 6,
+      "score": 0.346988
+    },
+    {
+      "query_id": "q018",
+      "doc_id": "2024-00681",
+      "rank": 7,
+      "score": 0.344371
+    },
+    {
+      "query_id": "q018",
+      "doc_id": "2024-00476",
+      "rank": 8,
+      "score": 0.343206
+    },
+    {
+      "query_id": "q018",
+      "doc_id": "2024-06700",
+      "rank": 9,
+      "score": 0.3423
+    },
+    {
+      "query_id": "q018",
+      "doc_id": "2024-03138",
+      "rank": 10,
+      "score": 0.338546
+    },
+    {
+      "query_id": "q019",
+      "doc_id": "2024-02209",
+      "rank": 1,
+      "score": 0.345712
+    },
+    {
+      "query_id": "q019",
+      "doc_id": "2024-04357",
+      "rank": 2,
+      "score": 0.345149
+    },
+    {
+      "query_id": "q019",
+      "doc_id": "2024-04136",
+      "rank": 3,
+      "score": 0.331245
+    },
+    {
+      "query_id": "q019",
+      "doc_id": "2024-06090",
+      "rank": 4,
+      "score": 0.319936
+    },
+    {
+      "query_id": "q019",
+      "doc_id": "2024-04052",
+      "rank": 5,
+      "score": 0.316924
+    },
+    {
+      "query_id": "q019",
+      "doc_id": "2024-00713",
+      "rank": 6,
+      "score": 0.310773
+    },
+    {
+      "query_id": "q019",
+      "doc_id": "2024-03138",
+      "rank": 7,
+      "score": 0.310442
+    },
+    {
+      "query_id": "q019",
+      "doc_id": "2024-02796",
+      "rank": 8,
+      "score": 0.309057
+    },
+    {
+      "query_id": "q019",
+      "doc_id": "2024-02799",
+      "rank": 9,
+      "score": 0.305238
+    },
+    {
+      "query_id": "q019",
+      "doc_id": "2024-03130",
+      "rank": 10,
+      "score": 0.303963
+    },
+    {
+      "query_id": "q020",
+      "doc_id": "2024-01301",
+      "rank": 1,
+      "score": 0.341064
+    },
+    {
+      "query_id": "q020",
+      "doc_id": "2024-00937",
+      "rank": 2,
+      "score": 0.332802
+    },
+    {
+      "query_id": "q020",
+      "doc_id": "2024-06531",
+      "rank": 3,
+      "score": 0.326923
+    },
+    {
+      "query_id": "q020",
+      "doc_id": "2024-05359",
+      "rank": 4,
+      "score": 0.320942
+    },
+    {
+      "query_id": "q020",
+      "doc_id": "2024-02209",
+      "rank": 5,
+      "score": 0.312045
+    },
+    {
+      "query_id": "q020",
+      "doc_id": "2024-04442",
+      "rank": 6,
+      "score": 0.309156
+    },
+    {
+      "query_id": "q020",
+      "doc_id": "2024-01204",
+      "rank": 7,
+      "score": 0.306184
+    },
+    {
+      "query_id": "q020",
+      "doc_id": "2024-00816",
+      "rank": 8,
+      "score": 0.305131
+    },
+    {
+      "query_id": "q020",
+      "doc_id": "2024-03138",
+      "rank": 9,
+      "score": 0.300576
+    },
+    {
+      "query_id": "q020",
+      "doc_id": "2024-02797",
+      "rank": 10,
+      "score": 0.299342
+    },
+    {
+      "query_id": "q021",
+      "doc_id": "2024-02850",
+      "rank": 1,
+      "score": 0.381264
+    },
+    {
+      "query_id": "q021",
+      "doc_id": "2024-03949",
+      "rank": 2,
+      "score": 0.36991
+    },
+    {
+      "query_id": "q021",
+      "doc_id": "2024-00001",
+      "rank": 3,
+      "score": 0.361589
+    },
+    {
+      "query_id": "q021",
+      "doc_id": "2024-03947",
+      "rank": 4,
+      "score": 0.354856
+    },
+    {
+      "query_id": "q021",
+      "doc_id": "2024-00408",
+      "rank": 5,
+      "score": 0.318354
+    },
+    {
+      "query_id": "q021",
+      "doc_id": "2024-00476",
+      "rank": 6,
+      "score": 0.29952
+    },
+    {
+      "query_id": "q021",
+      "doc_id": "2024-00584",
+      "rank": 7,
+      "score": 0.289441
+    },
+    {
+      "query_id": "q021",
+      "doc_id": "2024-00958",
+      "rank": 8,
+      "score": 0.279817
+    },
+    {
+      "query_id": "q021",
+      "doc_id": "2024-02119",
+      "rank": 9,
+      "score": 0.278522
+    },
+    {
+      "query_id": "q021",
+      "doc_id": "2024-03268",
+      "rank": 10,
+      "score": 0.27684
+    },
+    {
+      "query_id": "q022",
+      "doc_id": "2024-03595",
+      "rank": 1,
+      "score": 0.334547
+    },
+    {
+      "query_id": "q022",
+      "doc_id": "2023-28871",
+      "rank": 2,
+      "score": 0.330919
+    },
+    {
+      "query_id": "q022",
+      "doc_id": "2024-03277",
+      "rank": 3,
+      "score": 0.315005
+    },
+    {
+      "query_id": "q022",
+      "doc_id": "2024-02246",
+      "rank": 4,
+      "score": 0.313394
+    },
+    {
+      "query_id": "q022",
+      "doc_id": "2024-05767",
+      "rank": 5,
+      "score": 0.313147
+    },
+    {
+      "query_id": "q022",
+      "doc_id": "2024-05290",
+      "rank": 6,
+      "score": 0.311587
+    },
+    {
+      "query_id": "q022",
+      "doc_id": "2024-05717",
+      "rank": 7,
+      "score": 0.308519
+    },
+    {
+      "query_id": "q022",
+      "doc_id": "2023-28896",
+      "rank": 8,
+      "score": 0.302113
+    },
+    {
+      "query_id": "q022",
+      "doc_id": "2024-04316",
+      "rank": 9,
+      "score": 0.301621
+    },
+    {
+      "query_id": "q022",
+      "doc_id": "2024-03869",
+      "rank": 10,
+      "score": 0.29848
+    },
+    {
+      "query_id": "q023",
+      "doc_id": "2024-02108",
+      "rank": 1,
+      "score": 0.332047
+    },
+    {
+      "query_id": "q023",
+      "doc_id": "2024-01913",
+      "rank": 2,
+      "score": 0.320354
+    },
+    {
+      "query_id": "q023",
+      "doc_id": "2024-02850",
+      "rank": 3,
+      "score": 0.316348
+    },
+    {
+      "query_id": "q023",
+      "doc_id": "2024-03021",
+      "rank": 4,
+      "score": 0.28648
+    },
+    {
+      "query_id": "q023",
+      "doc_id": "2024-03727",
+      "rank": 5,
+      "score": 0.277968
+    },
+    {
+      "query_id": "q023",
+      "doc_id": "2024-02789",
+      "rank": 6,
+      "score": 0.277639
+    },
+    {
+      "query_id": "q023",
+      "doc_id": "2024-05098",
+      "rank": 7,
+      "score": 0.276293
+    },
+    {
+      "query_id": "q023",
+      "doc_id": "2024-05097",
+      "rank": 8,
+      "score": 0.2696
+    },
+    {
+      "query_id": "q023",
+      "doc_id": "2024-04137",
+      "rank": 9,
+      "score": 0.267654
+    },
+    {
+      "query_id": "q023",
+      "doc_id": "2024-05144",
+      "rank": 10,
+      "score": 0.256673
+    },
+    {
+      "query_id": "q024",
+      "doc_id": "2024-01913",
+      "rank": 1,
+      "score": 0.316989
+    },
+    {
+      "query_id": "q024",
+      "doc_id": "2024-00476",
+      "rank": 2,
+      "score": 0.307551
+    },
+    {
+      "query_id": "q024",
+      "doc_id": "2024-03871",
+      "rank": 3,
+      "score": 0.302121
+    },
+    {
+      "query_id": "q024",
+      "doc_id": "2024-01494",
+      "rank": 4,
+      "score": 0.294567
+    },
+    {
+      "query_id": "q024",
+      "doc_id": "2024-00001",
+      "rank": 5,
+      "score": 0.269338
+    },
+    {
+      "query_id": "q024",
+      "doc_id": "2024-02850",
+      "rank": 6,
+      "score": 0.267364
+    },
+    {
+      "query_id": "q024",
+      "doc_id": "2024-02108",
+      "rank": 7,
+      "score": 0.264121
+    },
+    {
+      "query_id": "q024",
+      "doc_id": "2024-00039",
+      "rank": 8,
+      "score": 0.25384
+    },
+    {
+      "query_id": "q024",
+      "doc_id": "2023-27851",
+      "rank": 9,
+      "score": 0.253692
+    },
+    {
+      "query_id": "q024",
+      "doc_id": "2023-27682",
+      "rank": 10,
+      "score": 0.252788
+    },
+    {
+      "query_id": "q025",
+      "doc_id": "2024-02850",
+      "rank": 1,
+      "score": 0.455
+    },
+    {
+      "query_id": "q025",
+      "doc_id": "2024-03949",
+      "rank": 2,
+      "score": 0.403107
+    },
+    {
+      "query_id": "q025",
+      "doc_id": "2024-00001",
+      "rank": 3,
+      "score": 0.400071
+    },
+    {
+      "query_id": "q025",
+      "doc_id": "2024-03947",
+      "rank": 4,
+      "score": 0.393838
+    },
+    {
+      "query_id": "q025",
+      "doc_id": "2024-05098",
+      "rank": 5,
+      "score": 0.382357
+    },
+    {
+      "query_id": "q025",
+      "doc_id": "2024-02789",
+      "rank": 6,
+      "score": 0.380666
+    },
+    {
+      "query_id": "q025",
+      "doc_id": "2024-05097",
+      "rank": 7,
+      "score": 0.355462
+    },
+    {
+      "query_id": "q025",
+      "doc_id": "2024-03021",
+      "rank": 8,
+      "score": 0.337351
+    },
+    {
+      "query_id": "q025",
+      "doc_id": "2024-00481",
+      "rank": 9,
+      "score": 0.333729
+    },
+    {
+      "query_id": "q025",
+      "doc_id": "2024-00476",
+      "rank": 10,
+      "score": 0.333681
+    },
+    {
+      "query_id": "q026",
+      "doc_id": "2024-03-21-PRESDOCU-0105",
+      "rank": 1,
+      "score": 0.532526
+    },
+    {
+      "query_id": "q026",
+      "doc_id": "2024-05314",
+      "rank": 2,
+      "score": 0.494215
+    },
+    {
+      "query_id": "q026",
+      "doc_id": "2024-06001",
+      "rank": 3,
+      "score": 0.489234
+    },
+    {
+      "query_id": "q026",
+      "doc_id": "2024-00476",
+      "rank": 4,
+      "score": 0.486055
+    },
+    {
+      "query_id": "q026",
+      "doc_id": "2024-04130",
+      "rank": 5,
+      "score": 0.478206
+    },
+    {
+      "query_id": "q026",
+      "doc_id": "2024-05239",
+      "rank": 6,
+      "score": 0.472782
+    },
+    {
+      "query_id": "q026",
+      "doc_id": "2024-00517",
+      "rank": 7,
+      "score": 0.469571
+    },
+    {
+      "query_id": "q026",
+      "doc_id": "2024-03487",
+      "rank": 8,
+      "score": 0.465159
+    },
+    {
+      "query_id": "q026",
+      "doc_id": "2024-00226",
+      "rank": 9,
+      "score": 0.458077
+    },
+    {
+      "query_id": "q026",
+      "doc_id": "2024-04865",
+      "rank": 10,
+      "score": 0.457068
+    },
+    {
+      "query_id": "q027",
+      "doc_id": "2024-00981",
+      "rank": 1,
+      "score": 0.551417
+    },
+    {
+      "query_id": "q027",
+      "doc_id": "2024-03178",
+      "rank": 2,
+      "score": 0.514613
+    },
+    {
+      "query_id": "q027",
+      "doc_id": "2024-00476",
+      "rank": 3,
+      "score": 0.485164
+    },
+    {
+      "query_id": "q027",
+      "doc_id": "2024-00517",
+      "rank": 4,
+      "score": 0.476563
+    },
+    {
+      "query_id": "q027",
+      "doc_id": "2024-03185",
+      "rank": 5,
+      "score": 0.461021
+    },
+    {
+      "query_id": "q027",
+      "doc_id": "2024-06001",
+      "rank": 6,
+      "score": 0.455136
+    },
+    {
+      "query_id": "q027",
+      "doc_id": "2024-01421",
+      "rank": 7,
+      "score": 0.439258
+    },
+    {
+      "query_id": "q027",
+      "doc_id": "2024-05219",
+      "rank": 8,
+      "score": 0.425715
+    },
+    {
+      "query_id": "q027",
+      "doc_id": "2024-02417",
+      "rank": 9,
+      "score": 0.425419
+    },
+    {
+      "query_id": "q027",
+      "doc_id": "2024-02741",
+      "rank": 10,
+      "score": 0.424419
+    },
+    {
+      "query_id": "q028",
+      "doc_id": "2024-03178",
+      "rank": 1,
+      "score": 0.455742
+    },
+    {
+      "query_id": "q028",
+      "doc_id": "2024-01704",
+      "rank": 2,
+      "score": 0.417661
+    },
+    {
+      "query_id": "q028",
+      "doc_id": "2024-03854",
+      "rank": 3,
+      "score": 0.413132
+    },
+    {
+      "query_id": "q028",
+      "doc_id": "2024-02469",
+      "rank": 4,
+      "score": 0.409082
+    },
+    {
+      "query_id": "q028",
+      "doc_id": "2024-06535",
+      "rank": 5,
+      "score": 0.406404
+    },
+    {
+      "query_id": "q028",
+      "doc_id": "2024-03185",
+      "rank": 6,
+      "score": 0.388361
+    },
+    {
+      "query_id": "q028",
+      "doc_id": "2024-00476",
+      "rank": 7,
+      "score": 0.371695
+    },
+    {
+      "query_id": "q028",
+      "doc_id": "2024-04130",
+      "rank": 8,
+      "score": 0.364639
+    },
+    {
+      "query_id": "q028",
+      "doc_id": "2024-04849",
+      "rank": 9,
+      "score": 0.352726
+    },
+    {
+      "query_id": "q028",
+      "doc_id": "2024-01421",
+      "rank": 10,
+      "score": 0.352658
+    },
+    {
+      "query_id": "q029",
+      "doc_id": "2024-04850",
+      "rank": 1,
+      "score": 0.407932
+    },
+    {
+      "query_id": "q029",
+      "doc_id": "2024-05872",
+      "rank": 2,
+      "score": 0.370168
+    },
+    {
+      "query_id": "q029",
+      "doc_id": "2024-01506",
+      "rank": 3,
+      "score": 0.357761
+    },
+    {
+      "query_id": "q029",
+      "doc_id": "2024-00476",
+      "rank": 4,
+      "score": 0.356863
+    },
+    {
+      "query_id": "q029",
+      "doc_id": "2024-01673",
+      "rank": 5,
+      "score": 0.333136
+    },
+    {
+      "query_id": "q029",
+      "doc_id": "2024-01457",
+      "rank": 6,
+      "score": 0.332286
+    },
+    {
+      "query_id": "q029",
+      "doc_id": "2024-03173",
+      "rank": 7,
+      "score": 0.320161
+    },
+    {
+      "query_id": "q029",
+      "doc_id": "2024-03487",
+      "rank": 8,
+      "score": 0.31882
+    },
+    {
+      "query_id": "q029",
+      "doc_id": "2024-05559",
+      "rank": 9,
+      "score": 0.314987
+    },
+    {
+      "query_id": "q029",
+      "doc_id": "2024-05314",
+      "rank": 10,
+      "score": 0.314404
+    },
+    {
+      "query_id": "q030",
+      "doc_id": "2024-02488",
+      "rank": 1,
+      "score": 0.408052
+    },
+    {
+      "query_id": "q030",
+      "doc_id": "2024-03-21-PRESDOCU-0105",
+      "rank": 2,
+      "score": 0.400308
+    },
+    {
+      "query_id": "q030",
+      "doc_id": "2024-05872",
+      "rank": 3,
+      "score": 0.372497
+    },
+    {
+      "query_id": "q030",
+      "doc_id": "2024-03166",
+      "rank": 4,
+      "score": 0.365113
+    },
+    {
+      "query_id": "q030",
+      "doc_id": "2024-03748",
+      "rank": 5,
+      "score": 0.354127
+    },
+    {
+      "query_id": "q030",
+      "doc_id": "2024-00476",
+      "rank": 6,
+      "score": 0.352119
+    },
+    {
+      "query_id": "q030",
+      "doc_id": "2024-04832",
+      "rank": 7,
+      "score": 0.351284
+    },
+    {
+      "query_id": "q030",
+      "doc_id": "2024-01506",
+      "rank": 8,
+      "score": 0.351185
+    },
+    {
+      "query_id": "q030",
+      "doc_id": "2024-05758",
+      "rank": 9,
+      "score": 0.349905
+    },
+    {
+      "query_id": "q030",
+      "doc_id": "2024-02801",
+      "rank": 10,
+      "score": 0.348794
+    },
+    {
+      "query_id": "q031",
+      "doc_id": "2024-05049",
+      "rank": 1,
+      "score": 0.437647
+    },
+    {
+      "query_id": "q031",
+      "doc_id": "2024-06475",
+      "rank": 2,
+      "score": 0.388764
+    },
+    {
+      "query_id": "q031",
+      "doc_id": "2024-03398",
+      "rank": 3,
+      "score": 0.380448
+    },
+    {
+      "query_id": "q031",
+      "doc_id": "2024-00413",
+      "rank": 4,
+      "score": 0.352859
+    },
+    {
+      "query_id": "q031",
+      "doc_id": "2024-01161",
+      "rank": 5,
+      "score": 0.352298
+    },
+    {
+      "query_id": "q031",
+      "doc_id": "2024-05285",
+      "rank": 6,
+      "score": 0.346203
+    },
+    {
+      "query_id": "q031",
+      "doc_id": "2024-02338",
+      "rank": 7,
+      "score": 0.345426
+    },
+    {
+      "query_id": "q031",
+      "doc_id": "2024-01530",
+      "rank": 8,
+      "score": 0.34314
+    },
+    {
+      "query_id": "q031",
+      "doc_id": "2024-01852",
+      "rank": 9,
+      "score": 0.340648
+    },
+    {
+      "query_id": "q031",
+      "doc_id": "2024-02089",
+      "rank": 10,
+      "score": 0.337258
+    },
+    {
+      "query_id": "q032",
+      "doc_id": "2024-00168",
+      "rank": 1,
+      "score": 0.488701
+    },
+    {
+      "query_id": "q032",
+      "doc_id": "2024-00476",
+      "rank": 2,
+      "score": 0.462567
+    },
+    {
+      "query_id": "q032",
+      "doc_id": "2024-02637",
+      "rank": 3,
+      "score": 0.457861
+    },
+    {
+      "query_id": "q032",
+      "doc_id": "2024-06607",
+      "rank": 4,
+      "score": 0.440171
+    },
+    {
+      "query_id": "q032",
+      "doc_id": "2024-02018",
+      "rank": 5,
+      "score": 0.43969
+    },
+    {
+      "query_id": "q032",
+      "doc_id": "2024-05507",
+      "rank": 6,
+      "score": 0.434414
+    },
+    {
+      "query_id": "q032",
+      "doc_id": "2023-28384",
+      "rank": 7,
+      "score": 0.421506
+    },
+    {
+      "query_id": "q032",
+      "doc_id": "2024-01064",
+      "rank": 8,
+      "score": 0.413496
+    },
+    {
+      "query_id": "q032",
+      "doc_id": "2024-02427",
+      "rank": 9,
+      "score": 0.408154
+    },
+    {
+      "query_id": "q032",
+      "doc_id": "2024-04153",
+      "rank": 10,
+      "score": 0.400812
+    },
+    {
+      "query_id": "q033",
+      "doc_id": "2024-06555",
+      "rank": 1,
+      "score": 0.473558
+    },
+    {
+      "query_id": "q033",
+      "doc_id": "2024-04712",
+      "rank": 2,
+      "score": 0.472873
+    },
+    {
+      "query_id": "q033",
+      "doc_id": "2024-03496",
+      "rank": 3,
+      "score": 0.463065
+    },
+    {
+      "query_id": "q033",
+      "doc_id": "2024-05073",
+      "rank": 4,
+      "score": 0.454668
+    },
+    {
+      "query_id": "q033",
+      "doc_id": "2024-02974",
+      "rank": 5,
+      "score": 0.409182
+    },
+    {
+      "query_id": "q033",
+      "doc_id": "2024-00476",
+      "rank": 6,
+      "score": 0.408419
+    },
+    {
+      "query_id": "q033",
+      "doc_id": "2024-01799",
+      "rank": 7,
+      "score": 0.396706
+    },
+    {
+      "query_id": "q033",
+      "doc_id": "2024-00683",
+      "rank": 8,
+      "score": 0.393354
+    },
+    {
+      "query_id": "q033",
+      "doc_id": "2024-02665",
+      "rank": 9,
+      "score": 0.391815
+    },
+    {
+      "query_id": "q033",
+      "doc_id": "2024-02311",
+      "rank": 10,
+      "score": 0.389073
+    },
+    {
+      "query_id": "q034",
+      "doc_id": "2024-01638",
+      "rank": 1,
+      "score": 0.489444
+    },
+    {
+      "query_id": "q034",
+      "doc_id": "2024-02118",
+      "rank": 2,
+      "score": 0.485344
+    },
+    {
+      "query_id": "q034",
+      "doc_id": "2024-03610",
+      "rank": 3,
+      "score": 0.482303
+    },
+    {
+      "query_id": "q034",
+      "doc_id": "2024-06098",
+      "rank": 4,
+      "score": 0.480237
+    },
+    {
+      "query_id": "q034",
+      "doc_id": "2024-00533",
+      "rank": 5,
+      "score": 0.476
+    },
+    {
+      "query_id": "q034",
+      "doc_id": "2024-03690",
+      "rank": 6,
+      "score": 0.469907
+    },
+    {
+      "query_id": "q034",
+      "doc_id": "2024-04346",
+      "rank": 7,
+      "score": 0.469178
+    },
+    {
+      "query_id": "q034",
+      "doc_id": "2024-02676",
+      "rank": 8,
+      "score": 0.46913
+    },
+    {
+      "query_id": "q034",
+      "doc_id": "2024-01143",
+      "rank": 9,
+      "score": 0.469103
+    },
+    {
+      "query_id": "q034",
+      "doc_id": "2024-01591",
+      "rank": 10,
+      "score": 0.464795
+    },
+    {
+      "query_id": "q035",
+      "doc_id": "2024-04828",
+      "rank": 1,
+      "score": 0.473074
+    },
+    {
+      "query_id": "q035",
+      "doc_id": "2024-04827",
+      "rank": 2,
+      "score": 0.457175
+    },
+    {
+      "query_id": "q035",
+      "doc_id": "2024-06145",
+      "rank": 3,
+      "score": 0.456638
+    },
+    {
+      "query_id": "q035",
+      "doc_id": "2024-02805",
+      "rank": 4,
+      "score": 0.449593
+    },
+    {
+      "query_id": "q035",
+      "doc_id": "2024-04873",
+      "rank": 5,
+      "score": 0.442091
+    },
+    {
+      "query_id": "q035",
+      "doc_id": "2024-02587",
+      "rank": 6,
+      "score": 0.439278
+    },
+    {
+      "query_id": "q035",
+      "doc_id": "2024-03729",
+      "rank": 7,
+      "score": 0.435914
+    },
+    {
+      "query_id": "q035",
+      "doc_id": "2024-01869",
+      "rank": 8,
+      "score": 0.434908
+    },
+    {
+      "query_id": "q035",
+      "doc_id": "2024-04495",
+      "rank": 9,
+      "score": 0.433579
+    },
+    {
+      "query_id": "q035",
+      "doc_id": "2024-01503",
+      "rank": 10,
+      "score": 0.428884
+    },
+    {
+      "query_id": "q036",
+      "doc_id": "2024-02018",
+      "rank": 1,
+      "score": 0.466118
+    },
+    {
+      "query_id": "q036",
+      "doc_id": "2024-04962",
+      "rank": 2,
+      "score": 0.446781
+    },
+    {
+      "query_id": "q036",
+      "doc_id": "2024-00651",
+      "rank": 3,
+      "score": 0.443801
+    },
+    {
+      "query_id": "q036",
+      "doc_id": "2024-01513",
+      "rank": 4,
+      "score": 0.433381
+    },
+    {
+      "query_id": "q036",
+      "doc_id": "2024-05866",
+      "rank": 5,
+      "score": 0.430784
+    },
+    {
+      "query_id": "q036",
+      "doc_id": "2024-02179",
+      "rank": 6,
+      "score": 0.430658
+    },
+    {
+      "query_id": "q036",
+      "doc_id": "2024-01014",
+      "rank": 7,
+      "score": 0.423627
+    },
+    {
+      "query_id": "q036",
+      "doc_id": "2024-04901",
+      "rank": 8,
+      "score": 0.42149
+    },
+    {
+      "query_id": "q036",
+      "doc_id": "2024-03889",
+      "rank": 9,
+      "score": 0.419151
+    },
+    {
+      "query_id": "q036",
+      "doc_id": "2024-00653",
+      "rank": 10,
+      "score": 0.413196
+    },
+    {
+      "query_id": "q037",
+      "doc_id": "2024-04901",
+      "rank": 1,
+      "score": 0.437079
+    },
+    {
+      "query_id": "q037",
+      "doc_id": "2024-01549",
+      "rank": 2,
+      "score": 0.43321
+    },
+    {
+      "query_id": "q037",
+      "doc_id": "2024-02175",
+      "rank": 3,
+      "score": 0.429682
+    },
+    {
+      "query_id": "q037",
+      "doc_id": "2024-02018",
+      "rank": 4,
+      "score": 0.429145
+    },
+    {
+      "query_id": "q037",
+      "doc_id": "2024-03889",
+      "rank": 5,
+      "score": 0.419903
+    },
+    {
+      "query_id": "q037",
+      "doc_id": "2024-02682",
+      "rank": 6,
+      "score": 0.406631
+    },
+    {
+      "query_id": "q037",
+      "doc_id": "2024-05444",
+      "rank": 7,
+      "score": 0.399668
+    },
+    {
+      "query_id": "q037",
+      "doc_id": "2024-02503",
+      "rank": 8,
+      "score": 0.398672
+    },
+    {
+      "query_id": "q037",
+      "doc_id": "2024-02507",
+      "rank": 9,
+      "score": 0.395412
+    },
+    {
+      "query_id": "q037",
+      "doc_id": "2024-06304",
+      "rank": 10,
+      "score": 0.393207
+    },
+    {
+      "query_id": "q038",
+      "doc_id": "2024-02018",
+      "rank": 1,
+      "score": 0.366835
+    },
+    {
+      "query_id": "q038",
+      "doc_id": "2024-04430",
+      "rank": 2,
+      "score": 0.339558
+    },
+    {
+      "query_id": "q038",
+      "doc_id": "2024-02179",
+      "rank": 3,
+      "score": 0.32858
+    },
+    {
+      "query_id": "q038",
+      "doc_id": "2024-01014",
+      "rank": 4,
+      "score": 0.314257
+    },
+    {
+      "query_id": "q038",
+      "doc_id": "2024-02682",
+      "rank": 5,
+      "score": 0.308993
+    },
+    {
+      "query_id": "q038",
+      "doc_id": "2024-00715",
+      "rank": 6,
+      "score": 0.306234
+    },
+    {
+      "query_id": "q038",
+      "doc_id": "2024-00651",
+      "rank": 7,
+      "score": 0.306039
+    },
+    {
+      "query_id": "q038",
+      "doc_id": "2024-04962",
+      "rank": 8,
+      "score": 0.304847
+    },
+    {
+      "query_id": "q038",
+      "doc_id": "2024-02173",
+      "rank": 9,
+      "score": 0.300575
+    },
+    {
+      "query_id": "q038",
+      "doc_id": "2024-02171",
+      "rank": 10,
+      "score": 0.298242
+    },
+    {
+      "query_id": "q039",
+      "doc_id": "2024-02683",
+      "rank": 1,
+      "score": 0.443294
+    },
+    {
+      "query_id": "q039",
+      "doc_id": "2024-03889",
+      "rank": 2,
+      "score": 0.378513
+    },
+    {
+      "query_id": "q039",
+      "doc_id": "2024-02682",
+      "rank": 3,
+      "score": 0.377093
+    },
+    {
+      "query_id": "q039",
+      "doc_id": "2024-02174",
+      "rank": 4,
+      "score": 0.375038
+    },
+    {
+      "query_id": "q039",
+      "doc_id": "2024-02681",
+      "rank": 5,
+      "score": 0.358632
+    },
+    {
+      "query_id": "q039",
+      "doc_id": "2024-00654",
+      "rank": 6,
+      "score": 0.35717
+    },
+    {
+      "query_id": "q039",
+      "doc_id": "2024-02171",
+      "rank": 7,
+      "score": 0.354844
+    },
+    {
+      "query_id": "q039",
+      "doc_id": "2024-00717",
+      "rank": 8,
+      "score": 0.353458
+    },
+    {
+      "query_id": "q039",
+      "doc_id": "2024-02503",
+      "rank": 9,
+      "score": 0.350476
+    },
+    {
+      "query_id": "q039",
+      "doc_id": "2024-06094",
+      "rank": 10,
+      "score": 0.341935
+    },
+    {
+      "query_id": "q040",
+      "doc_id": "2024-00653",
+      "rank": 1,
+      "score": 0.429321
+    },
+    {
+      "query_id": "q040",
+      "doc_id": "2024-00715",
+      "rank": 2,
+      "score": 0.36925
+    },
+    {
+      "query_id": "q040",
+      "doc_id": "2024-02173",
+      "rank": 3,
+      "score": 0.354091
+    },
+    {
+      "query_id": "q040",
+      "doc_id": "2024-04198",
+      "rank": 4,
+      "score": 0.340992
+    },
+    {
+      "query_id": "q040",
+      "doc_id": "2024-02503",
+      "rank": 5,
+      "score": 0.322227
+    },
+    {
+      "query_id": "q040",
+      "doc_id": "2024-05984",
+      "rank": 6,
+      "score": 0.317614
+    },
+    {
+      "query_id": "q040",
+      "doc_id": "2024-02876",
+      "rank": 7,
+      "score": 0.316215
+    },
+    {
+      "query_id": "q040",
+      "doc_id": "2024-02874",
+      "rank": 8,
+      "score": 0.306926
+    },
+    {
+      "query_id": "q040",
+      "doc_id": "2024-05866",
+      "rank": 9,
+      "score": 0.306637
+    },
+    {
+      "query_id": "q040",
+      "doc_id": "2024-04963",
+      "rank": 10,
+      "score": 0.305914
+    },
+    {
+      "query_id": "q041",
+      "doc_id": "2024-05400",
+      "rank": 1,
+      "score": 0.476116
+    },
+    {
+      "query_id": "q041",
+      "doc_id": "2024-00795",
+      "rank": 2,
+      "score": 0.450307
+    },
+    {
+      "query_id": "q041",
+      "doc_id": "2024-04997",
+      "rank": 3,
+      "score": 0.448564
+    },
+    {
+      "query_id": "q041",
+      "doc_id": "2024-05806",
+      "rank": 4,
+      "score": 0.442567
+    },
+    {
+      "query_id": "q041",
+      "doc_id": "2024-01162",
+      "rank": 5,
+      "score": 0.438874
+    },
+    {
+      "query_id": "q041",
+      "doc_id": "2024-02784",
+      "rank": 6,
+      "score": 0.435946
+    },
+    {
+      "query_id": "q041",
+      "doc_id": "2024-03194",
+      "rank": 7,
+      "score": 0.430194
+    },
+    {
+      "query_id": "q041",
+      "doc_id": "2024-00345",
+      "rank": 8,
+      "score": 0.425307
+    },
+    {
+      "query_id": "q041",
+      "doc_id": "2024-01966",
+      "rank": 9,
+      "score": 0.424519
+    },
+    {
+      "query_id": "q041",
+      "doc_id": "2024-05964",
+      "rank": 10,
+      "score": 0.423258
+    },
+    {
+      "query_id": "q042",
+      "doc_id": "2024-00872",
+      "rank": 1,
+      "score": 0.511725
+    },
+    {
+      "query_id": "q042",
+      "doc_id": "2024-00795",
+      "rank": 2,
+      "score": 0.490623
+    },
+    {
+      "query_id": "q042",
+      "doc_id": "2024-04997",
+      "rank": 3,
+      "score": 0.475843
+    },
+    {
+      "query_id": "q042",
+      "doc_id": "2024-05806",
+      "rank": 4,
+      "score": 0.464862
+    },
+    {
+      "query_id": "q042",
+      "doc_id": "2024-05400",
+      "rank": 5,
+      "score": 0.443138
+    },
+    {
+      "query_id": "q042",
+      "doc_id": "2023-28897",
+      "rank": 6,
+      "score": 0.439455
+    },
+    {
+      "query_id": "q042",
+      "doc_id": "2024-04576",
+      "rank": 7,
+      "score": 0.424331
+    },
+    {
+      "query_id": "q042",
+      "doc_id": "2024-00763",
+      "rank": 8,
+      "score": 0.421909
+    },
+    {
+      "query_id": "q042",
+      "doc_id": "2024-02879",
+      "rank": 9,
+      "score": 0.412305
+    },
+    {
+      "query_id": "q042",
+      "doc_id": "2024-00449",
+      "rank": 10,
+      "score": 0.399467
+    },
+    {
+      "query_id": "q043",
+      "doc_id": "2024-02545",
+      "rank": 1,
+      "score": 0.396035
+    },
+    {
+      "query_id": "q043",
+      "doc_id": "2024-04681",
+      "rank": 2,
+      "score": 0.394501
+    },
+    {
+      "query_id": "q043",
+      "doc_id": "2024-03044",
+      "rank": 3,
+      "score": 0.366458
+    },
+    {
+      "query_id": "q043",
+      "doc_id": "2024-06590",
+      "rank": 4,
+      "score": 0.365612
+    },
+    {
+      "query_id": "q043",
+      "doc_id": "2024-01919",
+      "rank": 5,
+      "score": 0.350472
+    },
+    {
+      "query_id": "q043",
+      "doc_id": "2024-04132",
+      "rank": 6,
+      "score": 0.345857
+    },
+    {
+      "query_id": "q043",
+      "doc_id": "2024-02403",
+      "rank": 7,
+      "score": 0.344715
+    },
+    {
+      "query_id": "q043",
+      "doc_id": "2024-02223",
+      "rank": 8,
+      "score": 0.343939
+    },
+    {
+      "query_id": "q043",
+      "doc_id": "2024-01524",
+      "rank": 9,
+      "score": 0.341444
+    },
+    {
+      "query_id": "q043",
+      "doc_id": "2024-06710",
+      "rank": 10,
+      "score": 0.33588
+    },
+    {
+      "query_id": "q044",
+      "doc_id": "2024-01995",
+      "rank": 1,
+      "score": 0.470799
+    },
+    {
+      "query_id": "q044",
+      "doc_id": "2024-05384",
+      "rank": 2,
+      "score": 0.439748
+    },
+    {
+      "query_id": "q044",
+      "doc_id": "2024-04144",
+      "rank": 3,
+      "score": 0.437943
+    },
+    {
+      "query_id": "q044",
+      "doc_id": "2024-00449",
+      "rank": 4,
+      "score": 0.432112
+    },
+    {
+      "query_id": "q044",
+      "doc_id": "2024-01485",
+      "rank": 5,
+      "score": 0.423818
+    },
+    {
+      "query_id": "q044",
+      "doc_id": "2024-05026",
+      "rank": 6,
+      "score": 0.419594
+    },
+    {
+      "query_id": "q044",
+      "doc_id": "2024-06527",
+      "rank": 7,
+      "score": 0.418592
+    },
+    {
+      "query_id": "q044",
+      "doc_id": "2024-03506",
+      "rank": 8,
+      "score": 0.416917
+    },
+    {
+      "query_id": "q044",
+      "doc_id": "2023-28952",
+      "rank": 9,
+      "score": 0.41291
+    },
+    {
+      "query_id": "q044",
+      "doc_id": "2024-05964",
+      "rank": 10,
+      "score": 0.41129
+    },
+    {
+      "query_id": "q045",
+      "doc_id": "2024-02879",
+      "rank": 1,
+      "score": 0.444905
+    },
+    {
+      "query_id": "q045",
+      "doc_id": "2024-04576",
+      "rank": 2,
+      "score": 0.426161
+    },
+    {
+      "query_id": "q045",
+      "doc_id": "2024-05400",
+      "rank": 3,
+      "score": 0.421368
+    },
+    {
+      "query_id": "q045",
+      "doc_id": "2024-04049",
+      "rank": 4,
+      "score": 0.416598
+    },
+    {
+      "query_id": "q045",
+      "doc_id": "2024-00795",
+      "rank": 5,
+      "score": 0.416421
+    },
+    {
+      "query_id": "q045",
+      "doc_id": "2024-00687",
+      "rank": 6,
+      "score": 0.412079
+    },
+    {
+      "query_id": "q045",
+      "doc_id": "2024-05806",
+      "rank": 7,
+      "score": 0.410749
+    },
+    {
+      "query_id": "q045",
+      "doc_id": "2024-04616",
+      "rank": 8,
+      "score": 0.406266
+    },
+    {
+      "query_id": "q045",
+      "doc_id": "2024-04563",
+      "rank": 9,
+      "score": 0.392431
+    },
+    {
+      "query_id": "q045",
+      "doc_id": "2024-06527",
+      "rank": 10,
+      "score": 0.391528
+    },
+    {
+      "query_id": "q046",
+      "doc_id": "2024-04155",
+      "rank": 1,
+      "score": 0.474047
+    },
+    {
+      "query_id": "q046",
+      "doc_id": "2024-02369",
+      "rank": 2,
+      "score": 0.463876
+    },
+    {
+      "query_id": "q046",
+      "doc_id": "2024-03300",
+      "rank": 3,
+      "score": 0.457267
+    },
+    {
+      "query_id": "q046",
+      "doc_id": "2024-01584",
+      "rank": 4,
+      "score": 0.455182
+    },
+    {
+      "query_id": "q046",
+      "doc_id": "2024-01911",
+      "rank": 5,
+      "score": 0.450583
+    },
+    {
+      "query_id": "q046",
+      "doc_id": "2024-05215",
+      "rank": 6,
+      "score": 0.447231
+    },
+    {
+      "query_id": "q046",
+      "doc_id": "2024-04716",
+      "rank": 7,
+      "score": 0.439391
+    },
+    {
+      "query_id": "q046",
+      "doc_id": "2024-06265",
+      "rank": 8,
+      "score": 0.434964
+    },
+    {
+      "query_id": "q046",
+      "doc_id": "2024-00407",
+      "rank": 9,
+      "score": 0.434536
+    },
+    {
+      "query_id": "q046",
+      "doc_id": "2024-03-20-PRESDOCU-0121",
+      "rank": 10,
+      "score": 0.430012
+    },
+    {
+      "query_id": "q047",
+      "doc_id": "2024-04715",
+      "rank": 1,
+      "score": 0.53497
+    },
+    {
+      "query_id": "q047",
+      "doc_id": "2024-04481",
+      "rank": 2,
+      "score": 0.505944
+    },
+    {
+      "query_id": "q047",
+      "doc_id": "2024-04226",
+      "rank": 3,
+      "score": 0.487971
+    },
+    {
+      "query_id": "q047",
+      "doc_id": "2024-04157",
+      "rank": 4,
+      "score": 0.477723
+    },
+    {
+      "query_id": "q047",
+      "doc_id": "2024-04217",
+      "rank": 5,
+      "score": 0.477397
+    },
+    {
+      "query_id": "q047",
+      "doc_id": "2024-04479",
+      "rank": 6,
+      "score": 0.476635
+    },
+    {
+      "query_id": "q047",
+      "doc_id": "2024-04156",
+      "rank": 7,
+      "score": 0.476566
+    },
+    {
+      "query_id": "q047",
+      "doc_id": "2024-04162",
+      "rank": 8,
+      "score": 0.476292
+    },
+    {
+      "query_id": "q047",
+      "doc_id": "2024-03031",
+      "rank": 9,
+      "score": 0.474621
+    },
+    {
+      "query_id": "q047",
+      "doc_id": "2024-04231",
+      "rank": 10,
+      "score": 0.473438
+    },
+    {
+      "query_id": "q048",
+      "doc_id": "2024-01238",
+      "rank": 1,
+      "score": 0.413552
+    },
+    {
+      "query_id": "q048",
+      "doc_id": "2024-03343",
+      "rank": 2,
+      "score": 0.39144
+    },
+    {
+      "query_id": "q048",
+      "doc_id": "2024-03185",
+      "rank": 3,
+      "score": 0.383103
+    },
+    {
+      "query_id": "q048",
+      "doc_id": "2024-06395",
+      "rank": 4,
+      "score": 0.378906
+    },
+    {
+      "query_id": "q048",
+      "doc_id": "2024-06028",
+      "rank": 5,
+      "score": 0.356094
+    },
+    {
+      "query_id": "q048",
+      "doc_id": "2024-01586",
+      "rank": 6,
+      "score": 0.355386
+    },
+    {
+      "query_id": "q048",
+      "doc_id": "2024-01297",
+      "rank": 7,
+      "score": 0.352925
+    },
+    {
+      "query_id": "q048",
+      "doc_id": "2024-06438",
+      "rank": 8,
+      "score": 0.350223
+    },
+    {
+      "query_id": "q048",
+      "doc_id": "2024-02603",
+      "rank": 9,
+      "score": 0.344608
+    },
+    {
+      "query_id": "q048",
+      "doc_id": "2024-01613",
+      "rank": 10,
+      "score": 0.338338
+    },
+    {
+      "query_id": "q049",
+      "doc_id": "2024-00758",
+      "rank": 1,
+      "score": 0.347915
+    },
+    {
+      "query_id": "q049",
+      "doc_id": "2024-04834",
+      "rank": 2,
+      "score": 0.345568
+    },
+    {
+      "query_id": "q049",
+      "doc_id": "2024-04017",
+      "rank": 3,
+      "score": 0.342406
+    },
+    {
+      "query_id": "q049",
+      "doc_id": "2024-05969",
+      "rank": 4,
+      "score": 0.337283
+    },
+    {
+      "query_id": "q049",
+      "doc_id": "2024-05434",
+      "rank": 5,
+      "score": 0.334956
+    },
+    {
+      "query_id": "q049",
+      "doc_id": "2024-01584",
+      "rank": 6,
+      "score": 0.333289
+    },
+    {
+      "query_id": "q049",
+      "doc_id": "2024-04445",
+      "rank": 7,
+      "score": 0.33304
+    },
+    {
+      "query_id": "q049",
+      "doc_id": "2024-01911",
+      "rank": 8,
+      "score": 0.331853
+    },
+    {
+      "query_id": "q049",
+      "doc_id": "2024-02741",
+      "rank": 9,
+      "score": 0.328268
+    },
+    {
+      "query_id": "q049",
+      "doc_id": "2024-05802",
+      "rank": 10,
+      "score": 0.327466
+    },
+    {
+      "query_id": "q050",
+      "doc_id": "2024-05219",
+      "rank": 1,
+      "score": 0.439303
+    },
+    {
+      "query_id": "q050",
+      "doc_id": "2024-06265",
+      "rank": 2,
+      "score": 0.433916
+    },
+    {
+      "query_id": "q050",
+      "doc_id": "2024-01911",
+      "rank": 3,
+      "score": 0.415946
+    },
+    {
+      "query_id": "q050",
+      "doc_id": "2024-06316",
+      "rank": 4,
+      "score": 0.411894
+    },
+    {
+      "query_id": "q050",
+      "doc_id": "2024-06535",
+      "rank": 5,
+      "score": 0.410119
+    },
+    {
+      "query_id": "q050",
+      "doc_id": "2024-04834",
+      "rank": 6,
+      "score": 0.406313
+    },
+    {
+      "query_id": "q050",
+      "doc_id": "2024-05381",
+      "rank": 7,
+      "score": 0.405038
+    },
+    {
+      "query_id": "q050",
+      "doc_id": "2024-04718",
+      "rank": 8,
+      "score": 0.404664
+    },
+    {
+      "query_id": "q050",
+      "doc_id": "2024-03185",
+      "rank": 9,
+      "score": 0.403598
+    },
+    {
+      "query_id": "q050",
+      "doc_id": "2024-06118",
+      "rank": 10,
+      "score": 0.401228
+    }
+  ]
+}
