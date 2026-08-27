@@ -213,6 +213,10 @@ an assertion, it is the same discipline as counting the excluded graphics rather
 than asserting text-only extraction, and it is scoped to the 214 judgements
 where it carries information. Below 5,000 words, no note is needed.
 
+- *2026-08-27: as of phase 2, the note rule's actual scope is 274 of 1,000
+  judgements (214 phase-1 + 60 phase-2), not 214. Original sentence describes
+  phase-1-only scope, correct at time of writing.*
+
 **Which rows those are: look the `doc_id` up in `labels/doc-lengths.csv`**
 (`over_5000_words`, plus `has_summary_header` and the word count itself). Added
 2026-08-13, because until then this rule was **scoped to a threshold the
