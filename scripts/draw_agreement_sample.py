@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Draw the section 7 re-labelling sample, reproducibly.
+
+Two subcommands:
+
+    draw     emit labels/agreement-check-sheet.csv -- the blind re-labelling
+             sheet, one row per drawn pair, with no original label on it
+    verify   re-derive the sheet from the same seed and compare to the
+             committed file, exiting non-zero on any drift
+
+Why this file exists
+--------------------
+Section 7 of the labelling protocol asks for a random sample of judged pairs
+with the "seed fixed and recorded before the draw". A draw done by hand, or in
+a throwaway shell, satisfies the letter and leaves nothing a later reader can
+re-run. The seed and the pool definition are recorded in
+labels/agreement-check-seed.md, written before this script was run; this file
+is what makes that record checkable rather than asserted.
+
+Permutation, not a sample of thirty
+-----------------------------------
+The criterion is ">=30 pairs", which is a floor. Shuffling the whole eligible
+pool and taking a prefix means raising the count later extends the sample --
+the first thirty rows are unchanged -- rather than drawing a second sample that
+overlaps the first by accident. random.sample does not have that property.
+
+The four exclusions, and why they are a constant here
+-----------------------------------------------------
+docs/label-corrections.md rules four rows ineligible: their original label was
+necessarily visible when they were corrected, so a blind re-judge of them would
+measure recall of the correction rather than independent agreement. Section 7
+has no exclusion mechanism in code and that file says so in as many words.
+
+They are pinned here as a constant rather than parsed out of the log, because
+parsing prose for a safety exclusion fails open -- a reworded bullet silently
+yields an empty exclusion set and the draw looks fine. The log stays the
+authority; this constant is checked against it by hand, and every pair in it
+must still exist in the sheet or the draw refuses to run.
+
+Blindness
+---------
+The emitted sheet carries the same columns as the labelling sheet with `label`,
+`answering_passage` and `notes` empty. Nothing in it, and nothing this script
+prints, reveals what was judged the first time.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import io
+import random
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+SHEET = REPO / "labels" / "labelling-sheet-bm25.csv"
+OUT = REPO / "labels" / "agreement-check-sheet.csv"
+
+# Recorded in labels/agreement-check-seed.md before this script was run.
+SEED = 20260828
+
+# Minimum required by section 7 / Now #1's criterion. A floor, not a target.
+DEFAULT_N = 30
+
+# docs/label-corrections.md, "Excluded from the section 7 agreement-check draw".
+EXCLUDED = frozenset(
+    {
+        ("q001", "2024-00461"),
+        ("q001", "2024-06222"),
+        ("q001", "2024-00761"),
+        ("q003", "2024-00461"),
+    }
+)
+
+EXPECTED_JUDGED = 500
+EXPECTED_ELIGIBLE = EXPECTED_JUDGED - len(EXCLUDED)
+
+BLANKED = ("label", "answering_passage", "notes")
+
+
+def load_eligible() -> tuple[list[dict], list[str]]:
+    """Rows eligible for the draw, sorted, with every guard asserted."""
+    with SHEET.open(newline="", encoding="utf-8") as fh:
+        reader = csv.DictReader(fh)
+        fields = list(reader.fieldnames or [])
+        rows = list(reader)
+
+    if len(rows) != EXPECTED_JUDGED:
+        sys.exit(f"sheet holds {len(rows)} rows, expected {EXPECTED_JUDGED}")
+
+    unjudged = [r for r in rows if not (r.get("label") or "").strip()]
+    if unjudged:
+        sys.exit(f"{len(unjudged)} rows carry no label; section 7 draws judged pairs only")
+
+    present = {(r["query_id"], r["doc_id"]) for r in rows}
+    missing = sorted(EXCLUDED - present)
+    if missing:
+        sys.exit(f"excluded pairs not found in the sheet, constant has drifted: {missing}")
+
+    eligible = [r for r in rows if (r["query_id"], r["doc_id"]) not in EXCLUDED]
+    if len(eligible) != EXPECTED_ELIGIBLE:
+        sys.exit(f"{len(eligible)} eligible, expected {EXPECTED_ELIGIBLE}")
+
+    eligible.sort(key=lambda r: (r["query_id"], r["doc_id"]))
+    return eligible, fields
+
+
+def permute(eligible: list[dict]) -> list[dict]:
+    order = list(eligible)
+    random.Random(SEED).shuffle(order)
+    return order
+
+
+def render(sample: list[dict], fields: list[str]) -> str:
+    buf = io.StringIO(newline="")
+    writer = csv.DictWriter(buf, fieldnames=fields, lineterminator="\n")
+    writer.writeheader()
+    for row in sample:
+        blind = {k: row.get(k, "") for k in fields}
+        for k in BLANKED:
+            if k in blind:
+                blind[k] = ""
+        writer.writerow(blind)
+    return buf.getvalue()
+
+
+def build(n: int) -> tuple[str, list[dict]]:
+    eligible, fields = load_eligible()
+    if n > len(eligible):
+        sys.exit(f"asked for {n} of {len(eligible)} eligible")
+    sample = permute(eligible)[:n]
+
+    drawn = {(r["query_id"], r["doc_id"]) for r in sample}
+    if len(drawn) != n:
+        sys.exit("duplicate pair in the draw")
+    if drawn & EXCLUDED:
+        sys.exit(f"excluded pair survived into the draw: {sorted(drawn & EXCLUDED)}")
+
+    return render(sample, fields), sample
+
+
+def report(sample: list[dict]) -> None:
+    queries = sorted({r["query_id"] for r in sample})
+    print(f"seed          : {SEED}")
+    print(f"drawn         : {len(sample)} pairs")
+    print(f"queries hit   : {len(queries)} of 50")
+    print(f"eligible pool : {EXPECTED_ELIGIBLE} (phase 1, less {len(EXCLUDED)} corrected rows)")
+    print("first five    : " + ", ".join(f"{r['query_id']}/{r['doc_id']}" for r in sample[:5]))
+    print("labels        : withheld by design -- see labels/agreement-check-seed.md")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    d = sub.add_parser("draw", help="write the blind re-labelling sheet")
+    d.add_argument("-n", type=int, default=DEFAULT_N, help=f"sample size (default {DEFAULT_N})")
+    v = sub.add_parser("verify", help="re-derive and compare to the committed sheet")
+    v.add_argument("-n", type=int, default=DEFAULT_N)
+    args = ap.parse_args()
+
+    text, sample = build(args.n)
+
+    if args.cmd == "draw":
+        OUT.write_text(text, encoding="utf-8")
+        print(f"wrote {OUT.relative_to(REPO)}")
+        report(sample)
+        return
+
+    if not OUT.exists():
+        sys.exit(f"{OUT.relative_to(REPO)} does not exist")
+    committed = OUT.read_text(encoding="utf-8")
+    if committed != text:
+        sys.exit("DRIFT: re-derived sheet differs from the committed one")
+    print(f"re-derived and identical: {OUT.relative_to(REPO)}")
+    report(sample)
+
+
+if __name__ == "__main__":
+    main()
