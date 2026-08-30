@@ -395,3 +395,30 @@ Stated so no later reader has to infer it:
 - **Fifty queries is a small evaluation set.** Per-query statistics will have
   wide intervals, which is why Now #2 commits to paired comparison with named
   moved queries rather than to an aggregate delta.
+
+## 10. Correction conventions — which mark applies, and when
+
+Added 2026-08-30. This document already used **two** correction marks with no stated rule
+for choosing between them, so the rule held only for as long as the next editor inferred it
+from precedent. Both marks stay; what follows is the test. It governs this whole file, not
+only the sections that currently carry a mark.
+
+The distinction is not new here — it is the one defined in the vault's
+`decisions/second-brain.md`, 2026-08-03, and it turns on a single question: **was the text
+wrong when it was written, or correct when written and overtaken since?** The two are
+indistinguishable at the moment someone edits, because both look like *"this is not right."*
+
+| The text was… | Mark | Where it is already used |
+|---|---|---|
+| **wrong when written** — a figure that never held, since re-derived | struck text with an inline `→ CORRECTED` marker | §3a, *"use the document's own structure first"* |
+| **correct when written, overtaken since** — a sentence true of the state it described, which then changed | a dated sub-bullet appended below it | §3a's stopping rule, and §5 |
+
+Neither mark ever overwrites. A correction that removes the original text destroys the
+evidence that the change happened, which is the whole reason both marks exist.
+
+**Why this is worth stating rather than leaving to precedent.** The two marks record
+different facts about the protocol's history — one says a number was never right, the other
+says the protocol moved. A reader who cannot tell them apart cannot tell whether an earlier
+judgement was a mistake or a different rule correctly applied, and that is exactly the
+question §7's agreement figure turns on. `labels/README.md` had no correction precedent of
+any kind on the day it first needed one, so precedent was never a reliable carrier.
