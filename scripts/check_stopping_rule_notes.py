@@ -16,9 +16,11 @@ Why the two parts are not equal, and why that is written into the output
 Part A tests whether a note exists.  It cannot test whether the note is any
 good.  On 2026-08-17 that distinction stopped being theoretical: q009/2024-01781
 carried the note `Search terms:SUMMARY, NWS, CRITERIA, OFFICE, MODERN`, which
-satisfies the stopping rule at `docs/labelling-protocol.md:210-214` and fails
-the search-term-bias sub-rule at `:165-168` -- every recorded term is either the
-query's own word or a truncation of one.  Had this script existed that morning
+satisfies section 3a's stopping rule ("A stopping rule, because 'not found'
+means different things", `docs/labelling-protocol.md`) and fails the same
+section's search-term-bias sub-rule ("The one that damages the measurement:
+search-term bias") -- every recorded term is either the query's own word or a
+truncation of one.  Had this script existed that morning
 and reported "section 3a satisfied", the gap would have been certified closed
 instead of found.
 
