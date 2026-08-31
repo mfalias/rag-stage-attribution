@@ -176,6 +176,30 @@ is unusually prone to this — agencies write *"issuance"* for *"publication"*,
 Those cases are the most valuable rows in the set: they are exactly where a
 lexical retriever fails and a dense one should not.
 
+- *2026-08-31 — **a full-document comprehension read satisfies this rule too.**
+  Alternative-phrasing search is **one** way to meet the requirement, not the only
+  one. A full read of the document, confirmed by the labeller, satisfies it
+  equally: the rule exists so that a 0 is not an artefact of having searched in the
+  query's own vocabulary, and a labeller who has read the whole document has not
+  searched in any vocabulary at all. The original sentence describes the search
+  method because that was the only method contemplated when it was written; it is
+  refined here rather than replaced, and searching remains fully sufficient.*
+  - *Note convention for this method: record that a full read was performed —
+    **`Full-document read performed`** or equivalent — rather than leaving `notes`
+    blank or writing it in term-search form when no term search was done. The
+    stopping rule below requires a note on every long-document 0, and the note is
+    what makes the negative auditable; a comprehension read that records nothing is
+    exactly the unauditable assertion §3a exists to prevent. This follows the
+    time-box note's existing shape, which likewise records **what kind of judgement
+    was made** rather than a list of terms.*
+  - *Known limitation, stated rather than discovered later:
+    `scripts/check_stopping_rule_notes.py` **Part B cannot see a comprehension-read
+    note.** It extracts terms from a `search terms:`-style list, and a note carrying
+    no such list is skipped rather than raised or passed. Part A still applies in
+    full — the note must exist. Whether Part B should count and report the rows it
+    skips for this reason is **open, and deliberately not settled here**, because it
+    is a change to a guard rather than to the protocol.*
+
 ### Use the document's own structure first
 
 ~~**305 of 334 pooled documents (91%) carry a `SUMMARY` header near the top**, and
