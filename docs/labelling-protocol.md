@@ -195,6 +195,16 @@ lexical retriever fails and a dense one should not.
     - *between `full` and `document` a **single hyphen, a single space, or nothing
       at all** is accepted (`Full-document`, `Full document`, `Fulldocument`) — a
       double hyphen is **not**;*
+      - *2026-08-31, later the same day — **this line is superseded; read the
+        rule as follows.** Between `full` and `document` **a single hyphen or a
+        single space is required**: `Full-document` and `Full document` are
+        accepted, and **`Fulldocument` is now rejected**, as is a double hyphen.
+        The line above was correct when written — the matcher's separator was
+        optional — and is overtaken by the tightening of that matcher, so it is
+        annotated rather than struck. **The zero-separator form was a tolerance
+        nobody sanctioned**: it entered through an optional quantifier, not a
+        decision, and the specification is closed precisely so that a tolerance
+        has to be chosen rather than inherited.*
     - *between the three words any **run of whitespace** is accepted, but the words
       must be **adjacent and in this order**: `Full-document read was performed`
       is rejected;*

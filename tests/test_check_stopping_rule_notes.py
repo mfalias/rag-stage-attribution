@@ -269,3 +269,18 @@ def test_part_c_states_that_it_cannot_verify_the_read(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "does not verify that a read happened" in out
     assert "does not verify" in out and "thorough" in out
+
+
+def test_the_separator_is_required_not_optional(tmp_path, capsys):
+    """`Fulldocument` is rejected, and rejected loudly.
+
+    The separator was optional until 2026-08-31, which accepted the run-glued
+    form through a quantifier rather than a decision. It must now fail Part C
+    rather than fall through to `other` and pass unseen -- that fall-through is
+    the failure this pins.
+    """
+    assert csn.classify_note("Fulldocument read performed") == "malformed"
+    code = run(tmp_path, [row(notes="Fulldocument read performed")], {"D1": True})
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "MALFORMED  q009/D1" in out

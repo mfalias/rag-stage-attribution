@@ -117,13 +117,17 @@ STRUCTURAL_MARKERS = frozenset({"SUMMARY", "ACTION", "DATES"})
 # `...sub-rule: A, B, C -- 0 hits`.
 _TERM_LIST = re.compile(r"(?:search\s*terms|sub-rule)\s*:\s*([^.\[—]+)", re.IGNORECASE)
 
-# Section 3a's sanctioned comprehension-read note, quoted from the addendum:
-# "record that a full read was performed -- `Full-document read performed` or
-# equivalent".  The protocol's "or equivalent" cannot be enforced mechanically,
-# so Part C recognises the canonical phrase with tolerance only for case and for
-# the hyphen/space in "full-document".  Anything looser would let the check pass
-# notes the addendum never sanctioned; anything tighter would fail on casing.
-_COMPREHENSION_READ = re.compile(r"full[-\s]?document\s+read\s+performed", re.IGNORECASE)
+# Section 3a's sanctioned comprehension-read note.  The addendum states a CLOSED
+# specification -- the accepted forms are enumerated there and nowhere else -- so
+# this pattern and that text are two statements of one rule and must not drift.
+#
+# The separator is `[-\s]`, REQUIRED, not `[-\s]?`.  It was optional until
+# 2026-08-31, which silently accepted `Fulldocument read performed`: a tolerance
+# no one had sanctioned and which the addendum did not describe.  Tightened so
+# that the run-glued form is REJECTED, and rejected loudly -- `_CLAIMS_A_READ`
+# below is deliberately left loose, so the glued form is classified `malformed`
+# and fails the run rather than falling through to `other` and passing unseen.
+_COMPREHENSION_READ = re.compile(r"full[-\s]document\s+read\s+performed", re.IGNORECASE)
 
 # A note that appears to CLAIM a read without being written in the sanctioned
 # form.  This is what Part C flags.  It is deliberately narrow: a note that
