@@ -241,6 +241,181 @@ skew and makes it harder to detect.** No mechanism can prevent this; naming it
 is the mitigation, and the search-term notes above are what make it visible
 afterwards.
 
+## 3b. A document may answer a query in mechanism language, without repeating the query's terms
+
+*Drafted 2026-08-28 after MF ruled phase 2's reading of q001's 2s correct. The reading was
+ruled 2026-08-30 — that §3b resolves a genuine ambiguity in §3 rather than restating
+something already settled ([`decisions/portfolio.md`](../../second-brain/decisions/portfolio.md),
+2026-08-28 entry) — but the text was never committed and lived only in session scratch space,
+where it was destroyed and recovered from transcript. Written into this file 2026-08-31,
+verified byte-identical to the recovered draft: 4,435 bytes, 4,410 characters, `sha256
+c04919a421ed29d9808e078fbd75c7725480b9ec1c4c687b8852f7a407a3372b`, five headings, four open
+questions.*
+
+**3b. A document may answer a query in mechanism language, without repeating the query's
+terms.** Where a query asks what an organisation *is doing* about something — an effort, a
+programme, an activity — a passage describing the mechanism through which that effort
+operates can be the answering passage, even when the query's own nouns appear nowhere in the
+document. A notice that a body will meet to solicit input from a named community, and what it
+will solicit input on, describes an effort being conducted. Judge whether the passage tells
+the reader how the effort works, not whether it echoes the question.
+
+**This is the mirror of rule 3, not an exception to it.** Rule 3 refuses a label where the
+query's *terms* are present and the *substance* is absent. 3b admits a label where the
+substance is present and the terms are absent. Both say the same thing from opposite sides:
+the label tracks what the document does, never which words it contains. A protocol that held
+rule 3 without 3b would be biased in exactly one direction — against the dense retriever,
+whose whole purpose is to surface documents that answer in other words — and that bias would
+land on the comparison this project exists to make.
+
+### The boundary, because without one this rule cannot be applied twice the same way
+
+3b widens what can be a 2, so it needs a limit that a labeller can actually check. Proposed:
+
+**3b applies only where the document describes the mechanism operating, not where it merely
+belongs to the same subject area.** The test is §3's existing one, unchanged: could a reader
+answer the query from this document alone? A meeting notice answers *"how does this body
+gather input"* — it does not answer *"what did the body conclude"*. Where the query asks for
+an outcome, a finding or a position, mechanism language is a **1**: it points at where the
+answer is produced without containing it, which is rule 4's cross-reference case.
+
+### Worked example, from the rows that produced the ruling
+
+Kept because §3a's existing subsections each carry one, and because a rule stated without its
+instance is re-derived differently by the next reader.
+
+- **q001** — *"What is NASA now doing regarding communication efforts and ethics?"*
+- **Seven phase-2 documents**, NASA advisory-committee meeting notices, each recording: *"The
+  meeting will be held for the purpose of soliciting, from the scientific community and other
+  persons, scientific and technical information relevant to program planning."* Neither
+  *communication* nor *ethics* appears in any of the seven. **Labelled 2** — the passage
+  describes NASA conducting a communication effort, which is what the query asks about.
+  - *2026-08-31: these seven no longer qualify for a 2, on §3c rather than on anything in
+    3b. q001 names two components and this passage carries one. The seven are flagged
+    pending MF's review and are **not** relabelled here; §2 keeps label assignment with him.
+    The sentence above was correct when written — 3b's reading of the communication half
+    still holds — and has been overtaken by the compound-query rule.*
+- **`2024-03620`**, phase 1, same query, carrying the same sentence with *"aeronautics
+  community"* and *"research and technical information"*. **Labelled 1, and under-labelled**
+  under this reading.
+  - *2026-08-31: the under-labelling does not survive §3c, which holds the row at 1 for the
+    same reason it reaches the seven. 3b pushes 1 → 2 and 3c holds at 1; the two cancel, the
+    row stays at **1**, and the correction held since 2026-08-28 was withdrawn rather than
+    applied. Correct when written, overtaken since.*
+
+### Open questions this draft does not settle
+
+1. **Does 3b apply retroactively to all of phase 1, or from the ruling forward?** Phase 1 was
+   labelled without it. Only one phase-1 row is known to turn on it today, but the sweep that
+   found that used the boilerplate sentence as its test, and a document answering in mechanism
+   language *without* that sentence would not have been found.
+   - *2026-08-31: still open. The 2026-08-31 sweep bounded the boilerplate's reach — the
+     solicitation clause occurs in exactly 8 of 6,835 corpus documents — but that measures the
+     clause, not mechanism language generally, so the gap this question names is unclosed.*
+2. **Does the answering-passage requirement change?** A 2 under 3b records a passage that does
+   not contain the query's terms, so `retrieval_miss` in Now #3 will be computed against
+   passages that no lexical check can tie back to the query.
+   - *2026-08-31: still open, and untouched by §3c.*
+3. **Which correction convention applies** to the phase-1 correction 3b implies —
+   struck-text-with-marker or dated sub-bullet. That is `index.md` item 11, open on the
+   2026-08-29 docket, and is why nothing has been corrected yet.
+   - *2026-08-30: resolved. §10 of this file states the test, and the 2026-08-28 decision
+     entry ruled this particular correction takes the dated sub-bullet form. Moot in the event
+     — §3c cancelled the correction, so none was filed.*
+4. **Whether 3b changes the intra-rater agreement figure's meaning.** Phase 1 was judged under
+   §3 without 3b; the re-judge would be under §3 with it. That is a rule change between the two
+   readings, which is not what §7 sets out to measure.
+   - *2026-08-30: ruled, not closed. §7's figure, for phase-1 rows affected by this reading,
+     reflects a protocol change rather than pure intra-rater consistency; §9 already states the
+     figure is intra-rater and this narrows it further for those rows. Narrowed a second time
+     2026-08-31 for rows affected by §3c, on the same reasoning.*
+
+## 3c. A multi-part query — every named component must be addressed for a 2
+
+*Added 2026-08-31. §3's scale is written in the singular — "the query" — and says
+nothing about a query naming two or more things. The silence went unnoticed until
+q001, whose seven phase-2 2s all rest on a passage addressing at most half of what
+the query asks.*
+
+**Numbered 3c, not 3b.** **§3b is reserved** for the mechanism-language restatement
+whose reading was ruled 2026-08-30 and which is not yet written into this file.
+Taking 3b here would collide with a draft already referred to by that name in the
+vault's decision record. The gap between 3a and 3c is deliberate and points at held
+work; it is not a numbering error to be tidied away.
+
+- *2026-08-31, later the same day: §3b was written into this file, so there is no longer a
+  gap and the slot is no longer reserved. The paragraph above was correct when written —
+  it is why this section is 3c and not 3b, which remains the reason — and is overtaken only
+  as to the gap. The numbering stands.*
+
+**The rule.** Where a query names **more than one component**, a document earns a
+**2** only if it addresses **every** component. A document that answers one
+component fully and is silent on another is a **1** — it is on-topic and bears on
+the query, and the reader must go elsewhere to finish, which is precisely what §3's
+grade 1 describes and what its decision rule 5 asks.
+
+**This rule restricts; 3b widens. They pull opposite ways on purpose.** 3b admits a
+2 where the substance is present and the query's terms are absent. 3c refuses one
+where a whole component is absent however it is phrased. Neither turns on
+vocabulary — both turn on whether the substance is there.
+
+### What counts as a component
+
+**Two verbs on one object are one component.** *"How does the EPA define **and**
+regulate Waters of the United States"* names one subject. A document setting out the
+regulatory regime is not docked for saying little about the definition.
+
+**Two subjects are two components.** *"...applicant eligibility **and** veterans
+preference..."* names two things a document can address separately. So does
+*"chemical substances **and** pesticides"* — different statutes, different documents.
+
+**The test: could a document address one and not the other?** If yes, they are
+separate components. If the second follows from the first as a matter of course, it
+is one.
+
+**Counting conjunctions is not the test, and must not be substituted for it.**
+Measured 2026-08-31 over the 50-query suite: a regex for `and|or|,` flags **37 of
+50** queries, while a hand read of the 23 queries carrying phase-1 2s finds **9**
+genuinely multi-part, 10 single-concept, and 4 that the rule does not resolve. The
+proxy overstates by roughly a third and it overstates in the direction that reopens
+labels, so it must not stand in for the read.
+
+**When the reading is genuinely unclear, say so in `notes` and label under §3's rule
+6.** *"Weather research and forecasting"* may name one thing or two. This rule does
+not resolve it. A labeller who guesses silently is worse than one who records which
+reading they used.
+
+### Worked example — q001
+
+*"What is NASA now doing regarding communication efforts and ethics?"* names two
+components. The seven phase-2 documents labelled 2 all record the same passage —
+*"The meeting will be held for the purpose of soliciting, from the scientific
+community and other persons, scientific and technical information relevant to
+program planning."* Under 3b that passage carries the **communication** component
+without using the word. It carries nothing on **ethics**, and a sweep of all twenty
+q001 pooled documents on 2026-08-31 found no ethics-side content in any of the seven
+under seventeen alternative phrasings. Two components, one addressed: a **1** under
+this rule.
+
+The same sweep found the ethics component present in two documents — the FAR part 3
+notices `2024-00761` and `2024-06222`, both naming NASA — which are in phase 1 and
+were **already labelled 1**. No q001 document addresses both components.
+
+### What this rule does not do
+
+- **It does not fire on every conjunction.** The unit is the concept, not the word
+  *and*.
+- **It does not make a component-complete document a 2 on its own.** §3's bars still
+  apply: term overlap is still not relevance, a cross-reference is still a 1.
+- **It does not resolve whether a query with no component-complete document is a
+  defect.** §2a keeps such a query, and q001 now appears to be one. Whether the
+  evaluation reports that as a property of the query set is a separate question this
+  rule leaves open.
+- **It is not retroactive of its own force.** Rows labelled before 2026-08-31 were
+  correct under the protocol as it then stood. Any that move take §10's **dated
+  sub-bullet** form, never struck text — the text was correct when written and has
+  been overtaken.
+
 ## 4. How candidates are chosen — two phases, declared before either runs
 
 The corpus holds 6,835 documents. Exhaustive judgement is unreachable by hand,
