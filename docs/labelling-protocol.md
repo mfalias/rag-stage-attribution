@@ -245,8 +245,8 @@ afterwards.
 
 *Drafted 2026-08-28 after MF ruled phase 2's reading of q001's 2s correct. The reading was
 ruled 2026-08-30 — that §3b resolves a genuine ambiguity in §3 rather than restating
-something already settled ([`decisions/portfolio.md`](../../second-brain/decisions/portfolio.md),
-2026-08-28 entry) — but the text was never committed and lived only in session scratch space,
+something already settled (the vault's `decisions/portfolio.md`, 2026-08-28 entry) — but the
+text was never committed and lived only in session scratch space,
 where it was destroyed and recovered from transcript. Written into this file 2026-08-31,
 verified byte-identical to the recovered draft: 4,435 bytes, 4,410 characters, `sha256
 c04919a421ed29d9808e078fbd75c7725480b9ec1c4c687b8852f7a407a3372b`, five headings, four open
