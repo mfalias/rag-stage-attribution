@@ -199,3 +199,73 @@ def test_output_never_claims_the_section_is_satisfied(tmp_path, capsys):
     # the only permitted occurrence is the disclaimer that denies it
     assert out.count("§3a satisfied") == 1
     assert 'never a finding of "§3a satisfied"' in out
+
+
+# --- Part B's three-way reporting, and Part C ------------------------------
+#
+# Added 2026-08-31 with section 3a's comprehension-read addendum. The tests that
+# carry weight here are the two that pin the *reporting* gap rather than the new
+# note shape: a skip that does not print is the defect this split was made to
+# close, and a term-list note must keep its old classification exactly.
+
+
+def test_skipped_count_prints_even_when_zero(tmp_path, capsys):
+    """The whole point of the split: coverage is never inferred from a missing line."""
+    run(tmp_path, [row(notes="Search terms: SUMMARY, NOAA")], {"D1": True})
+    out = capsys.readouterr().out
+    assert "skipped (comprehension-read, not checked) : 0" in out
+
+
+def test_comprehension_read_note_is_skipped_not_raised(tmp_path, capsys):
+    code = run(tmp_path, [row(notes="Full-document read performed")], {"D1": True})
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "skipped (comprehension-read, not checked) : 1" in out
+    assert "SKIPPED  q009/D1" in out
+    assert "RAISED" not in out
+
+
+def test_comprehension_read_tolerates_case_and_the_hyphen(tmp_path, capsys):
+    for note in ("full document read performed", "FULL-DOCUMENT READ PERFORMED"):
+        assert csn.classify_note(note) == "comprehension", note
+
+
+def test_a_read_claim_in_the_wrong_form_is_malformed_and_fails(tmp_path, capsys):
+    """Part C is decisive, the same tier as Part A."""
+    code = run(tmp_path, [row(notes="Read the full document, nothing on point.")], {"D1": True})
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "MALFORMED  q009/D1" in out
+    assert "Part C format check FAILED" in out
+
+
+def test_time_box_note_is_not_treated_as_malformed(tmp_path, capsys):
+    """Section 3a sanctions a time-box note. Part C claims no jurisdiction over it."""
+    assert csn.classify_note("Judgement time-boxed at ten minutes.") == "other"
+    code = run(tmp_path, [row(notes="Judgement time-boxed at ten minutes.")], {"D1": True})
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "MALFORMED" not in out
+
+
+def test_a_term_list_note_keeps_its_old_classification(tmp_path, capsys):
+    """Order matters: a term list wins even when the note also mentions a read.
+
+    This is what guarantees no existing row changes behaviour.
+    """
+    note = "Search terms: SUMMARY, NWS, CRITERIA, OFFICE, MODERN. Full-document read performed."
+    assert csn.classify_note(note) == "term-list"
+    code = run(tmp_path, [row(notes=note)], {"D1": True})
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "RAISED   q009/D1" in out
+    # not the disclaimer prose, which mentions SKIPPED unconditionally
+    assert "SKIPPED  q009/D1" not in out
+
+
+def test_part_c_states_that_it_cannot_verify_the_read(tmp_path, capsys):
+    """A guard that overstates its scope is the failure this script exists to avoid."""
+    run(tmp_path, [row(notes="Full-document read performed")], {"D1": True})
+    out = capsys.readouterr().out
+    assert "does not verify that a read happened" in out
+    assert "does not verify" in out and "thorough" in out

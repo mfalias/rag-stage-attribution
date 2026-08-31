@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the labelling sheet against section 3a's note obligations.
 
-Two parts, deliberately unequal in authority:
+Three parts, deliberately unequal in authority:
 
     Part A -- PRESENCE.  Every long-document zero carries a non-empty `notes`
               field.  Mechanical, complete, and decisive: it fails the run.
@@ -10,6 +10,20 @@ Two parts, deliberately unequal in authority:
               that at least one alternative phrasing was tried.  It RAISES rows
               for a human to read.  It never decides, and by default it never
               fails the run.
+
+    Part C -- COMPREHENSION-READ NOTE FORMAT.  Section 3a's 2026-08-31 addendum
+              lets a full-document read satisfy the alternative-phrasing rule in
+              place of a term search, recorded as `Full-document read performed`.
+              Part C checks that a note *claiming* such a read is written in the
+              sanctioned form.  Mechanical and decisive, the same tier as Part A,
+              and scoped just as narrowly.
+
+              WHAT PART C CANNOT DO, STATED SO IT IS NEVER READ AS MORE:
+              it does not verify that a read happened, and it does not verify
+              that a read was thorough or competent.  It checks the FORMAT OF A
+              NOTE and nothing else.  A fabricated note in the correct form
+              passes Part C.  No mechanical check can reach read quality or
+              occurrence, and this one does not pretend to.
 
 Why the two parts are not equal, and why that is written into the output
 -----------------------------------------------------------------------
@@ -63,6 +77,21 @@ The heuristic is one-sided.  A raised row may be perfectly well judged; the
 labeller may have tried alternatives and recorded only the hits.  It cannot
 detect a note whose alternatives are present but useless.  It converts an
 invisible gap into a visible one, and that is its whole claim.
+
+Why Part B now reports three numbers instead of two
+---------------------------------------------------
+Part B used to print rows examined and rows raised.  A reader saw "112 examined,
+9 raised" and reasonably concluded the other 103 had been checked and cleared.
+They had not necessarily: a note carrying no parseable term list is skipped by
+`extract_terms`, and a skipped row was counted in "examined" while being
+evidence of nothing.
+
+Section 3a's 2026-08-31 addendum makes that shape deliberately more common --
+a comprehension-read note carries no term list by design -- so the gap would
+have widened silently as the amendment was adopted.  Part B therefore reports
+RAISED, PASSED and SKIPPED separately, and the skipped count PRINTS EVEN WHEN
+IT IS ZERO.  A coverage figure a reader has to infer from an absent line is the
+kind of quiet narrowing this script exists to avoid.
 """
 
 from __future__ import annotations
@@ -87,6 +116,39 @@ STRUCTURAL_MARKERS = frozenset({"SUMMARY", "ACTION", "DATES"})
 # covered: the original `Search terms: A, B, C` and a dated addendum's
 # `...sub-rule: A, B, C -- 0 hits`.
 _TERM_LIST = re.compile(r"(?:search\s*terms|sub-rule)\s*:\s*([^.\[—]+)", re.IGNORECASE)
+
+# Section 3a's sanctioned comprehension-read note, quoted from the addendum:
+# "record that a full read was performed -- `Full-document read performed` or
+# equivalent".  The protocol's "or equivalent" cannot be enforced mechanically,
+# so Part C recognises the canonical phrase with tolerance only for case and for
+# the hyphen/space in "full-document".  Anything looser would let the check pass
+# notes the addendum never sanctioned; anything tighter would fail on casing.
+_COMPREHENSION_READ = re.compile(r"full[-\s]?document\s+read\s+performed", re.IGNORECASE)
+
+# A note that appears to CLAIM a read without being written in the sanctioned
+# form.  This is what Part C flags.  It is deliberately narrow: a note that
+# claims nothing about a read -- section 3a's time-box note, say -- is none of
+# Part C's business and is left alone rather than called malformed.
+_CLAIMS_A_READ = re.compile(
+    r"\bfull[-\s]?document\b|\bfull\s+read\b|\bread\s+performed\b|\bcomprehension\s+read\b",
+    re.IGNORECASE,
+)
+
+
+def classify_note(notes: str) -> str:
+    """Which section 3a note shape this is: term-list, comprehension, malformed, other.
+
+    Order matters.  A note carrying a term list is a term-list note whatever else
+    it says, so Part B's existing behaviour is preserved exactly for every note
+    that has ever been written.
+    """
+    if _TERM_LIST.search(notes):
+        return "term-list"
+    if _COMPREHENSION_READ.search(notes):
+        return "comprehension"
+    if _CLAIMS_A_READ.search(notes):
+        return "malformed"
+    return "other"
 
 
 def extract_terms(notes: str) -> list[str]:
@@ -152,29 +214,70 @@ def main() -> int:
     print("         note is adequate, and it is never a finding of \"§3a satisfied\".")
 
     raised: list[tuple[dict, list[str]]] = []
+    passed: list[dict] = []
+    skipped: list[dict] = []
+    malformed: list[dict] = []
+    other: list[dict] = []
     if not args.presence_only:
         print()
         print("Part B — search-term-bias sub-rule (ADVISORY: raises, does not decide)")
         for r in rows:
             if not r["notes"].strip():
                 continue
-            terms = extract_terms(r["notes"])
-            if not terms:
-                continue
-            if not alternatives_in(terms, r["query"]):
-                raised.append((r, concept_terms(terms)))
+            kind = classify_note(r["notes"])
+            if kind == "term-list":
+                terms = extract_terms(r["notes"])
+                if not terms:
+                    other.append(r)
+                elif alternatives_in(terms, r["query"]):
+                    passed.append(r)
+                else:
+                    raised.append((r, concept_terms(terms)))
+            elif kind == "comprehension":
+                skipped.append(r)
+            elif kind == "malformed":
+                malformed.append(r)
+            else:
+                other.append(r)
         checked = len(rows) - len(missing)
         print(f"  notes examined                        : {checked}")
+        # The first two labels are unchanged wording on purpose: they are the
+        # strings this script's tests have pinned since it was written, and a
+        # cosmetic rename would break them for no gain.
         print(f"  no alternative phrasing evidenced     : {len(raised)}")
+        print(f"  alternative phrasing evidenced        : {len(passed)}")
+        # Printed unconditionally, zero included: a coverage number a reader has
+        # to infer from a missing line is the gap this split was made to close.
+        print(f"  skipped (comprehension-read, not checked) : {len(skipped)}")
+        if other:
+            print(f"  skipped (no parseable term list)      : {len(other)}")
         for r, terms in raised:
             print(f"    RAISED   {r['query_id']}/{r['doc_id']}  terms={', '.join(terms)}")
+        for r in skipped:
+            print(f"    SKIPPED  {r['query_id']}/{r['doc_id']}  comprehension-read note")
         print("  scope: a raised row is a prompt to re-read, not a defect. This cannot")
         print("         judge whether a phrasing is a good alternative, only whether any")
         print("         recorded term falls outside the query's own wording.")
+        print("         A SKIPPED row is not evidence either way: Part B's heuristic does")
+        print("         not apply to it, and no part of this script checked its adequacy.")
+
+        print()
+        print("Part C — comprehension-read note format (DECISIVE: fails the run)")
+        print(f"  comprehension-read notes, sanctioned form : {len(skipped)}")
+        print(f"  claiming a read, malformed                : {len(malformed)}")
+        for r in malformed:
+            print(f"    MALFORMED  {r['query_id']}/{r['doc_id']}  {r['notes'][:60]!r}")
+        print("  scope: this checks the FORMAT of a note claiming a full-document read.")
+        print("         It does not verify that a read happened, and it does not verify")
+        print("         that a read was thorough. A fabricated note in the correct form")
+        print("         passes. Read quality and occurrence are beyond any check here.")
 
     print()
     if not presence_ok:
         print("RESULT: §3a presence check FAILED")
+        return 1
+    if malformed:
+        print("RESULT: §3a presence check passed; Part C format check FAILED")
         return 1
     if raised and args.strict:
         print("RESULT: §3a presence check passed; Part B raised rows (--strict)")
