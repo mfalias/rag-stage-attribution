@@ -184,14 +184,33 @@ lexical retriever fails and a dense one should not.
   searched in any vocabulary at all. The original sentence describes the search
   method because that was the only method contemplated when it was written; it is
   refined here rather than replaced, and searching remains fully sufficient.*
-  - *Note convention for this method: record that a full read was performed —
-    **`Full-document read performed`** or equivalent — rather than leaving `notes`
-    blank or writing it in term-search form when no term search was done. The
-    stopping rule below requires a note on every long-document 0, and the note is
-    what makes the negative auditable; a comprehension read that records nothing is
-    exactly the unauditable assertion §3a exists to prevent. This follows the
-    time-box note's existing shape, which likewise records **what kind of judgement
-    was made** rather than a list of terms.*
+  - *Note convention for this method — a **closed** specification, not a
+    description. Record the phrase **`Full-document read performed`** in `notes`.
+    **Accepted exactly as follows and in no other form**, matching
+    `scripts/check_stopping_rule_notes.py`'s Part C, which is decisive and fails
+    the run on a note that claims a read in any other shape:*
+    - *the phrase may appear **anywhere in the note**, before or after other text —
+      it need not be the whole note;*
+    - *matching is **case-insensitive**;*
+    - *between `full` and `document` a **single hyphen, a single space, or nothing
+      at all** is accepted (`Full-document`, `Full document`, `Fulldocument`) — a
+      double hyphen is **not**;*
+    - *between the three words any **run of whitespace** is accepted, but the words
+      must be **adjacent and in this order**: `Full-document read was performed`
+      is rejected;*
+    - *a note that **also** carries a `Search terms:`-style list is treated as a
+      term-list note, not a comprehension read — the term list takes precedence.*
+
+    *Earlier wording here said "**or equivalent**". That is **withdrawn 2026-08-31**:
+    it described a latitude the guard does not honour, so a note the writer judged
+    equivalent would have failed the run rather than passed advisory. **The rule
+    names what is mechanically accepted, and nothing wider.** Beyond format, the
+    reason for the note is unchanged — the stopping rule requires one on every
+    long-document 0, the note is what makes the negative auditable, and a
+    comprehension read that records nothing is exactly the unauditable assertion
+    §3a exists to prevent. This follows the time-box note's existing shape, which
+    likewise records **what kind of judgement was made** rather than a list of
+    terms.*
   - *Known limitation, stated rather than discovered later:
     `scripts/check_stopping_rule_notes.py` **Part B cannot see a comprehension-read
     note.** It extracts terms from a `search terms:`-style list, and a note carrying
@@ -199,6 +218,16 @@ lexical retriever fails and a dense one should not.
     full — the note must exist. Whether Part B should count and report the rows it
     skips for this reason is **open, and deliberately not settled here**, because it
     is a change to a guard rather than to the protocol.*
+    - *2026-08-31, later the same day — **implemented, and the open question is
+      closed.** Part B now reports **raised, passed and skipped separately, and
+      prints the skipped count even when it is zero**, so coverage is never
+      inferred from an absent line; **Part C** was added to check the format of a
+      note claiming a read. The paragraph above was correct when written and is
+      overtaken by that change, not wrong. **What Part C still cannot do is
+      unchanged and is the part worth carrying: it verifies note format only —
+      never that a read happened, nor that it was thorough.** A fabricated note in
+      the sanctioned form passes. The **classification** of this gap against the
+      certifies-absence pattern remains open for the 2026-09-05 review.*
 
 ### Use the document's own structure first
 
