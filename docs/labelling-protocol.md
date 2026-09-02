@@ -44,11 +44,23 @@ get a single provenance-clean figure. Repeating that shortcut here would close
 this criterion NOT MET on exactly the same ground.
 
 **Claude's role is bounded and stated:** the pooling machinery, this protocol,
-the blank sheet, and the analysis of completed labels. Claude does not author
-queries, does not assign labels, and does not see a draft query before it is
-committed. That last clause matters — a model-authored specimen query cannot be
-un-seen by whoever writes the real ones, so the contamination would be
-irreversible rather than merely recorded.
+the blank sheet, the component read under §3c's standing default, and the
+analysis of completed labels. Claude does not author queries, does not assign
+labels, and does not see a draft query before it is committed. That last clause
+matters — a model-authored specimen query cannot be un-seen by whoever writes
+the real ones, so the contamination would be irreversible rather than merely
+recorded.
+
+- *2026-09-02: **the component read is the fourth item and was added today** (the
+  vault's `decisions/portfolio.md`, 2026-09-02 entry). The four-item list —
+  *"the pooling machinery, this protocol, the blank sheet, and the analysis of
+  completed labels"* — was **correct when written** and is overtaken, not wrong:
+  §3c did not exist until 2026-08-31 and its standing default until today.
+  **The read sits outside label assignment, which stays exclusively MF's under
+  this section** — reading a committed query's structure is not judging a
+  document against it. Named here rather than left to sit under "this protocol",
+  because a role described as bounded and stated is neither if a task has to be
+  inferred from another section.*
 
 **Labelling is single-rater.** MF is the only labeller. Section 7's agreement
 check is therefore **intra-rater and must never be reported as inter-rater** —
@@ -464,6 +476,27 @@ The same sweep found the ethics component present in two documents — the FAR p
 notices `2024-00761` and `2024-06222`, both naming NASA — which are in phase 1 and
 were **already labelled 1**. No q001 document addresses both components.
 
+### Worked example — q008
+
+*"How are commercial weather data and satellite systems regulated by NWS?"* names
+**two components**. Commercial weather data and satellite systems are two subjects,
+the *"chemical substances and pesticides"* shape rather than the *"define and
+regulate"* one: a notice can set out data-purchase or information-collection
+requirements while saying nothing about satellite licensing, and the reverse. The test
+— *could a document address one and not the other* — returns yes. A q008 document
+earns a **2** only by addressing both; one addressed and the other silent is a **1**.
+
+Ruled 2026-09-02 (the vault's `decisions/portfolio.md`, 2026-09-02 entry), before any
+q008 row carried a 2. q008 was fully labelled the same day — **8×0 / 2×1, no row at
+2** — so no row moves under this reading and §10's dated sub-bullet does not apply.
+
+**q003 and q005 are not worked examples and are not precedent.** Both were read as
+multi-component in session on 2026-09-01 and **never recorded in this repo**; they stay
+that way. Neither carries a live 2, so nothing turns on the read. **q003 is
+specifically left open** — *"define **and** distinguish"* is the one-component
+carve-out's shape on the verb side, while *Grant / Cooperative Agreement / Contract*
+are three separately addressable subjects. This section does not resolve it.
+
 ### What this rule does not do
 
 - **It does not fire on every conjunction.** The unit is the concept, not the word
@@ -478,6 +511,30 @@ were **already labelled 1**. No q001 document addresses both components.
   correct under the protocol as it then stood. Any that move take §10's **dated
   sub-bullet** form, never struck text — the text was correct when written and has
   been overtaken.
+
+### Standing application
+
+**Added 2026-09-02** (the vault's `decisions/portfolio.md`, 2026-09-02 entry).
+
+**This test applies by default to every query from here on.** Reading whether a given
+query names one component or more is made under this section as labelling reaches the
+query. It is **not** a per-query decision referred back before §3c can be used.
+
+**§2 is unchanged as to label assignment, which remains exclusively MF's.** §2's
+bounded-role list names the component read as of today, so the boundary is stated in
+both places rather than inferred from one. This section governs only how the
+component-count read gets made, which is a reading of an already-committed query, not
+a judgement about a document.
+
+**The unclear case is unchanged and still routes to MF.** Where the reading is
+genuinely unclear, the rule above already requires it be stated in `notes` and the row
+labelled under §3's rule 6. `notes` is written at label time. **The default settles
+clear reads and does not make an unclear one clear** — *"weather research and
+forecasting"* in **q007** remains this section's named unresolved case.
+
+**A read stands until a mistake is found.** Reopening a specific application happens
+on an incident that triggers an investigation, not as a recurring question asked again
+each session.
 
 ## 4. How candidates are chosen — two phases, declared before either runs
 
