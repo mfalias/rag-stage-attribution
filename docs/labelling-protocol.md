@@ -316,6 +316,25 @@ skew and makes it harder to detect.** No mechanism can prevent this; naming it
 is the mitigation, and the search-term notes above are what make it visible
 afterwards.
 
+### Every evidence pass states its §3a exposure
+
+*Standing on MF's ruling of 2026-09-09. It **codifies what was already being done
+unprompted** across q038, q043 and q044 rather than introducing a new step.*
+
+Every evidence pass states, **per query**, whether it is exposed to the §3a
+note-format problem.
+
+- **Not exposed** — every document is short enough that the term sweep is
+  **exhaustive in fact**. Show the word counts that support it.
+- **Exposed** — one or more documents are long enough that the sweep **rests on an
+  assertion that cannot be demonstrated**. Name the rows and their word counts, and
+  say so **for the query**, rather than letting the scope note read as complete.
+
+**This documents the exposure; it does not fix it.** The underlying problem —
+the certifies-absence register's instance 9 in MF's vault — the note
+reading identically whether or not the search was exhaustive — **is unfixed, and
+this statement does not address it.**
+
 ## 3b. A document may answer a query in mechanism language, without repeating the query's terms
 
 *Drafted 2026-08-28 after MF ruled phase 2's reading of q001's 2s correct. The reading was
