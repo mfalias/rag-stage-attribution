@@ -555,6 +555,41 @@ forecasting"* in **q007** remains this section's named unresolved case.
 on an incident that triggers an investigation, not as a recurring question asked again
 each session.
 
+### Every evidence pass states its §3c level read
+
+*Standing on MF's ruling of 2026-09-10. **In force from q045; not retroactive.**
+No level read is recorded for any query in q001–q044 and none is reconstructed
+— the vault's `decisions/portfolio.md`, 2026-09-10 entry.*
+
+Every evidence pass states, **per query**, which level the §3c read was taken at.
+
+- **Document level** — the component's substance is in the document's own text.
+- **Statute level** — the component is addressed by the statute or regime the
+  document is issued under. The basis may include the document's own text where
+  that text states what the regime covers. **Statute level is not a residual**
+  — it is not conditioned on document level having found nothing.
+- **Where the readings answer differently** on the same component, **either
+  satisfies** under the 2026-09-09 ruling. Name the component, say which
+  reading finds it, and say what the other returns. Where both readings find
+  it, say so.
+
+**State it even where the levels cannot diverge.** A single-component query and
+a query whose components are all met at document level both get the sentence.
+**A statement made only when something turns on it is a statement whose absence
+is ambiguous** — the failure §3a's note format already carries, one section
+over.
+
+**The level read does not reach agency scope.** Whether a document issued by
+another agency is in scope for an agency-named query is ruled separately
+(`decisions/portfolio.md`, `## 2026-08-17 — Project 4: agency-scoped relevance
+for queries that name an agency`). A statute-level finding establishes
+that a component has evidence; it does not establish that a non-FDA or non-FAA
+document is within the query's scope.
+
+**This records the read; it does not make it.** Label assignment stays with MF
+under §2. The level read is a reading of an already-committed query against a
+document, not a judgement about the label.
+
 ## 4. How candidates are chosen — two phases, declared before either runs
 
 The corpus holds 6,835 documents. Exhaustive judgement is unreachable by hand,
