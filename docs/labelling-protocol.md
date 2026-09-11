@@ -423,6 +423,47 @@ instance is re-derived differently by the next reader.
      reflects a protocol change rather than pure intra-rater consistency; §9 already states the
      figure is intra-rater and this narrows it further for those rows. Narrowed a second time
      2026-08-31 for rows affected by §3c, on the same reasoning.*
+   - *2026-09-11: narrowed a third time, for §3c's level read at `3f096ef`, and written before
+     the phase-1 §7 re-judge rather than after — MF's ruling, on the reasoning that a
+     narrowing written once thirty judgements are visible is written by someone who knows
+     what the disagreement looks like, which is the shape §7's no-threshold rule bars.
+     **`3f096ef` carries two changes and only one of them can move a label.** It adds a
+     recording duty — every evidence pass states, per query, which level the read was taken
+     at — and it carries a reading widening, that §3c reads at both levels and either
+     satisfies. The recording duty binds passes from q045 forward and cannot change a
+     judgement; the widening can. Only the widening is narrowed here. **The structure matches
+     the first two narrowings.** Phase 1 was judged 2026-08-14 to 2026-08-21 under §3 and
+     §3a, with §3c not yet in existence and no level read available to it; a re-judge today
+     is under §3c as amended. The two readings therefore differ by a rule change and not by
+     the labeller, which is not what §7 sets out to measure. **The affected set is not
+     derivable, so this narrows the whole phase-1 pool and not a subset — the scope is ruled
+     by MF on 2026-09-11 and is not inferred from the two reasons that follow.** Docket item
+     30 records that no grade-2 row in q001–q044 states a level read at all, every one
+     carrying an empty `notes`, so no row can be shown to have been judged at one level
+     rather than the other; and because the widening makes a component easier to satisfy, it
+     reaches rows at every grade under a multi-component query rather than the twos alone. A
+     narrowing scoped to rows that cannot be identified cannot be applied by a later reader,
+     so the scope is the pool. **The asymmetry is new and neither earlier narrowing carried
+     it.** The widening is recorded as one that can only widen and cannot contradict an
+     existing label, so a re-judge under it can move a label up and not down. **Both §7
+     figures are affected, and they are narrowed unequally rather than merely both
+     narrowed.** The exact three-way figure absorbs the whole of the effect, every upward
+     move counting as disagreement, so its meaning is narrowed the further of the two. The
+     {1,2} → relevant figure is blind to a 1 → 2 move — the move the widening most enables, a
+     row already partly satisfying being the one a wider component test lifts — so it absorbs
+     less and is narrowed the less. **The consequence is that the gap between the two figures
+     is widened by the protocol change**: exact agreement falls while collapsed agreement
+     does not. §7 reads that gap as saying whether disagreement is about relevance at all or
+     only about degree, so part of it will be neither, and a reader comparing the two must
+     not treat the narrowing as cancelling out between them. **Whether §3c's
+     non-retroactivity reaches a §7 re-judge: the record supports neither answer, and that is
+     flagged here rather than settled.** The 2026-09-10 ruling closed reach-back and states
+     that q001–q044 are not revisited; its `Revisit if` names a q001–q044 row re-opened for
+     some other reason whose §3c reading has to be stated to settle it. A §7 re-judge states
+     a reading on such a row and settles nothing — it produces a second independent judgement
+     and leaves the original label standing — so it falls outside both the closure and the
+     condition. Nothing in this file or in the vault distinguishes the two cases, and this
+     narrowing does not decide it.*
 
 ## 3c. A multi-part query — every named component must be addressed for a 2
 
