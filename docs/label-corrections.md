@@ -73,3 +73,60 @@ therefore measure recall of the correction, not independent agreement.
 exclusion mechanism**. This list is that mechanism until one exists in code:
 whoever draws the sample removes these rows first, and any future entry in this
 file joins the list unless its entry says otherwise.
+
+---
+
+## 2026-08-31
+
+Seven q001 phase-2 rows re-judged **2 → 1** under §3c's compound-query rule.
+Committed at **`fa95700`**, 2026-08-31 12:49:46 +0800, 58 minutes after §3b and
+§3c entered the protocol at `d96fc3c` (2026-08-31 11:51:31). All seven were
+first judged the previous day at `77a9f3a`, 2026-08-30 15:56:37, before either
+section existed.
+
+- **q001, doc `2024-02869` (labelling-sheet-dense.csv line 2): 2 → 1.**
+- **q001, doc `2024-06418` (labelling-sheet-dense.csv line 3): 2 → 1.**
+- **q001, doc `2024-05129` (labelling-sheet-dense.csv line 4): 2 → 1.**
+- **q001, doc `2024-03163` (labelling-sheet-dense.csv line 5): 2 → 1.**
+- **q001, doc `2024-03167` (labelling-sheet-dense.csv line 7): 2 → 1.**
+- **q001, doc `2024-01347` (labelling-sheet-dense.csv line 8): 2 → 1.**
+- **q001, doc `2024-03660` (labelling-sheet-dense.csv line 9): 2 → 1.**
+
+**The reason was not recorded in session, and none is reconstructed here.**
+This file's opening rule bars it: *"Corrections are logged the session they
+happen — not batched, and not reconstructed later … A reason recalled a week
+on is a reconstruction, and this project does not treat reconstructions as
+evidence."* **The only contemporaneous statement of why is `fa95700`'s own
+subject line**, *"seven q001 phase-2 rows 2 to 1 under §3c's compound-query
+rule"*, which names the rule and not the reading applied to each row. That
+sentence is reproduced above and nothing is added to it.
+
+**Logged 2026-09-11, eleven days after the correction.** The entry records the
+fact, the date, the commit and the movement, which are all recoverable from
+history; it does not record a reason, which is not. **The delay is the finding,
+not a formality** — this file is the only mechanism that identifies rows as
+ineligible for the §7 draw, so a correction that goes unlogged is a correction
+the draw cannot see.
+
+**The `2024-02869` in the 2026-08-27 preamble above is a format example, not a
+record of this correction.** It shows `0 → 1`, entered at `c78b0e1` on
+2026-08-27 13:14:51 when the dense sheet carried zero labels, and uses that
+sheet's first data row as a locator. It predates this correction by four days
+and describes a different movement. Noted because the id collides.
+
+### Excluded from the §7 agreement-check draw — phase-2 sheet
+
+**All seven rows above are ineligible for the phase-2 ≥30-pair
+agreement-check sample**, joining the list under this file's standing rule that
+any entry joins it unless the entry says otherwise. The reasoning is the same
+as the 2026-08-15 four: the original label was necessarily visible when these
+were corrected, because the correction was made in the sheet that carries it,
+so a blind re-judge would measure recall of the correction rather than
+independent agreement.
+
+**This is the first exclusion to reach `labels/labelling-sheet-dense.csv`**, and
+the eligible phase-2 pool is therefore **493 of 500**. The four 2026-08-15
+exclusions index `labels/labelling-sheet-bm25.csv` and are unaffected; the two
+pools share no pair. **Neither list is in code** —
+`scripts/draw_agreement_sample.py`'s `EXCLUDED` constant carries the phase-1
+four only, and a phase-2 draw needs its own.
