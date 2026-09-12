@@ -69,6 +69,20 @@ was necessarily visible when these four were corrected — the correction was ma
 in the sheet that carries it. A later blind re-judge of these rows would
 therefore measure recall of the correction, not independent agreement.
 
+- *2026-09-12: the citation above — `labelling-protocol.md:348-349` — was correct when
+  written and no longer resolves. It named the Blind bullet as the protocol stood at
+  `2b40da6`; that file has since grown from 383 to 814 lines, principally at `d96fc3c`
+  when §3b and §3c added 175 between them, and line 348 now falls inside §3b. **The rule
+  quoted above is unchanged, and nothing about this exclusion moves.** The rule is **§7
+  (`736c36e`)** — "**Blind:** the re-labelling sheet withholds the original label. A
+  visible prior label measures memory, not agreement." — and §7's text has not changed
+  since the protocol's first commit, while its line numbers have moved under four. **The
+  locator decayed; the rule did not.** Recorded here rather than in the vault, on the
+  convention this repo already follows at `b7f04a3` — a repo-side record stays repo-side
+  and refers to the vault in prose. The vault's `decisions/second-brain.md` carries the
+  general rule, dated 2026-09-12: a prose citation names the section symbol or heading,
+  the commit, and the quoted text, never a line number.*
+
 §7's selection step draws a random sample of judged pairs and has **no built-in
 exclusion mechanism**. This list is that mechanism until one exists in code:
 whoever draws the sample removes these rows first, and any future entry in this
