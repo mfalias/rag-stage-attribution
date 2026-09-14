@@ -729,7 +729,12 @@ number beside every judgement.
 
 ## 6. Freezing
 
-Once phase 2 labelling is complete:
+Once phase 2 labelling is complete **and §7's agreement check has run**:
+
+*The ordering was ruled 2026-09-14 (the vault's `decisions/portfolio.md`, 2026-09-14
+entry); neither section had stated it before. The dependency is recorded here and not
+in §7, so that it cannot be read as a threshold gating the freeze — §7's closing
+paragraph says no threshold does, and that is unchanged.*
 
 1. Labels are consolidated into `labels/relevance-labels.jsonl`.
 2. Queries are split into **`dev`** and **`holdout`**, disjoint by construction,
