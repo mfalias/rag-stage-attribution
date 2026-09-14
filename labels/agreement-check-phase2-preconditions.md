@@ -54,30 +54,33 @@ closing condition requires the fix in place **before any phase-2 draw runs**. A 
 against the constants as they stand would sample rows the correction log rules
 ineligible, and every guard in both scripts would pass.
 
-## Washout — recorded as unruled
+## Washout — per row, ruled 2026-09-14
 
-§7 (`736c36e`) states it per-pair: *"**Washout:** at least 7 days after the original
-judgement."* **No per-pair judgement timestamp exists in either sheet**, so a
-substitution is forced, and which one is not settled. The vault's
-`decisions/portfolio.md`, 2026-09-11 entry: *"**The per-pair versus batch
-substitution stays unruled, for both phases.**"*
+*This section is rewritten rather than corrected value by value: it previously read
+"recorded as unruled" and said the substitution was not settled, which was accurate until
+2026-09-14 and is now false in its heading and throughout its body. A strikethrough would
+have left a section arguing the opposite of its own conclusion. What it said is preserved
+here: the basis was unruled, the bound rested on the latest commit touching the sheet, and
+no basis was proposed.*
 
-**The 2026-09-18 bound rests on `b11230c`, and the entry that set it calls that a
-poor bound** — *"**`b11230c` is a poor bound and this is an argument that the bound
-is wrong, not that a different method is right.**"* — with the remedy named as
-*"**The remedy for a bad bound is a better record of judgement times, not a different
-substitution chosen after the fact.**"*
+§7 (`736c36e`) states it per row: *"**Washout:** at least 7 days after the original
+judgement."* **The basis is ruled**: for each pair, the original judgement is the commit
+in which that row first carries a label (the vault's `decisions/portfolio.md`, 2026-09-14
+entry). **No per-pair timestamp exists in either sheet — but one exists for every row in
+the history**, which is what the earlier reading missed.
 
-**What makes it a poor bound, stated as the fact underneath the characterisation.**
-`b11230c` resolves to *"checkpoint: restart auto-save"* — the `SessionStart` hook's own
-commit, not a labelling act. The 2026-09-18 bound is therefore **seven days after a hook
-fired**, not seven days after any judgement. The 2026-09-11 entry's characterisation was
-correct when written; this records the fact it rests on and adds nothing to it.
+**The bound is unchanged at 2026-09-18 10:04:32 +0800.** Under the per-row basis the last
+eligible rows to clear are **q045–q050**, whose sixty rows all first carry a label at
+`b11230c`, 2026-09-11 10:04:32 +0800; seven days on is the bound already recorded. The
+basis was not chosen to move the date and does not move it.
 
-**Nothing here rules it and no basis is proposed.** The bound stands as recorded
-because the method was fixed before the dates it produces were compared, and the remedy
-quoted above bars changing the substitution after the fact. **This paragraph does not
-move the date.**
+**The hook firing dates sixty rows, not the sheet.** `b11230c` resolves to
+*"checkpoint: restart auto-save"* — the `SessionStart` hook's own commit, not a labelling
+act — so under the per-row basis those sixty judgements are dated by a hook while every
+other row is dated by a deliberate `labels:` commit. **Same date, narrower claim than this
+file carried before.** The defect is accepted as bounded for judgements already made and
+barred prospectively by the same 2026-09-14 entry: labelling commits are deliberate from
+here, and no row reaches history through a checkpoint firing.
 
 ## Code state — what still points at phase 1
 
@@ -113,5 +116,10 @@ The phase-2 blind sheet must withhold it the same way, and a blind is spent once
    on any logged row outside `EXCLUDED`.
 3. `SHEET`, `OUT`, `SEED` and `EXCLUDED` repointed at phase 2 in both scripts, and the
    expected-count constants with them.
-4. The washout substitution ruled, or the draw run with its reliance on the current
-   bound stated.
+4. ~~The washout substitution ruled, or the draw run with its reliance on the current
+   bound stated.~~ **→ MET 2026-09-14** (the vault's `decisions/portfolio.md`, 2026-09-14
+   entry). *Struck rather than deleted so this list shows what was outstanding and what
+   cleared.*
+5. Phase 2's seed record committed as **its own commit, before the draw commit**, so the
+   ordering holds by two commit timestamps rather than by the seed file's own account of
+   itself. Ruled 2026-09-14 (the vault's `decisions/portfolio.md`, 2026-09-14 entry).
