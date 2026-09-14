@@ -750,7 +750,8 @@ one and the reason — never silently, and never because it improved a number.
 
 ## 7. The agreement check
 
-**≥30 pairs re-labelled**, per Now #1's criterion.
+**≥30 pairs re-labelled**, per Now #1's criterion — **the floor applies to each draw,
+not to the draws combined** (the vault's `decisions/portfolio.md`, 2026-09-11 entry).
 
 - **Selection:** random sample of judged pairs, **seed fixed and recorded before
   the draw**, on project 3's hand-check precedent.
