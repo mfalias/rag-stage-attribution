@@ -753,11 +753,28 @@ one and the reason — never silently, and never because it improved a number.
 **≥30 pairs re-labelled**, per Now #1's criterion — **the floor applies to each draw,
 not to the draws combined** (the vault's `decisions/portfolio.md`, 2026-09-11 entry).
 
-- **Selection:** random sample of judged pairs, **seed fixed and recorded before
-  the draw**, on project 3's hand-check precedent.
+- **Selection:** random sample of the judged pairs **of the phase being drawn**, the two
+  phases drawn separately (2026-09-11 entry). **Seed fixed and recorded before the draw**,
+  on project 3's hand-check precedent — recorded in that phase's own provenance file under
+  `labels/`, as phase 1's was, and **committed as its own commit, before the draw commit**,
+  so the ordering holds by two commit timestamps rather than by the file's account of
+  itself (2026-09-14 entry).
+- **Exclusions:** a row whose label was corrected is ineligible — the original label was
+  necessarily visible when it was corrected, so a blind re-judge of it would measure recall
+  of the correction. **§7 has no exclusion mechanism in code.**
+  `docs/label-corrections.md` is that mechanism until one exists, in its own words:
+  *"whoever draws the sample removes these rows first, and any future entry in this file
+  joins the list unless its entry says otherwise."*
+- **`holdout` is in scope.** The draw may reach `holdout` rows, and a check that reads one
+  **is a use** of `holdout` — so it owes an entry in `docs/holdout-log.md` under §6 step 4
+  (2026-09-14 entry).
 - **Blind:** the re-labelling sheet withholds the original label. A visible prior
-  label measures memory, not agreement.
-- **Washout:** at least 7 days after the original judgement.
+  label measures memory, not agreement. The sheet is **committed before any re-judgement is
+  made**, and the re-judgements go to **their own file** — *"nothing is written back to
+  `labels/labelling-sheet-*.csv`"* (2026-09-14 entry). Phase 1 did both.
+- **Washout:** at least 7 days after the original judgement — **per row, measured from the
+  commit in which that row first carries a label** (2026-09-14 entry). No per-row timestamp
+  is in the sheets; one is in the history for every row.
 - **One draw per phase**, each with its own seed, fixed and recorded before it. §7 is
   satisfied by two draws of 30 — one over phase 1, one over phase 2 — and every figure
   below is computed and reported **within a phase**, never averaged across them, because
@@ -771,7 +788,7 @@ not to the draws combined** (the vault's `decisions/portfolio.md`, 2026-09-11 en
   about degree. Reporting only the exact figure repeats
   `text-to-sql-eval-harness`'s single-primary-label trap, where co-occurring
   structure was invisible until the labels were re-cut.
-- **Intra-rater**, and labelled as such wherever the figure appears.
+- **Intra-rater**, and labelled as such wherever **any of the figures** appears.
 
 **No agreement threshold gates the freeze.** The criterion requires the rate be
 *computed and committed*, not that it clear a bar. A threshold here would create
