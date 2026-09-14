@@ -107,6 +107,14 @@ withholds the original label. A visible prior label measures memory, not agreeme
 The phase-2 blind sheet must withhold it the same way, and a blind is spent once read
 — a second draw over the same pairs measures memory.
 
+*That second clause is an **inference** from §7's Blind rule, not a ruling and not
+established practice. It was written into this file on 2026-09-14 as though it were a
+rule; it is not one. §7 bars a visible prior label, and a re-drawn pair has been seen by
+the person re-judging it, so the inference is a short one — but nothing in the protocol,
+in `docs/`, in `labels/` or in the vault's `decisions/` states it, checked 2026-09-14.
+**It is available to be ruled and has not been.** Marked rather than struck, because the
+claim may well be right and striking it would lose it.*
+
 ## Before a draw runs
 
 **This file is not clearance.** Outstanding, as of 2026-09-14:
