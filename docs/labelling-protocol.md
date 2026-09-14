@@ -770,8 +770,8 @@ not to the draws combined** (the vault's `decisions/portfolio.md`, 2026-09-11 en
   (2026-09-14 entry).
 - **Blind:** the re-labelling sheet withholds the original label. A visible prior
   label measures memory, not agreement. The sheet is **committed before any re-judgement is
-  made**, and the re-judgements go to **their own file** — *"nothing is written back to
-  `labels/labelling-sheet-*.csv`"* (2026-09-14 entry). Phase 1 did both.
+  made**, and the re-judgements go to **their own file** — *"**nothing is written back to
+  `labels/labelling-sheet-*.csv`**"* (2026-09-14 entry). Phase 1 did both.
 - **Washout:** at least 7 days after the original judgement — **per row, measured from the
   commit in which that row first carries a label** (2026-09-14 entry). No per-row timestamp
   is in the sheets; one is in the history for every row.
