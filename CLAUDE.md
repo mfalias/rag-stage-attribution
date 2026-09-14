@@ -37,8 +37,14 @@ author of the retriever must not also be the quiet author of the fixture that
 flatters it.
 
 *Clarified 2026-08-12, because the two-phase pool would otherwise read as a
-contradiction of this rule.* **The freeze happens once, after pooling phase 2**
-— see [docs/labelling-protocol.md](docs/labelling-protocol.md) §4. Phase 2 is
+contradiction of this rule.* **The freeze happens once, after ~~pooling phase 2~~
+phase 2 labelling is complete** — see
+[docs/labelling-protocol.md](docs/labelling-protocol.md) §4. *(Corrected 2026-09-14:
+"pooling phase 2" named a moment roughly two weeks before the one the protocol states —
+§4 reads "the freeze happens after phase 2" and §6 opens "Once phase 2 labelling is
+complete". This line is a current-state claim about what the protocol says, in a standing
+file, so it is corrected rather than annotated. "The freeze happens once" is unchanged and
+still forecloses a per-phase freeze.)* Phase 2 is
 **construction, not editing**: both phases were declared before either had run,
 and the top-up adds only documents a second retriever newly surfaces. What this
 rule forbids is changing membership *after* the freeze, or in response to a
