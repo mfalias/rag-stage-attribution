@@ -757,6 +757,13 @@ one and the reason — never silently, and never because it improved a number.
 - **Blind:** the re-labelling sheet withholds the original label. A visible prior
   label measures memory, not agreement.
 - **Washout:** at least 7 days after the original judgement.
+- **One draw per phase**, each with its own seed, fixed and recorded before it. §7 is
+  satisfied by two draws of 30 — one over phase 1, one over phase 2 — and every figure
+  below is computed and reported **within a phase**, never averaged across them, because
+  the phases were judged under different rule sets. **So this section yields two figures
+  for each phase, four in all.** Ruled 2026-09-11, and the four named 2026-09-12 (the
+  vault's `decisions/portfolio.md`, those two entries). Both are readings of §7; neither
+  amends it, and the bullet below is unchanged.
 - **Reported as two figures, not one:** exact three-way agreement, *and*
   agreement after collapsing {1,2} → relevant. The gap between them is the
   measurement — it says whether disagreement is about relevance at all or only
