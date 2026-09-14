@@ -68,8 +68,16 @@ is wrong, not that a different method is right.**"* — with the remedy named as
 *"**The remedy for a bad bound is a better record of judgement times, not a different
 substitution chosen after the fact.**"*
 
+**What makes it a poor bound, stated as the fact underneath the characterisation.**
+`b11230c` resolves to *"checkpoint: restart auto-save"* — the `SessionStart` hook's own
+commit, not a labelling act. The 2026-09-18 bound is therefore **seven days after a hook
+fired**, not seven days after any judgement. The 2026-09-11 entry's characterisation was
+correct when written; this records the fact it rests on and adds nothing to it.
+
 **Nothing here rules it and no basis is proposed.** The bound stands as recorded
-because the method was fixed before the dates it produces were compared.
+because the method was fixed before the dates it produces were compared, and the remedy
+quoted above bars changing the substitution after the fact. **This paragraph does not
+move the date.**
 
 ## Code state — what still points at phase 1
 
