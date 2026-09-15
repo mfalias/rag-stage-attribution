@@ -95,6 +95,21 @@ Read from `scripts/draw_agreement_sample.py` at `170df84`:
   reusing it would imply a continuity that does not exist."*
 - `EXCLUDED` — the phase-1 four, in **both** scripts.
 
+**Widening `EXCLUDED` to all eleven in a single constant does not work, and whoever makes
+that decision needs this in front of them.** The eleven logged rows split four into
+`labels/labelling-sheet-bm25.csv` and seven into `labels/labelling-sheet-dense.csv`, and the
+two pools share no pair. `scripts/draw_agreement_sample.py`'s existing drift check asserts
+every pair in `EXCLUDED` is present in the sheet being drawn — *"excluded pairs not found in
+the sheet, constant has drifted"* — so an eleven-pair constant makes `EXCLUDED - present`
+equal the seven dense rows on a phase-1 run, and a phase-1 draw that is otherwise correct
+exits on a false alarm. **Measured 2026-09-15, not reasoned:** four logged pairs resolve into
+bm25, seven into dense, none into neither.
+
+**Two shapes survive and neither is chosen here:** a per-phase constant, one for each sheet;
+or deriving the constant from the intersection of the log with the sheet being drawn, leaving
+the literal as a cross-check. **Nothing is ruled.** This records a constraint on the widening
+decision, not a task — the decision itself is MF's and has not been made.
+
 `scripts/score_agreement.py` carries its own copy under *"Mirrors
 draw_agreement_sample.py's EXCLUDED. Re-asserted here so a divergence # between the
 draw and the correction log surfaces rather than passing."* — the `#` is the comment's

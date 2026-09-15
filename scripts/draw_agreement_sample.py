@@ -26,16 +26,20 @@ overlaps the first by accident. random.sample does not have that property.
 
 The four exclusions, and why they are a constant here
 -----------------------------------------------------
-docs/label-corrections.md rules four rows ineligible: their original label was
+docs/label-corrections.md rules eleven rows ineligible across the two sheets,
+four of them in this one: their original label was
 necessarily visible when they were corrected, so a blind re-judge of them would
 measure recall of the correction rather than independent agreement. Section 7
 has no exclusion mechanism in code and that file says so in as many words.
 
-They are pinned here as a constant rather than parsed out of the log, because
+They are pinned here as a constant rather than derived from the log, because
 parsing prose for a safety exclusion fails open -- a reworded bullet silently
-yields an empty exclusion set and the draw looks fine. The log stays the
-authority; this constant is checked against it by hand, and every pair in it
-must still exist in the sheet or the draw refuses to run.
+yields an empty exclusion set and the draw looks fine. The two-way check in
+load_eligible closes that: an empty or reworded parse leaves pairs in EXCLUDED
+with nothing behind them, which is fatal in the second direction, so a broken
+parse fails closed. The log stays the authority; the constant is checked
+against it by code rather than by hand, and every pair in it must still exist
+in the sheet or the draw refuses to run.
 
 Blindness
 ---------
@@ -50,12 +54,14 @@ import argparse
 import csv
 import io
 import random
+import re
 import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 SHEET = REPO / "labels" / "labelling-sheet-bm25.csv"
 OUT = REPO / "labels" / "agreement-check-sheet.csv"
+CORRECTIONS = REPO / "docs" / "label-corrections.md"
 
 # Recorded in labels/agreement-check-seed.md before this script was run.
 SEED = 20260828
@@ -76,7 +82,41 @@ EXCLUDED = frozenset(
 EXPECTED_JUDGED = 500
 EXPECTED_ELIGIBLE = EXPECTED_JUDGED - len(EXCLUDED)
 
+# The bullet shape this pattern targets, written as a schematic rather than
+# quoted from the log -- the match stops at the backticked id, so nothing to
+# the right of it is part of what this pattern sees:
+#     - **<query_id>, doc `<doc_id>` (<sheet> line <n>): <old> -> <new>.**
+# The backticked id is required, which also skips the preamble's format example
+# -- but that is a formatting accident, not a marker, so the parse is checked
+# for emptiness below rather than trusted to be selective.
+LOGGED_ROW = re.compile(r"^-\s+\*\*(q\d+),\s+doc\s+`([^`]+)`", re.MULTILINE)
+
 BLANKED = ("label", "answering_passage", "notes")
+
+
+def logged_exclusions(present: set[tuple[str, str]]) -> set[tuple[str, str]]:
+    """Rows this sheet's own pairs share with docs/label-corrections.md.
+
+    Every logged row counts. The log's standing rule is that "any future entry
+    in this file joins the list unless its entry says otherwise", so exclusion
+    is the default and there is no opt-in marker to look for.
+
+    The sheet is not read off the locator. Entries predating the 2026-08-27
+    amendment name no sheet at all, and the two pools share no (query_id,
+    doc_id) pair -- so intersecting with the sheet's own rows resolves every
+    logged pair to exactly one sheet, without parsing a locator that four of
+    the eleven entries do not carry.
+    """
+    if not CORRECTIONS.exists():
+        sys.exit(f"{CORRECTIONS.relative_to(REPO)} is missing; it is the exclusion authority")
+
+    logged = set(LOGGED_ROW.findall(CORRECTIONS.read_text(encoding="utf-8")))
+    if not logged:
+        sys.exit(
+            f"no correction bullets parsed from {CORRECTIONS.relative_to(REPO)}; "
+            f"the log's format has moved and this check cannot see it"
+        )
+    return logged & present
 
 
 def load_eligible() -> tuple[list[dict], list[str]]:
@@ -97,6 +137,22 @@ def load_eligible() -> tuple[list[dict], list[str]]:
     missing = sorted(EXCLUDED - present)
     if missing:
         sys.exit(f"excluded pairs not found in the sheet, constant has drifted: {missing}")
+
+    logged = logged_exclusions(present)
+    unguarded = sorted(logged - EXCLUDED)
+    if unguarded:
+        sys.exit(
+            f"logged in {CORRECTIONS.relative_to(REPO)} but absent from EXCLUDED: {unguarded}. "
+            f"The log is the authority and the draw would sample rows it rules ineligible. "
+            f"Widen EXCLUDED deliberately; do not remove this check."
+        )
+    unlogged = sorted(EXCLUDED - logged)
+    if unlogged:
+        sys.exit(
+            f"in EXCLUDED with no entry in {CORRECTIONS.relative_to(REPO)}: {unlogged}. "
+            f"Either the log lost an entry or the constant carries a pair never logged. "
+            f"Stop and raise it; do not reconcile by editing either side."
+        )
 
     eligible = [r for r in rows if (r["query_id"], r["doc_id"]) not in EXCLUDED]
     if len(eligible) != EXPECTED_ELIGIBLE:
