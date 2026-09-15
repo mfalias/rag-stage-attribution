@@ -9,7 +9,8 @@ fixed it goes in its own file, not this one. **Nothing here clears a draw.** It
 records what must be true before one, so that whoever runs it does not have to
 reconstruct the list.
 
-**The freeze/check ordering is unruled**, and nothing in this file depends on it.
+**The freeze/check ordering is ruled — §7's check runs before §6's freeze** (the vault's
+`decisions/portfolio.md`, 2026-09-14 entry), and nothing in this file depends on it.
 Every precondition below holds whether §6's freeze runs before the phase-2 check or
 after it.
 
