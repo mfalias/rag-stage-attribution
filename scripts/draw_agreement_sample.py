@@ -37,7 +37,8 @@ parsing prose for a safety exclusion fails open -- a reworded bullet silently
 yields an empty exclusion set and the draw looks fine. The two-way check in
 load_eligible closes that: an empty or reworded parse leaves pairs in EXCLUDED
 with nothing behind them, which is fatal in the second direction, so a broken
-parse fails closed. The log stays the authority; the constant is checked
+parse fails closed. The parse reads only the dated sections, so the preamble's
+format example is out of scope by structure rather than by punctuation. The log stays the authority; the constant is checked
 against it by code rather than by hand, and every pair in it must still exist
 in the sheet or the draw refuses to run.
 
@@ -86,10 +87,16 @@ EXPECTED_ELIGIBLE = EXPECTED_JUDGED - len(EXCLUDED)
 # quoted from the log -- the match stops at the backticked id, so nothing to
 # the right of it is part of what this pattern sees:
 #     - **<query_id>, doc `<doc_id>` (<sheet> line <n>): <old> -> <new>.**
-# The backticked id is required, which also skips the preamble's format example
-# -- but that is a formatting accident, not a marker, so the parse is checked
-# for emptiness below rather than trusted to be selective.
+# The backticked id is required. That alone would also skip the preamble's
+# fenced format example, but only by punctuation -- add a backtick there and the
+# example parses as a correction. The preamble is excluded structurally instead,
+# by DATED_SECTION below, so its contents cannot reach this pattern at all.
 LOGGED_ROW = re.compile(r"^-\s+\*\*(q\d+),\s+doc\s+`([^`]+)`", re.MULTILINE)
+
+# The record is the dated sections. Everything above the first one is preamble:
+# conventions, the 2026-08-27 amendment note, and a format example. Verified
+# 2026-09-15 that it holds no correction bullet and no id but the example's.
+DATED_SECTION = re.compile(r"^## ", re.MULTILINE)
 
 BLANKED = ("label", "answering_passage", "notes")
 
@@ -110,7 +117,15 @@ def logged_exclusions(present: set[tuple[str, str]]) -> set[tuple[str, str]]:
     if not CORRECTIONS.exists():
         sys.exit(f"{CORRECTIONS.relative_to(REPO)} is missing; it is the exclusion authority")
 
-    logged = set(LOGGED_ROW.findall(CORRECTIONS.read_text(encoding="utf-8")))
+    text = CORRECTIONS.read_text(encoding="utf-8")
+    first = DATED_SECTION.search(text)
+    if first is None:
+        sys.exit(
+            f"no dated section heading in {CORRECTIONS.relative_to(REPO)}; "
+            f"the log's structure has moved and this check cannot see it"
+        )
+
+    logged = set(LOGGED_ROW.findall(text[first.start():]))
     if not logged:
         sys.exit(
             f"no correction bullets parsed from {CORRECTIONS.relative_to(REPO)}; "
