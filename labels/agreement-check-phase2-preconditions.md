@@ -152,6 +152,18 @@ or deriving the constant from the intersection of the log with the sheet being d
 the literal as a cross-check. **Nothing is ruled.** This records a constraint on the widening
 decision, not a task — the decision itself is MF's and has not been made.
 
+*2026-09-16 — **the widening decision is made: per-phase constants, one for each sheet.**
+The paragraph above says the decision is MF's and has not been made, which was true when
+written and is now overtaken. Ruled by MF on 2026-09-16 and recorded in the vault's
+`decisions/portfolio.md` under that date. **The second shape was not chosen:** deriving
+the constant from the log intersected with the sheet puts a markdown parser on the path of
+every draw, which is the failure `b36e2b8` was written to bound, and without a literal
+cross-check all four guard sites go vacuous by construction; with one, the shape is the
+per-phase literals plus a derived set measurably equal to them today. **The mirror in
+`scripts/score_agreement.py` is not settled by this** — whether that script gets a parser
+of its own is its own decision and is deliberately left open. **No code is changed by this
+annotation.*
+
 `scripts/score_agreement.py` carries its own copy under *"Mirrors
 draw_agreement_sample.py's EXCLUDED. Re-asserted here so a divergence # between the
 draw and the correction log surfaces rather than passing."* — the `#` is the comment's
