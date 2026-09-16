@@ -50,6 +50,22 @@ four and the intersection with the seven is empty. That file says so itself:
 *"**Neither list is in code** — `scripts/draw_agreement_sample.py`'s `EXCLUDED`
 constant carries the phase-1 four only, and a phase-2 draw needs its own."*
 
+*2026-09-16 — **"no script reads" is overtaken for one of the two scripts, and the
+paragraph is half true rather than wrong.** `scripts/draw_agreement_sample.py` reads
+`docs/label-corrections.md` as of `b88b7b3`, with the parse scoped to the log's dated
+sections at `b36e2b8`, and exits on any logged row absent from `EXCLUDED` — so for a
+phase-2 draw the seven are no longer passive; the guard fires rather than passing.
+**`scripts/score_agreement.py` still does not read the log**, checked at `b36e2b8`: the
+file name appears there in a comment and an error string only, with no path constant and
+no read. The sentence holds for that script alone. **The rest of the paragraph was
+rechecked, not carried:** neither script carries any of the seven in its `EXCLUDED`
+constant — both hold the phase-1 four, and the intersection with the seven is empty.
+**Nothing about what must happen before a draw moves.** The guard surfaces the mismatch;
+it does not widen the constant, and the widening decision is still unmade. Annotated
+rather than corrected in place, on MF's ruling of 2026-09-16: an in-place correction needs
+a ruling this file does not have, and the paragraph was accurate when written on
+2026-09-14.*
+
 **Docket item 38 is open on the guard that would catch this and does not.** Its
 closing condition requires the fix in place **before any phase-2 draw runs**. A draw
 against the constants as they stand would sample rows the correction log rules
@@ -95,6 +111,19 @@ Read from `scripts/draw_agreement_sample.py` at `170df84`:
   reusing it would imply a continuity that does not exist."*
 - `EXCLUDED` — the phase-1 four, in **both** scripts.
 
+*2026-09-16 — **the basis above is two commits behind; the four bullets under it are
+not.** `170df84` was the tip when this section was written.
+`scripts/draw_agreement_sample.py` has moved twice since: `b88b7b3` added the exclusion
+guard that reads `docs/label-corrections.md`, and `b36e2b8` scoped that parse to the log's
+dated sections. **Rechecked against `b36e2b8` rather than carried forward:** the `SHEET`,
+`OUT`, `SEED` and `EXCLUDED` lines are unchanged from their `170df84` values, so **every
+bullet above is still true and only the commit they are read from is stale.** **What the
+list does not show is the guard**, which is code state this heading's subject does not
+cover — the guard does not point at phase 1 — so a reader should not take these four
+bullets as the whole of the script at `b36e2b8`. Annotated rather than corrected in place,
+on MF's ruling of 2026-09-16: a basis line records what was read and when, so replacing
+the commit would destroy that record rather than update it.*
+
 **Widening `EXCLUDED` to all eleven in a single constant does not work, and whoever makes
 that decision needs this in front of them.** The eleven logged rows split four into
 `labels/labelling-sheet-bm25.csv` and seven into `labels/labelling-sheet-dense.csv`, and the
@@ -104,6 +133,19 @@ the sheet, constant has drifted"* — so an eleven-pair constant makes `EXCLUDED
 equal the seven dense rows on a phase-1 run, and a phase-1 draw that is otherwise correct
 exits on a false alarm. **Measured 2026-09-15, not reasoned:** four logged pairs resolve into
 bm25, seven into dense, none into neither.
+
+*2026-09-16 — **the reason above stands and its scope was narrower than the fault.** The
+paragraph says an eleven-pair constant makes a phase-1 draw exit on a false alarm, which
+is correct. **It also exits on phase 2.** Measured at `b36e2b8` by simulating the guard
+sites against both committed sheets, not reasoned: against
+`labels/labelling-sheet-bm25.csv` the drift check fires on the seven dense pairs and the
+eligible count reads 496 against an expected 489; against
+`labels/labelling-sheet-dense.csv` the drift check fires on the four bm25 pairs and the
+count reads 493 against the same expected 489. **Neither direction survives the single
+constant**, because `EXPECTED_ELIGIBLE` is derived from the constant's length while either
+sheet holds only one phase's share of it. **Nothing about the rejection changes** — the
+shape was already ruled out on the phase-1 failure alone, and this widens the record of
+why rather than adding a reason.*
 
 **Two shapes survive and neither is chosen here:** a per-phase constant, one for each sheet;
 or deriving the constant from the intersection of the log with the sheet being drawn, leaving
