@@ -60,28 +60,73 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-SHEET = REPO / "labels" / "labelling-sheet-bm25.csv"
-OUT = REPO / "labels" / "agreement-check-sheet.csv"
 CORRECTIONS = REPO / "docs" / "label-corrections.md"
 
+# Shape A, ruled 2026-09-16 in the vault's decisions/portfolio.md under
+# "section 7's exclusion constant is per-phase, one for each sheet": one literal
+# set per sheet, cross-checked against the log at draw time rather than derived
+# from it. The rejected alternative put a markdown parser on the path of every
+# draw, which is the failure the dated-section scoping was written to bound.
+PHASE = "phase1"
+
+SHEET_BY_PHASE = {
+    "phase1": REPO / "labels" / "labelling-sheet-bm25.csv",
+    "phase2": REPO / "labels" / "labelling-sheet-dense.csv",
+}
+OUT_BY_PHASE = {
+    "phase1": REPO / "labels" / "agreement-check-sheet.csv",
+    "phase2": REPO / "labels" / "agreement-check-phase2-sheet.csv",
+}
+
+# docs/label-corrections.md, "Excluded from the section 7 agreement-check draw".
+# The log's eleven distinct pairs resolve to four in bm25 and seven in dense,
+# none in neither -- measured 2026-09-17 against both sheets, and re-asserted
+# against the log at draw time by the two-way check in load_eligible().
+EXCLUDED_BY_PHASE = {
+    "phase1": frozenset(
+        {
+            ("q001", "2024-00461"),
+            ("q001", "2024-06222"),
+            ("q001", "2024-00761"),
+            ("q003", "2024-00461"),
+        }
+    ),
+    "phase2": frozenset(
+        {
+            ("q001", "2024-01347"),
+            ("q001", "2024-02869"),
+            ("q001", "2024-03163"),
+            ("q001", "2024-03167"),
+            ("q001", "2024-03660"),
+            ("q001", "2024-05129"),
+            ("q001", "2024-06418"),
+        }
+    ),
+}
+
+# Both figures are literals. EXPECTED_ELIGIBLE was EXPECTED_JUDGED - len(EXCLUDED),
+# which checked the script against its own constant and so could not catch that
+# constant drifting; as an independent literal it is a second figure the constant
+# is checked against. load_eligible() asserts the two agree.
+EXPECTED_JUDGED_BY_PHASE = {"phase1": 500, "phase2": 500}
+EXPECTED_ELIGIBLE_BY_PHASE = {"phase1": 496, "phase2": 493}
+
+SHEET = SHEET_BY_PHASE[PHASE]
+OUT = OUT_BY_PHASE[PHASE]
+EXCLUDED = EXCLUDED_BY_PHASE[PHASE]
+EXPECTED_JUDGED = EXPECTED_JUDGED_BY_PHASE[PHASE]
+EXPECTED_ELIGIBLE = EXPECTED_ELIGIBLE_BY_PHASE[PHASE]
+
 # Recorded in labels/agreement-check-seed.md before this script was run.
+# PHASE 1 ONLY, and deliberately not split by phase: labels/
+# agreement-check-phase2-preconditions.md bars fixing phase 2's seed before
+# 2026-09-18 10:04:32 +0800 and requires it recorded in its own file and
+# committed in its own commit, before the draw commit. assert_phase_runnable()
+# refuses a phase-2 draw until that happens.
 SEED = 20260828
 
 # Minimum required by section 7 / Now #1's criterion. A floor, not a target.
 DEFAULT_N = 30
-
-# docs/label-corrections.md, "Excluded from the section 7 agreement-check draw".
-EXCLUDED = frozenset(
-    {
-        ("q001", "2024-00461"),
-        ("q001", "2024-06222"),
-        ("q001", "2024-00761"),
-        ("q003", "2024-00461"),
-    }
-)
-
-EXPECTED_JUDGED = 500
-EXPECTED_ELIGIBLE = EXPECTED_JUDGED - len(EXCLUDED)
 
 # The bullet shape this pattern targets, written as a schematic rather than
 # quoted from the log -- the match stops at the backticked id, so nothing to
@@ -99,6 +144,23 @@ LOGGED_ROW = re.compile(r"^-\s+\*\*(q\d+),\s+doc\s+`([^`]+)`", re.MULTILINE)
 DATED_SECTION = re.compile(r"^## ", re.MULTILINE)
 
 BLANKED = ("label", "answering_passage", "notes")
+
+
+def assert_phase_runnable() -> None:
+    """Refuse any draw whose seed is not the drawn phase's own.
+
+    Every other per-phase constant above is split; SEED is not, for the reason
+    given at its definition. Leaving it scalar while the rest are split would
+    let a phase-2 draw silently reuse phase 1's seed, so the split is completed
+    by refusing the run rather than by fixing a value this file may not fix.
+    """
+    if PHASE != "phase1":
+        sys.exit(
+            f"PHASE is {PHASE!r} but SEED is still phase 1's ({SEED}). "
+            f"Phase 2's seed must be fixed and recorded in its own file and its "
+            f"own commit, not before 2026-09-18 10:04:32 +0800; only then split "
+            f"SEED and remove this guard deliberately."
+        )
 
 
 def logged_exclusions(present: set[tuple[str, str]]) -> set[tuple[str, str]]:
@@ -136,6 +198,15 @@ def logged_exclusions(present: set[tuple[str, str]]) -> set[tuple[str, str]]:
 
 def load_eligible() -> tuple[list[dict], list[str]]:
     """Rows eligible for the draw, sorted, with every guard asserted."""
+    assert_phase_runnable()
+
+    if EXPECTED_ELIGIBLE != EXPECTED_JUDGED - len(EXCLUDED):
+        sys.exit(
+            f"{PHASE}: EXPECTED_ELIGIBLE is {EXPECTED_ELIGIBLE} but "
+            f"EXPECTED_JUDGED - len(EXCLUDED) is {EXPECTED_JUDGED - len(EXCLUDED)}; "
+            f"the two literals disagree and one of them has drifted"
+        )
+
     with SHEET.open(newline="", encoding="utf-8") as fh:
         reader = csv.DictReader(fh)
         fields = list(reader.fieldnames or [])

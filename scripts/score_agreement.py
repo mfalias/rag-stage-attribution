@@ -41,6 +41,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+# The log parse is imported, not copied. A second transcription of the parser
+# would be the same defect as the hand-transcribed constant, one level up.
+from draw_agreement_sample import SHEET_BY_PHASE, logged_exclusions  # noqa: E402
+
 REPO = Path(__file__).resolve().parent.parent
 
 BLIND = REPO / "labels" / "agreement-check-sheet.csv"
@@ -58,17 +64,42 @@ EXPECTED_PAIRS = 30
 DRAW_COMMIT = "70837c2"
 SOURCE_SHEET_AT_DRAW = "labels/labelling-sheet-bm25.csv"
 
+# Shape A, ruled 2026-09-16 in the vault's decisions/portfolio.md: one literal
+# exclusion set per sheet. Only this constant is split -- BLIND, PHASE1,
+# REJUDGE, JOIN, DRAW_COMMIT, SOURCE_SHEET_AT_DRAW and EXPECTED_PAIRS above all
+# describe phase 1's draw, which has run; phase 2's draw has not, and they get
+# their own values when it does rather than an edit to these.
+PHASE = "phase1"
+
 # docs/label-corrections.md, "Excluded from the §7 agreement-check draw".
-# Mirrors draw_agreement_sample.py's EXCLUDED. Re-asserted here so a divergence
-# between the draw and the correction log surfaces rather than passing.
-EXCLUDED = frozenset(
-    {
-        ("q001", "2024-00461"),
-        ("q001", "2024-06222"),
-        ("q001", "2024-00761"),
-        ("q003", "2024-00461"),
-    }
-)
+# The log's eleven distinct pairs resolve to four in bm25 and seven in dense,
+# none in neither -- measured 2026-09-17. These are re-asserted against the log
+# itself by assert_excluded_matches_log(), not merely against the draw script's
+# copy: see that function for what the previous comment here claimed and could
+# not do.
+EXCLUDED_BY_PHASE = {
+    "phase1": frozenset(
+        {
+            ("q001", "2024-00461"),
+            ("q001", "2024-06222"),
+            ("q001", "2024-00761"),
+            ("q003", "2024-00461"),
+        }
+    ),
+    "phase2": frozenset(
+        {
+            ("q001", "2024-01347"),
+            ("q001", "2024-02869"),
+            ("q001", "2024-03163"),
+            ("q001", "2024-03167"),
+            ("q001", "2024-03660"),
+            ("q001", "2024-05129"),
+            ("q001", "2024-06418"),
+        }
+    ),
+}
+
+EXCLUDED = EXCLUDED_BY_PHASE[PHASE]
 
 VALID_LABELS = frozenset({"0", "1", "2"})
 JOIN_FIELDS = ("query_id", "doc_id", "label_original", "label_rejudge")
@@ -80,6 +111,40 @@ def die(msg: str) -> None:
 
 def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def assert_excluded_matches_log() -> None:
+    """The draw script's two-way check against docs/label-corrections.md.
+
+    Until 2026-09-17 the comment above EXCLUDED claimed a divergence
+    "between the draw and the correction log surfaces rather than passing".
+    It could not: nothing in this file read the log, so the only divergence it
+    could see was between two hand-transcribed constants, and only if someone
+    edited one and not the other. This runs the same check the draw runs,
+    against the same log, through the draw script's own parse.
+    """
+    source = SHEET_BY_PHASE[PHASE]
+    present = {(r["query_id"], r["doc_id"]) for r in read_rows(source)}
+    logged = logged_exclusions(present)
+
+    unguarded = sorted(logged - EXCLUDED)
+    if unguarded:
+        listed = ", ".join(f"{q}/{d}" for q, d in unguarded)
+        die(
+            f"logged in docs/label-corrections.md but absent from EXCLUDED for "
+            f"{PHASE}: {listed}. The log is the authority. Widen EXCLUDED "
+            f"deliberately; do not remove this check."
+        )
+
+    unlogged = sorted(EXCLUDED - logged)
+    if unlogged:
+        listed = ", ".join(f"{q}/{d}" for q, d in unlogged)
+        die(
+            f"in EXCLUDED with no entry in docs/label-corrections.md for "
+            f"{PHASE}: {listed}. Either the log lost an entry or the constant "
+            f"carries a pair never logged. Stop and raise it; do not reconcile "
+            f"by editing either side."
+        )
 
 
 def read_rows(path: Path) -> list[dict]:
@@ -206,6 +271,8 @@ def do_join() -> None:
 
     if len(blind) != EXPECTED_PAIRS:
         die(f"blind sheet has {len(blind)} pairs, expected {EXPECTED_PAIRS}")
+
+    assert_excluded_matches_log()
 
     smuggled = sorted(set(blind) & EXCLUDED)
     if smuggled:

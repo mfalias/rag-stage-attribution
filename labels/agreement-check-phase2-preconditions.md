@@ -192,8 +192,22 @@ claim may well be right and striking it would lose it.*
 1. The seed fixed and recorded in its own file, not before 2026-09-18 10:04:32 +0800.
 2. Docket item 38 closed — the guard reading `docs/label-corrections.md` and failing
    on any logged row outside `EXCLUDED`.
-3. `SHEET`, `OUT`, `SEED` and `EXCLUDED` repointed at phase 2 in both scripts, and the
-   expected-count constants with them.
+3. ~~`SHEET`, `OUT`, `SEED` and `EXCLUDED` repointed at phase 2 in both scripts, and the
+   expected-count constants with them.~~ **→ CORRECTED and PART-MET 2026-09-17.** *Struck
+   rather than deleted, on precondition 4's convention below, so this list shows what was
+   outstanding and what cleared.* **Two errors in the struck text.** `scripts/score_agreement.py`
+   has no `SHEET`, no `OUT` and no `SEED` — its constants are `BLIND`, `PHASE1`, `REJUDGE`,
+   `JOIN`, `DRAW_COMMIT`, `SOURCE_SHEET_AT_DRAW` and `EXPECTED_PAIRS`, enumerated 2026-09-17 —
+   so three of the four named were never in that script to repoint. And *repointed* names the
+   shape the 2026-09-16 ruling rejected: per-phase constants **keep both phases** rather than
+   moving one set from phase 1 to phase 2. **In place 2026-09-17:** `EXCLUDED` split per phase
+   in both scripts, and `SHEET`, `OUT`, `EXPECTED_JUDGED` and `EXPECTED_ELIGIBLE` split per
+   phase in `scripts/draw_agreement_sample.py` — the two counts now independent literals, where
+   `EXPECTED_ELIGIBLE` was previously derived from `len(EXCLUDED)` and so confirmed the script
+   against its own constant. Phase 2's constants pass all four guards at 493 eligible, measured
+   in memory against the dense sheet without writing anything. **Outstanding:** `SEED` alone,
+   barred by precondition 1 and placed by precondition 5, with `assert_phase_runnable()`
+   refusing any phase-2 draw until it is fixed and that guard removed deliberately.
 4. ~~The washout substitution ruled, or the draw run with its reliance on the current
    bound stated.~~ **→ MET 2026-09-14** (the vault's `decisions/portfolio.md`, 2026-09-14
    entry). *Struck rather than deleted so this list shows what was outstanding and what
