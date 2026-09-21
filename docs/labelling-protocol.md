@@ -464,6 +464,7 @@ instance is re-derived differently by the next reader.
      and leaves the original label standing — so it falls outside both the closure and the
      condition. Nothing in this file or in the vault distinguishes the two cases, and this
      narrowing does not decide it.*
+   - *2026-09-21 — **settled.** MF ruled on **2026-09-21** that §3c's non-retroactivity does **not** reach a §7 re-judge, and that a re-judge of a q001–q044 row proceeds under current rules, §3c included (the vault's `decisions/portfolio.md`, 2026-09-21 entry). **The sentence above is not reworded**: it recorded correctly that the record supported neither answer on 2026-09-11, and a ruling is what changed that rather than a rereading. **The three narrowings stand unchanged** — they characterise the contamination this ruling accepts.*
 
 ## 3c. A multi-part query — every named component must be addressed for a 2
 
