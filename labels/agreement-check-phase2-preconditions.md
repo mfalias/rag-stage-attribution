@@ -70,6 +70,7 @@ a ruling this file does not have, and the paragraph was accurate when written on
 closing condition requires the fix in place **before any phase-2 draw runs**. A draw
 against the constants as they stand would sample rows the correction log rules
 ineligible, and every guard in both scripts would pass.
+*2026-09-21 — **item 38 is now CLOSED, at `aa5b5c3` in the vault, and precondition 2 below is thereby met.** MF's ruling of 2026-09-21: the item's closing condition reads met on its own text. The guard reads `docs/label-corrections.md` and fails on any logged row outside `EXCLUDED` in **both** scripts — `scripts/draw_agreement_sample.py` through its own parse and `scripts/score_agreement.py` by importing it, so there is one parse rather than two transcriptions — live-tested 2026-09-21 across both phases with the log, the draw constant and the scorer constant all three identical, four pairs in phase 1 and seven in phase 2. **The fix landed at `4b5b9f8`, 2026-09-17 11:34:05, before any phase-2 draw ran**, which is the second limb of the item's own condition. **The paragraph above was correct when written and is annotated rather than reworded.** **The phase-2 draw has since run**, at `7bc1262`, 2026-09-21, after all ten preconditions in this file read met.*
 
 ## Washout — per row, ruled 2026-09-14
 

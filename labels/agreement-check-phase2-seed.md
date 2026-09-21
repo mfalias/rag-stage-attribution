@@ -37,3 +37,4 @@ carried by `EXCLUDED_BY_PHASE["phase2"]`.
 **It does not clear the draw.** Preconditions 1 and 5 are what it answers. **Precondition 2 —
 docket item 38 closed — is outstanding at the time of writing**, and this record neither meets it nor
 waives it.
+*2026-09-21, later the same day — **precondition 2 is now met: item 38 was CLOSED at `aa5b5c3` in the vault.** MF's ruling of the same day, on the item's own closing condition reading met — the guard reads `docs/label-corrections.md` and fails on any logged row outside `EXCLUDED` in both scripts, and **the fix was in place from `4b5b9f8`, 2026-09-17, before any phase-2 draw ran**, which is what that condition's second limb requires. **The sentence above was true when this file was written, earlier the same day, and is annotated rather than reworded.** **The draw has since run**, at `7bc1262`, under the seed this file records.*
