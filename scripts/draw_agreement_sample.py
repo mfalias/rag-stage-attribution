@@ -130,6 +130,17 @@ EXPECTED_ELIGIBLE = EXPECTED_ELIGIBLE_BY_PHASE[PHASE]
 SEED_BY_PHASE = {"phase1": 20260828, "phase2": 20260921}
 SEED = SEED_BY_PHASE[PHASE]
 
+# Derived, not written out, for the same reason the constants above are split:
+# a hardcoded phase in a printed line goes stale when PHASE moves and nothing
+# fails. Both lines in report() said "phase 1" and named phase 1's seed file
+# while reporting a phase-2 draw, until 2026-09-21.
+SEED_FILE_BY_PHASE = {
+    "phase1": "labels/agreement-check-seed.md",
+    "phase2": "labels/agreement-check-phase2-seed.md",
+}
+SEED_FILE = SEED_FILE_BY_PHASE[PHASE]
+PHASE_LABEL = {"phase1": "phase 1", "phase2": "phase 2"}[PHASE]
+
 # Minimum required by section 7 / Now #1's criterion. A floor, not a target.
 DEFAULT_N = 30
 
@@ -274,9 +285,9 @@ def report(sample: list[dict]) -> None:
     print(f"seed          : {SEED}")
     print(f"drawn         : {len(sample)} pairs")
     print(f"queries hit   : {len(queries)} of 50")
-    print(f"eligible pool : {EXPECTED_ELIGIBLE} (phase 1, less {len(EXCLUDED)} corrected rows)")
+    print(f"eligible pool : {EXPECTED_ELIGIBLE} ({PHASE_LABEL}, less {len(EXCLUDED)} corrected rows)")
     print("first five    : " + ", ".join(f"{r['query_id']}/{r['doc_id']}" for r in sample[:5]))
-    print("labels        : withheld by design -- see labels/agreement-check-seed.md")
+    print(f"labels        : withheld by design -- see {SEED_FILE}")
 
 
 def main() -> None:
