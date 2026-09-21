@@ -67,7 +67,7 @@ CORRECTIONS = REPO / "docs" / "label-corrections.md"
 # set per sheet, cross-checked against the log at draw time rather than derived
 # from it. The rejected alternative put a markdown parser on the path of every
 # draw, which is the failure the dated-section scoping was written to bound.
-PHASE = "phase1"
+PHASE = "phase2"
 
 SHEET_BY_PHASE = {
     "phase1": REPO / "labels" / "labelling-sheet-bm25.csv",
@@ -117,13 +117,18 @@ EXCLUDED = EXCLUDED_BY_PHASE[PHASE]
 EXPECTED_JUDGED = EXPECTED_JUDGED_BY_PHASE[PHASE]
 EXPECTED_ELIGIBLE = EXPECTED_ELIGIBLE_BY_PHASE[PHASE]
 
-# Recorded in labels/agreement-check-seed.md before this script was run.
-# PHASE 1 ONLY, and deliberately not split by phase: labels/
-# agreement-check-phase2-preconditions.md bars fixing phase 2's seed before
-# 2026-09-18 10:04:32 +0800 and requires it recorded in its own file and
-# committed in its own commit, before the draw commit. assert_phase_runnable()
-# refuses a phase-2 draw until that happens.
-SEED = 20260828
+# Each phase's seed is recorded in its own file before this script is run:
+# labels/agreement-check-seed.md for phase 1, committed 2026-08-28, and
+# labels/agreement-check-phase2-seed.md for phase 2, committed 2026-09-21 in
+# its own commit ahead of any draw commit, as precondition 5 requires.
+# Split per phase on 2026-09-21, completing the split every other constant
+# above already had. assert_phase_runnable() was removed in the same commit and
+# deliberately: it existed only to refuse a phase-2 draw while this constant was
+# phase 1's and scalar, and that condition no longer holds. Phase 2's seed does
+# not reuse phase 1's -- the same seed over a different pool produces a
+# different sample and would imply a continuity that does not exist.
+SEED_BY_PHASE = {"phase1": 20260828, "phase2": 20260921}
+SEED = SEED_BY_PHASE[PHASE]
 
 # Minimum required by section 7 / Now #1's criterion. A floor, not a target.
 DEFAULT_N = 30
@@ -144,23 +149,6 @@ LOGGED_ROW = re.compile(r"^-\s+\*\*(q\d+),\s+doc\s+`([^`]+)`", re.MULTILINE)
 DATED_SECTION = re.compile(r"^## ", re.MULTILINE)
 
 BLANKED = ("label", "answering_passage", "notes")
-
-
-def assert_phase_runnable() -> None:
-    """Refuse any draw whose seed is not the drawn phase's own.
-
-    Every other per-phase constant above is split; SEED is not, for the reason
-    given at its definition. Leaving it scalar while the rest are split would
-    let a phase-2 draw silently reuse phase 1's seed, so the split is completed
-    by refusing the run rather than by fixing a value this file may not fix.
-    """
-    if PHASE != "phase1":
-        sys.exit(
-            f"PHASE is {PHASE!r} but SEED is still phase 1's ({SEED}). "
-            f"Phase 2's seed must be fixed and recorded in its own file and its "
-            f"own commit, not before 2026-09-18 10:04:32 +0800; only then split "
-            f"SEED and remove this guard deliberately."
-        )
 
 
 def logged_exclusions(present: set[tuple[str, str]]) -> set[tuple[str, str]]:
@@ -198,7 +186,6 @@ def logged_exclusions(present: set[tuple[str, str]]) -> set[tuple[str, str]]:
 
 def load_eligible() -> tuple[list[dict], list[str]]:
     """Rows eligible for the draw, sorted, with every guard asserted."""
-    assert_phase_runnable()
 
     if EXPECTED_ELIGIBLE != EXPECTED_JUDGED - len(EXCLUDED):
         sys.exit(
