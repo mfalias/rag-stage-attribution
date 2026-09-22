@@ -59,6 +59,20 @@ sheet unreproducible, while leaving it alone left the log and the constant in
 disagreement. Ruled by MF, 2026-09-22 -- the vault's `decisions/portfolio.md`.
 The two-way log guard checks the UNION, so neither constant can drift from the
 log unnoticed.
+
+A guard reads the commit that defines the state, not the working tree
+---------------------------------------------------------------------
+`verify` compares against the blind sheet AT THE DRAW COMMIT, read from the
+object database, because the working-tree file legitimately stopped being the
+thing under test: d11c7f4 wrote the re-judgements into it, and the write_up
+column widened its schema on 2026-09-22.
+
+This is the second script here to need that fix -- score_agreement.py's
+blindness guard reads phase 2 the same way, for the same reason -- and the
+pattern generalises: **a check that reads the working tree breaks the moment the
+working tree legitimately changes after the state being checked.** The state
+lives at a commit; read it from there. Any future guard over a past state should
+reach for this first rather than rediscover it. Ruled by MF, 2026-09-22.
 """
 
 from __future__ import annotations
@@ -68,6 +82,7 @@ import csv
 import io
 import random
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -160,6 +175,28 @@ SHEET = SHEET_BY_PHASE[PHASE]
 OUT = OUT_BY_PHASE[PHASE]
 EXCLUDED = EXCLUDED_BY_PHASE[PHASE]
 EXCLUDED_AS_OF = EXCLUDED_AS_OF_BY_PHASE[PHASE]
+
+# The commit that DEFINES each phase's blind sheet, and the path it had there.
+# `verify` compares against this blob, not against the working-tree file.
+#
+# Phase 2 wrote its re-judgements back into the drawn sheet at d11c7f4, so the
+# working tree carries 30 of 30 labels and the blind state exists only at the
+# draw commit. A comparison against the file on disk therefore reported DRIFT
+# from 2026-09-21 onward -- correctly, but about the wrong thing. Adding the
+# write_up column to the labelling sheets on 2026-09-22 gave it a second reason
+# to differ, the blind sheet inheriting its field list from the source sheet.
+#
+# Both are answered the same way, and it is the vault's standing rule: a history
+# question is answered from the object database, never from the working tree.
+# score_agreement.py's blindness guard already reads phase 2 this way; this is
+# the same fix in the second script that needed it. Ruled by MF, 2026-09-22.
+DRAW_COMMIT_BY_PHASE = {"phase1": "70837c2", "phase2": "7bc1262"}
+BLIND_PATH_AT_DRAW_BY_PHASE = {
+    "phase1": "labels/agreement-check-sheet.csv",
+    "phase2": "labels/agreement-check-phase2-sheet.csv",
+}
+DRAW_COMMIT = DRAW_COMMIT_BY_PHASE[PHASE]
+BLIND_PATH_AT_DRAW = BLIND_PATH_AT_DRAW_BY_PHASE[PHASE]
 EXPECTED_JUDGED = EXPECTED_JUDGED_BY_PHASE[PHASE]
 EXPECTED_ELIGIBLE = EXPECTED_ELIGIBLE_BY_PHASE[PHASE]
 
@@ -206,6 +243,38 @@ LOGGED_ROW = re.compile(r"^-\s+\*\*(q\d+),\s+doc\s+`([^`]+)`", re.MULTILINE)
 DATED_SECTION = re.compile(r"^## ", re.MULTILINE)
 
 BLANKED = ("label", "answering_passage", "notes")
+
+
+def blind_sheet_at_draw() -> str:
+    """The blind sheet as the draw commit wrote it, read from the object database.
+
+    Fails closed. See DRAW_COMMIT_BY_PHASE for why this is not the file on disk.
+    """
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(REPO), "show", f"{DRAW_COMMIT}:{BLIND_PATH_AT_DRAW}"],
+            capture_output=True, text=True, check=True,
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        sys.exit(
+            f"cannot read {BLIND_PATH_AT_DRAW} at {DRAW_COMMIT} from the object "
+            f"database: {exc}"
+        )
+    return out.stdout
+
+
+def columns_at_draw(committed: str) -> list[str]:
+    """The field list the blind sheet had at the draw commit.
+
+    The blind sheet inherits its columns from the labelling sheet, which gains
+    them over time -- `write_up` landed 2026-09-22. Re-deriving with today's
+    columns and comparing to a sheet written with yesterday's is a schema
+    mismatch reported as drift, so the re-derivation is narrowed to the columns
+    that existed when the draw ran. A column REMOVED since would fail here
+    rather than pass quietly, which is the direction that should fail.
+    """
+    header = committed.splitlines()[0] if committed else ""
+    return next(csv.reader(io.StringIO(header)), [])
 
 
 def logged_exclusions(present: set[tuple[str, str]]) -> set[tuple[str, str]]:
@@ -321,6 +390,7 @@ def permute(eligible: list[dict]) -> list[dict]:
 
 
 def render(sample: list[dict], fields: list[str]) -> str:
+    """Rows rendered over exactly `fields`, in that order."""
     buf = io.StringIO(newline="")
     writer = csv.DictWriter(buf, fieldnames=fields, lineterminator="\n")
     writer.writeheader()
@@ -383,13 +453,21 @@ def main() -> None:
         report(sample, as_of=True)
         return
 
-    if not OUT.exists():
-        sys.exit(f"{OUT.relative_to(REPO)} does not exist")
-    committed = OUT.read_text(encoding="utf-8")
+    committed = blind_sheet_at_draw()
+    fields_then = columns_at_draw(committed)
+    missing = [f for f in fields_then if f not in sample[0]]
+    if missing:
+        sys.exit(
+            f"columns present at {DRAW_COMMIT} and absent from the source sheet now: "
+            f"{missing}; a column was removed and the draw cannot be re-derived"
+        )
+    text = render(sample, fields_then)
     if committed != text:
-        sys.exit("DRIFT: re-derived sheet differs from the committed one")
-    print(f"re-derived and identical: {OUT.relative_to(REPO)}")
-    report(sample)
+        sys.exit(
+            f"DRIFT: re-derived sheet differs from {BLIND_PATH_AT_DRAW} at {DRAW_COMMIT}"
+        )
+    print(f"re-derived and identical: {BLIND_PATH_AT_DRAW} at {DRAW_COMMIT}")
+    report(sample, as_of=False)
 
 
 if __name__ == "__main__":
