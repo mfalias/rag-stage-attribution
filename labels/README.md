@@ -53,6 +53,37 @@ hold 334. Row counts are stated here so the next reader does not rediscover it.
   files this table still omits** — that gap is tracked separately and is untouched
   here.*
 
+- *2026-09-22: **the ten `agreement-check-*` files are registered here, reversing this
+  file's previous practice of not registering them.** The reasoning is in
+  `decisions/portfolio.md`, 2026-09-22 — in short, the no-registration precedent was
+  defensible for a handful of files that do not raise the differing-populations question,
+  and stopped being defensible at ten. Rows as the table would read:*
+
+  | File | Rows | Population | What it is |
+  |---|---|---|---|
+  | `agreement-check-seed.md` | — | prose | phase 1's draw provenance: seed `20260828`, fixed and recorded before the draw |
+  | `agreement-check-sheet.csv` | 30 | phase-1 drawn **pairs**, 25 distinct queries | the blind re-labelling sheet — **0 of 30 label cells populated**, and never written to |
+  | `agreement-check-phase1-rejudge.csv` | 30 | the same 30 pairs | phase 1's re-judgements, in **their own file**: 30 of 30 populated |
+  | `agreement-check-phase1-join.csv` | 30 | the same 30 pairs | original against re-judged label, 4 columns, nothing derived |
+  | `agreement-check-phase1-exposure.md` | — | prose | the §3a exposure recorded before phase 1's rows were judged |
+  | `agreement-check-phase2-preconditions.md` | — | prose | phase 2's ten preconditions, recorded before its seed existed |
+  | `agreement-check-phase2-seed.md` | — | prose | phase 2's draw provenance: seed `20260921`, its own commit before the draw |
+  | `agreement-check-phase2-sheet.csv` | 30 | phase-2 drawn **pairs**, 20 distinct queries | the drawn sheet, blind when drawn and **since written into** — 30 of 30 populated, so its blind state is readable only from the object database at `7bc1262` |
+  | `agreement-check-phase2-join.csv` | 30 | the same 30 pairs | original against re-judged label, 4 columns, nothing derived |
+  | `agreement-check-results.md` | — | prose | all four §7 figures, two per phase, with the Provenance tables |
+
+  *Two population cautions, which are the reason this table exists at all. **The two
+  `-sheet` files are not the same kind of artefact** despite the matching name and row
+  count: phase 1's is blind and stayed blind, phase 2's is blind only at its draw commit.
+  And **the six prose files carry no row population** — the dash is not an unknown count,
+  it is the absence of a joinable table, and joining on one is a category error rather
+  than a narrowed denominator.*
+
+  *Each `-join.csv` covers the same 30 pairs as the sheet of its own phase and **no pair
+  is shared between the two phases**, so the two joins never need reconciling against each
+  other. The distinct-query counts differ, 25 against 20, because the draws were
+  independent.*
+
 **The two document-level files are not interchangeable.** `doc-lengths.csv` exists
 to make labelling protocol §3a's over-5,000-words threshold exact for the rows a
 labeller actually sees, so its population is the pool. `doc-token-counts.csv`
