@@ -47,6 +47,18 @@ Blindness
 The emitted sheet carries the same columns as the labelling sheet with `label`,
 `answering_passage` and `notes` empty. Nothing in it, and nothing this script
 prints, reveals what was judged the first time.
+
+Two exclusion mechanisms, not one
+---------------------------------
+`EXCLUDED` and `EXPECTED_ELIGIBLE` are frozen at what a completed draw saw, so
+`verify` keeps reproducing it; `EXCLUDED_AS_OF` carries exclusions logged since,
+and only a new `draw` reads it. One constant cannot answer both *what did the
+draw see* and *what is ineligible now*: on 2026-09-22 three corrections landed
+after phase 2's draw, and widening `EXCLUDED` to absorb them made the committed
+sheet unreproducible, while leaving it alone left the log and the constant in
+disagreement. Ruled by MF, 2026-09-22 -- the vault's `decisions/portfolio.md`.
+The two-way log guard checks the UNION, so neither constant can drift from the
+log unnoticed.
 """
 
 from __future__ import annotations
@@ -104,6 +116,39 @@ EXCLUDED_BY_PHASE = {
     ),
 }
 
+# Exclusions logged AFTER that phase's draw ran. Kept separate from EXCLUDED
+# above, which is frozen at what the draw actually saw.
+#
+# WHY TWO MECHANISMS AND NOT ONE
+# ------------------------------
+# EXCLUDED and EXPECTED_ELIGIBLE describe the pool AT DRAW TIME. `verify` exists
+# to re-derive a draw that already happened, so it has to see the pool the draw
+# saw -- phase 2 drew from 493 rows at 7bc1262, and it always will have.
+#
+# Corrections keep arriving after a draw. On 2026-09-22 three q042 rows moved
+# 2 -> 1 and joined docs/label-corrections.md, which made the log and EXCLUDED
+# disagree. Widening EXCLUDED reconciles them and breaks `verify`: a 490-row pool
+# permutes differently, so the committed sheet stops reproducing. Leaving EXCLUDED
+# alone keeps `verify` working and leaves the guard failing. Neither is right,
+# because one constant was being asked to answer two different questions --
+# *what did the draw see* and *what is ineligible now*.
+#
+# So they are two constants. EXCLUDED is history and does not move again.
+# EXCLUDED_AS_OF is current state, and a FUTURE draw reads both. Ruled by MF,
+# 2026-09-22; the reasoning is in the vault's decisions/portfolio.md.
+EXCLUDED_AS_OF_BY_PHASE = {
+    "phase1": frozenset(),
+    "phase2": frozenset(
+        {
+            # docs/label-corrections.md, 2026-09-22 -- PRORULEs do not satisfy
+            # q042's "enforced", so all three moved 2 -> 1 after the draw.
+            ("q042", "2024-05400"),
+            ("q042", "2024-00872"),
+            ("q042", "2024-00763"),
+        }
+    ),
+}
+
 # Both figures are literals. EXPECTED_ELIGIBLE was EXPECTED_JUDGED - len(EXCLUDED),
 # which checked the script against its own constant and so could not catch that
 # constant drifting; as an independent literal it is a second figure the constant
@@ -114,6 +159,7 @@ EXPECTED_ELIGIBLE_BY_PHASE = {"phase1": 496, "phase2": 493}
 SHEET = SHEET_BY_PHASE[PHASE]
 OUT = OUT_BY_PHASE[PHASE]
 EXCLUDED = EXCLUDED_BY_PHASE[PHASE]
+EXCLUDED_AS_OF = EXCLUDED_AS_OF_BY_PHASE[PHASE]
 EXPECTED_JUDGED = EXPECTED_JUDGED_BY_PHASE[PHASE]
 EXPECTED_ELIGIBLE = EXPECTED_ELIGIBLE_BY_PHASE[PHASE]
 
@@ -195,8 +241,23 @@ def logged_exclusions(present: set[tuple[str, str]]) -> set[tuple[str, str]]:
     return logged & present
 
 
-def load_eligible() -> tuple[list[dict], list[str]]:
-    """Rows eligible for the draw, sorted, with every guard asserted."""
+def load_eligible(as_of: bool) -> tuple[list[dict], list[str]]:
+    """Rows eligible for the draw, sorted, with every guard asserted.
+
+    `as_of=False` reproduces a draw that already ran: only the draw-time
+    EXCLUDED is applied, and EXPECTED_ELIGIBLE is the pool that draw saw.
+
+    `as_of=True` is what a NEW draw uses: EXCLUDED plus every exclusion logged
+    since, so a row corrected after the last draw cannot be sampled. See
+    EXCLUDED_AS_OF_BY_PHASE above for why the two are separate constants.
+    """
+
+    if EXCLUDED & EXCLUDED_AS_OF:
+        sys.exit(
+            f"{PHASE}: pairs in both EXCLUDED and EXCLUDED_AS_OF: "
+            f"{sorted(EXCLUDED & EXCLUDED_AS_OF)}; a pair belongs to one or the other, "
+            f"since EXCLUDED_AS_OF holds only what was logged after the draw"
+        )
 
     if EXPECTED_ELIGIBLE != EXPECTED_JUDGED - len(EXCLUDED):
         sys.exit(
@@ -223,24 +284,31 @@ def load_eligible() -> tuple[list[dict], list[str]]:
         sys.exit(f"excluded pairs not found in the sheet, constant has drifted: {missing}")
 
     logged = logged_exclusions(present)
-    unguarded = sorted(logged - EXCLUDED)
+    # Both directions, and across BOTH constants: a logged row must sit in one of
+    # them, and neither may carry a pair the log does not. Checking against the
+    # union is what lets EXCLUDED stay frozen while the log keeps growing.
+    known = EXCLUDED | EXCLUDED_AS_OF
+    unguarded = sorted(logged - known)
     if unguarded:
         sys.exit(
-            f"logged in {CORRECTIONS.relative_to(REPO)} but absent from EXCLUDED: {unguarded}. "
-            f"The log is the authority and the draw would sample rows it rules ineligible. "
-            f"Widen EXCLUDED deliberately; do not remove this check."
+            f"logged in {CORRECTIONS.relative_to(REPO)} but absent from EXCLUDED and "
+            f"EXCLUDED_AS_OF: {unguarded}. The log is the authority and a draw would sample "
+            f"rows it rules ineligible. Add them to EXCLUDED_AS_OF deliberately -- EXCLUDED "
+            f"is frozen at what the completed draw saw -- and do not remove this check."
         )
-    unlogged = sorted(EXCLUDED - logged)
+    unlogged = sorted(known - logged)
     if unlogged:
         sys.exit(
-            f"in EXCLUDED with no entry in {CORRECTIONS.relative_to(REPO)}: {unlogged}. "
-            f"Either the log lost an entry or the constant carries a pair never logged. "
-            f"Stop and raise it; do not reconcile by editing either side."
+            f"in EXCLUDED or EXCLUDED_AS_OF with no entry in {CORRECTIONS.relative_to(REPO)}: "
+            f"{unlogged}. Either the log lost an entry or a constant carries a pair never "
+            f"logged. Stop and raise it; do not reconcile by editing either side."
         )
 
-    eligible = [r for r in rows if (r["query_id"], r["doc_id"]) not in EXCLUDED]
-    if len(eligible) != EXPECTED_ELIGIBLE:
-        sys.exit(f"{len(eligible)} eligible, expected {EXPECTED_ELIGIBLE}")
+    applied = known if as_of else EXCLUDED
+    expected = EXPECTED_ELIGIBLE - len(EXCLUDED_AS_OF) if as_of else EXPECTED_ELIGIBLE
+    eligible = [r for r in rows if (r["query_id"], r["doc_id"]) not in applied]
+    if len(eligible) != expected:
+        sys.exit(f"{len(eligible)} eligible, expected {expected}")
 
     eligible.sort(key=lambda r: (r["query_id"], r["doc_id"]))
     return eligible, fields
@@ -265,8 +333,8 @@ def render(sample: list[dict], fields: list[str]) -> str:
     return buf.getvalue()
 
 
-def build(n: int) -> tuple[str, list[dict]]:
-    eligible, fields = load_eligible()
+def build(n: int, as_of: bool) -> tuple[str, list[dict]]:
+    eligible, fields = load_eligible(as_of)
     if n > len(eligible):
         sys.exit(f"asked for {n} of {len(eligible)} eligible")
     sample = permute(eligible)[:n]
@@ -274,18 +342,25 @@ def build(n: int) -> tuple[str, list[dict]]:
     drawn = {(r["query_id"], r["doc_id"]) for r in sample}
     if len(drawn) != n:
         sys.exit("duplicate pair in the draw")
-    if drawn & EXCLUDED:
-        sys.exit(f"excluded pair survived into the draw: {sorted(drawn & EXCLUDED)}")
+    applied = (EXCLUDED | EXCLUDED_AS_OF) if as_of else EXCLUDED
+    if drawn & applied:
+        sys.exit(f"excluded pair survived into the draw: {sorted(drawn & applied)}")
 
     return render(sample, fields), sample
 
 
-def report(sample: list[dict]) -> None:
+def report(sample: list[dict], as_of: bool) -> None:
     queries = sorted({r["query_id"] for r in sample})
+    # The pool figure follows which set was applied. Printing the draw-time
+    # number while sampling from the current one is the stale-description
+    # failure this file already fixed once, for the phase label and seed.
+    pool = EXPECTED_ELIGIBLE - len(EXCLUDED_AS_OF) if as_of else EXPECTED_ELIGIBLE
+    corrected = len(EXCLUDED) + (len(EXCLUDED_AS_OF) if as_of else 0)
+    basis = "current state" if as_of else "draw time"
     print(f"seed          : {SEED}")
     print(f"drawn         : {len(sample)} pairs")
     print(f"queries hit   : {len(queries)} of 50")
-    print(f"eligible pool : {EXPECTED_ELIGIBLE} ({PHASE_LABEL}, less {len(EXCLUDED)} corrected rows)")
+    print(f"eligible pool : {pool} ({PHASE_LABEL}, less {corrected} corrected rows, {basis})")
     print("first five    : " + ", ".join(f"{r['query_id']}/{r['doc_id']}" for r in sample[:5]))
     print(f"labels        : withheld by design -- see {SEED_FILE}")
 
@@ -299,12 +374,13 @@ def main() -> None:
     v.add_argument("-n", type=int, default=DEFAULT_N)
     args = ap.parse_args()
 
-    text, sample = build(args.n)
+    # A new draw reads current state; verify re-derives the draw that already ran.
+    text, sample = build(args.n, as_of=(args.cmd == "draw"))
 
     if args.cmd == "draw":
         OUT.write_text(text, encoding="utf-8")
         print(f"wrote {OUT.relative_to(REPO)}")
-        report(sample)
+        report(sample, as_of=True)
         return
 
     if not OUT.exists():
