@@ -67,6 +67,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 CORPUS_DIR = REPO_ROOT / "data" / "corpus"
 MANIFEST_PATH = REPO_ROOT / "manifests" / "corpus-manifest.json"
 QUERIES_PATH = REPO_ROOT / "suites" / "queries.jsonl"
+# Phase 1's judged pairs, committed at `a653aeb` on 2026-08-26 and unchanged since.
+# `verify` resolves this automatically for a dense pool -- see `resolve_exclude`.
+PHASE1_EXCLUDE = REPO_ROOT / "labels" / "phase1-labelled-pairs.jsonl"
 
 # BM25 Okapi parameters. Pinned, not tuned. These are the standard defaults;
 # changing either one changes which documents get labelled, which invalidates
@@ -152,6 +155,39 @@ def load_excluded_pairs(path: Path | None) -> set[tuple[str, str]]:
         record = json.loads(line)
         pairs.add((str(record["query_id"]), str(record["doc_id"])))
     return pairs
+
+
+def resolve_exclude(explicit: str | None, system: str) -> Path | None:
+    """Which exclusion set `verify` should use, given the committed pool's system.
+
+    An explicit `--exclude` always wins. Otherwise a **dense** pool defaults to
+    `PHASE1_EXCLUDE`, because the phase-2 pool was built over newly-surfaced
+    documents only (`docs/labelling-protocol.md` §4) and cannot be re-derived
+    without phase 1's judged pairs. A BM25 pool defaults to nothing: phase 1 was
+    pooled against the whole corpus and excludes no one.
+
+    Why this is a default rather than a lookup the caller does: before it, a bare
+    `verify --pool suites/pool-dense.json` failed with 197 discrepancies and a
+    digest mismatch, and the failure was *correct* -- the association between the
+    dense pool and its exclusion set lived only in whoever remembered to type the
+    flag. A check whose passing depends on an unwritten argument is a check that
+    reports a real failure for a reason unrelated to what it is testing.
+
+    Scoped to `verify` deliberately. `pool` still requires the flag: building a
+    pool is the act that decides what the exclusion set *is*, and defaulting it
+    there would let a pool be constructed against a set nobody named.
+    """
+    if explicit is not None:
+        return Path(explicit)
+    if system == "bm25":
+        return None
+    if not PHASE1_EXCLUDE.exists():
+        sys.exit(
+            f"exclude file not found: {PHASE1_EXCLUDE}\n"
+            f"  a dense pool cannot be re-derived without phase 1's judged pairs;\n"
+            f"  regenerate with `labels_to_exclude.py write`, or pass --exclude explicitly"
+        )
+    return PHASE1_EXCLUDE
 
 
 # --- scoring ----------------------------------------------------------------
@@ -508,9 +544,13 @@ def do_verify(args: argparse.Namespace) -> int:
 
     manifest = load_manifest()
     queries = load_queries(Path(args.queries))
-    excluded = load_excluded_pairs(Path(args.exclude) if args.exclude else None)
+    exclude_path = resolve_exclude(args.exclude, committed["system"])
+    excluded = load_excluded_pairs(exclude_path)
 
     print(f"Re-deriving {committed_path} from {args.queries} and the local corpus...")
+    if exclude_path is not None:
+        how = "explicit --exclude" if args.exclude is not None else "default for a dense pool"
+        print(f"  excluding {len(excluded)} pairs from {exclude_path} ({how})")
     store = _load_store(args, system=committed["system"])
     rebuilt = build_pool(
         queries, committed["system"], committed["params"]["depth"], excluded, manifest, store
@@ -587,7 +627,14 @@ def main() -> int:
     verify = sub.add_parser("verify", help="re-derive the pool and compare to the committed file")
     verify.add_argument("--queries", default=str(QUERIES_PATH), help="hand-written queries, JSONL")
     verify.add_argument("--pool", default="suites/pool-bm25.json", help="committed pool to check")
-    verify.add_argument("--exclude", default=None, help="already-labelled pairs to skip (JSONL)")
+    verify.add_argument(
+        "--exclude",
+        default=None,
+        help=(
+            "already-labelled pairs to skip (JSONL); defaults to "
+            "labels/phase1-labelled-pairs.jsonl for a dense pool, and to none for bm25"
+        ),
+    )
     verify.add_argument(
         "--embeddings",
         default=None,
