@@ -92,6 +92,20 @@ have widened silently as the amendment was adopted.  Part B therefore reports
 RAISED, PASSED and SKIPPED separately, and the skipped count PRINTS EVEN WHEN
 IT IS ZERO.  A coverage figure a reader has to infer from an absent line is the
 kind of quiet narrowing this script exists to avoid.
+
+There are TWO skip counts, not one, and both obey that rule as of 2026-09-22.
+A row is skipped either because its note is a sanctioned comprehension read, or
+because no parseable term list could be pulled from it at all -- a note in some
+other shape, or one whose term-list marker yielded nothing.  The second count
+was printed only when non-zero until 2026-09-22, so the rule this file argues
+for held for one of its own counters and not the other.  It was invisible
+exactly when the run was clean, which is when a reader is likeliest to read
+EXAMINED, RAISED and PASSED as though they accounted for everything.
+
+What neither count can do, stated so the fix is not read as more than it is:
+reporting the skipped rows makes the shrinking coverage VISIBLE.  It does not
+extend Part B's reach to them.  A skipped row is still evidence of nothing, and
+the heuristic still cannot judge a phrasing.
 """
 
 from __future__ import annotations
@@ -250,11 +264,15 @@ def main() -> int:
         # cosmetic rename would break them for no gain.
         print(f"  no alternative phrasing evidenced     : {len(raised)}")
         print(f"  alternative phrasing evidenced        : {len(passed)}")
-        # Printed unconditionally, zero included: a coverage number a reader has
-        # to infer from a missing line is the gap this split was made to close.
+        # BOTH skipped counts print unconditionally, zero included: a coverage
+        # number a reader has to infer from a missing line is the gap this split
+        # was made to close.  The second one was conditional until 2026-09-22,
+        # which meant the rule this script argues for held for one of its own two
+        # skip counters and not the other -- invisible precisely when the run was
+        # clean, which is when a reader is most likely to read the totals as
+        # coverage.
         print(f"  skipped (comprehension-read, not checked) : {len(skipped)}")
-        if other:
-            print(f"  skipped (no parseable term list)      : {len(other)}")
+        print(f"  skipped, no term list                     : {len(other)}")
         for r, terms in raised:
             print(f"    RAISED   {r['query_id']}/{r['doc_id']}  terms={', '.join(terms)}")
         for r in skipped:
