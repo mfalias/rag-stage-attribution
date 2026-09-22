@@ -37,6 +37,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import io
 import subprocess
 import sys
 from pathlib import Path
@@ -49,27 +50,61 @@ from draw_agreement_sample import SHEET_BY_PHASE, logged_exclusions  # noqa: E40
 
 REPO = Path(__file__).resolve().parent.parent
 
-BLIND = REPO / "labels" / "agreement-check-sheet.csv"
-PHASE1 = REPO / "labels" / "labelling-sheet-bm25.csv"
-REJUDGE = REPO / "labels" / "agreement-check-phase1-rejudge.csv"
-JOIN = REPO / "labels" / "agreement-check-phase1-join.csv"
+# Shape A, ruled 2026-09-16 in the vault's decisions/portfolio.md: one literal
+# value per phase, selected by PHASE, rather than a --phase argument. That
+# ruling split EXCLUDED_BY_PHASE alone, because phase 2's draw had not run and
+# the rest described a draw that had. It has since run, at 7bc1262, so the
+# remaining constants are split here on the same pattern (MF, 2026-09-22).
+PHASE = "phase2"
+
+BLIND_BY_PHASE = {
+    "phase1": REPO / "labels" / "agreement-check-sheet.csv",
+    "phase2": REPO / "labels" / "agreement-check-phase2-sheet.csv",
+}
+SOURCE_BY_PHASE = {
+    "phase1": REPO / "labels" / "labelling-sheet-bm25.csv",
+    "phase2": REPO / "labels" / "labelling-sheet-dense.csv",
+}
+REJUDGE_BY_PHASE = {
+    "phase1": REPO / "labels" / "agreement-check-phase1-rejudge.csv",
+    # Phase 2 wrote its re-judgements back into the drawn sheet rather than into
+    # a file of its own. Ruled to satisfy section 7 by MF, 2026-09-22, read
+    # narrowly: the rule bars writing to labels/labelling-sheet-*.csv and this
+    # is not one of those; "Phase 1 did both" records what phase 1 did, not a
+    # shape every phase must take. So BLIND and REJUDGE are one path here, read
+    # at two commits -- see BLIND_FROM_GIT_BY_PHASE.
+    "phase2": REPO / "labels" / "agreement-check-phase2-sheet.csv",
+}
+JOIN_BY_PHASE = {
+    "phase1": REPO / "labels" / "agreement-check-phase1-join.csv",
+    "phase2": REPO / "labels" / "agreement-check-phase2-join.csv",
+}
 
 # scripts/draw_agreement_sample.py, DEFAULT_N. The drawn size, not a floor to
 # fall back to: the join must produce exactly this many rows or nothing.
-EXPECTED_PAIRS = 30
+EXPECTED_PAIRS_BY_PHASE = {"phase1": 30, "phase2": 30}
 
-# The commit the draw was taken at. The originals joined here must be the
-# originals the draw was taken from; if the source sheet has moved since, they
-# are not. Phase 2 needs its own pair of constants, not an edit to these.
-DRAW_COMMIT = "70837c2"
-SOURCE_SHEET_AT_DRAW = "labels/labelling-sheet-bm25.csv"
+# The commit each draw was taken at. The originals joined here must be the
+# originals that draw was taken from; if the source sheet has moved since, they
+# are not.
+DRAW_COMMIT_BY_PHASE = {"phase1": "70837c2", "phase2": "7bc1262"}
+SOURCE_SHEET_AT_DRAW_BY_PHASE = {
+    "phase1": "labels/labelling-sheet-bm25.csv",
+    "phase2": "labels/labelling-sheet-dense.csv",
+}
 
-# Shape A, ruled 2026-09-16 in the vault's decisions/portfolio.md: one literal
-# exclusion set per sheet. Only this constant is split -- BLIND, PHASE1,
-# REJUDGE, JOIN, DRAW_COMMIT, SOURCE_SHEET_AT_DRAW and EXPECTED_PAIRS above all
-# describe phase 1's draw, which has run; phase 2's draw has not, and they get
-# their own values when it does rather than an edit to these.
-PHASE = "phase1"
+# Where the blind state is read from. Phase 1's blind sheet is a separate file
+# and is still blind on disk, so the working tree answers the question. Phase 2's
+# blind sheet and re-judge file are one path, so its blind state exists nowhere
+# on disk and is read from the object database at the draw commit -- never by
+# moving the working tree.
+BLIND_FROM_GIT_BY_PHASE = {"phase1": False, "phase2": True}
+BLIND_PATH_AT_DRAW_BY_PHASE = {
+    "phase1": "labels/agreement-check-sheet.csv",
+    "phase2": "labels/agreement-check-phase2-sheet.csv",
+}
+
+PHASE_LABEL_BY_PHASE = {"phase1": "PHASE 1", "phase2": "PHASE 2"}
 
 # docs/label-corrections.md, "Excluded from the §7 agreement-check draw".
 # The log's eleven distinct pairs resolve to four in bm25 and seven in dense,
@@ -99,6 +134,16 @@ EXCLUDED_BY_PHASE = {
     ),
 }
 
+BLIND = BLIND_BY_PHASE[PHASE]
+SOURCE = SOURCE_BY_PHASE[PHASE]
+REJUDGE = REJUDGE_BY_PHASE[PHASE]
+JOIN = JOIN_BY_PHASE[PHASE]
+EXPECTED_PAIRS = EXPECTED_PAIRS_BY_PHASE[PHASE]
+DRAW_COMMIT = DRAW_COMMIT_BY_PHASE[PHASE]
+SOURCE_SHEET_AT_DRAW = SOURCE_SHEET_AT_DRAW_BY_PHASE[PHASE]
+BLIND_FROM_GIT = BLIND_FROM_GIT_BY_PHASE[PHASE]
+BLIND_PATH_AT_DRAW = BLIND_PATH_AT_DRAW_BY_PHASE[PHASE]
+PHASE_LABEL = PHASE_LABEL_BY_PHASE[PHASE]
 EXCLUDED = EXCLUDED_BY_PHASE[PHASE]
 
 VALID_LABELS = frozenset({"0", "1", "2"})
@@ -147,17 +192,42 @@ def assert_excluded_matches_log() -> None:
         )
 
 
+def validate_rows(rows: list[dict], label: str) -> list[dict]:
+    """The shape every sheet read here must have, wherever it was read from."""
+    if not rows:
+        die(f"{label} has no data rows")
+    for required in ("query_id", "doc_id", "label"):
+        if required not in rows[0]:
+            die(f"{label} has no '{required}' column")
+    return rows
+
+
 def read_rows(path: Path) -> list[dict]:
     if not path.exists():
         die(f"{path.relative_to(REPO)} does not exist")
     with path.open(encoding="utf-8", newline="") as fh:
         rows = list(csv.DictReader(fh))
-    if not rows:
-        die(f"{path.relative_to(REPO)} has no data rows")
-    for required in ("query_id", "doc_id", "label"):
-        if required not in rows[0]:
-            die(f"{path.relative_to(REPO)} has no '{required}' column")
-    return rows
+    return validate_rows(rows, str(path.relative_to(REPO)))
+
+
+def read_rows_at(ref: str, relpath: str) -> list[dict]:
+    """The same read, against the object database rather than the working tree.
+
+    Phase 2 wrote its re-judgements back into the drawn sheet, so that sheet's
+    blind state is on disk nowhere -- it exists only at the draw commit. The
+    vault's rule is that a history question is answered from the object
+    database, never by mutating the working tree, so this reads the blob and
+    parses it in memory. Fails closed.
+    """
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(REPO), "show", f"{ref}:{relpath}"],
+            capture_output=True, text=True, check=True,
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        die(f"cannot read {relpath} at {ref} from the object database: {exc}")
+    rows = list(csv.DictReader(io.StringIO(out.stdout)))
+    return validate_rows(rows, f"{relpath} at {ref}")
 
 
 def key_of(row: dict) -> tuple[str, str]:
@@ -165,9 +235,13 @@ def key_of(row: dict) -> tuple[str, str]:
     return (row["query_id"].strip(), row["doc_id"].strip())
 
 
-def index_unique(rows: list[dict], path: Path) -> dict[tuple[str, str], dict]:
+def index_unique(rows: list[dict], label: str) -> dict[tuple[str, str], dict]:
     """Index by join key, refusing duplicates. A duplicated key makes the join
-    ambiguous, and picking either row would be a silent choice."""
+    ambiguous, and picking either row would be a silent choice.
+
+    `label` names where the rows came from, which is not always a working-tree
+    path: phase 2's blind rows are read at a commit.
+    """
     seen: dict[tuple[str, str], dict] = {}
     dupes: list[tuple[str, str]] = []
     for row in rows:
@@ -178,19 +252,19 @@ def index_unique(rows: list[dict], path: Path) -> dict[tuple[str, str], dict]:
             seen[k] = row
     if dupes:
         listed = ", ".join(f"{q}/{d}" for q, d in sorted(set(dupes)))
-        die(f"{path.relative_to(REPO)} has duplicate join keys: {listed}")
+        die(f"{label} has duplicate join keys: {listed}")
     return seen
 
 
-def label_of(row: dict, key: tuple[str, str], path: Path) -> str:
+def label_of(row: dict, key: tuple[str, str], label: str) -> str:
     """Exactly one of 0, 1, 2. Empty is malformed, not missing-and-skippable."""
     raw = row.get("label")
     value = "" if raw is None else raw.strip()
     if value == "":
-        die(f"{path.relative_to(REPO)}: {key[0]}/{key[1]} has an empty label cell")
+        die(f"{label}: {key[0]}/{key[1]} has an empty label cell")
     if value not in VALID_LABELS:
         die(
-            f"{path.relative_to(REPO)}: {key[0]}/{key[1]} has label {value!r}, "
+            f"{label}: {key[0]}/{key[1]} has label {value!r}, "
             f"not one of {sorted(VALID_LABELS)}"
         )
     return value
@@ -226,7 +300,7 @@ def git_hash_working(path: Path) -> str:
 
 
 def assert_source_unmoved() -> None:
-    """The phase-1 sheet carries no protection equivalent to the blind sheet's.
+    """The source sheet carries no protection equivalent to the blind sheet's.
 
     Nothing stops it being edited after the draw, and if it has been, the
     originals joined here are not the originals that were drawn. This compares
@@ -234,7 +308,7 @@ def assert_source_unmoved() -> None:
     difference.
     """
     at_draw = git_blob(DRAW_COMMIT, SOURCE_SHEET_AT_DRAW)
-    now = git_hash_working(PHASE1)
+    now = git_hash_working(SOURCE)
     if at_draw != now:
         die(
             f"{SOURCE_SHEET_AT_DRAW} has moved since the draw at {DRAW_COMMIT}.\n"
@@ -258,16 +332,32 @@ def do_join() -> None:
             f"committed; delete it deliberately if it must be rebuilt."
         )
 
-    blind_rows = read_rows(BLIND)
-    blind = index_unique(blind_rows, BLIND)
+    # Two paths, one question: was the sheet blind when it was drawn?
+    #
+    # Phase 1's blind sheet is a separate file that was never written to, so the
+    # working tree still answers it. Phase 2's blind sheet and re-judge file are
+    # one path, so on disk it carries thirty labels and the working tree cannot
+    # answer it at all; the blind state is read at the draw commit instead. The
+    # guard below is the same guard either way -- only where its rows come from
+    # differs, and phase 1's path is unchanged.
+    if BLIND_FROM_GIT:
+        blind_source = f"{BLIND_PATH_AT_DRAW} at {DRAW_COMMIT}"
+        blind_rows = read_rows_at(DRAW_COMMIT, BLIND_PATH_AT_DRAW)
+    else:
+        blind_source = str(BLIND.relative_to(REPO))
+        blind_rows = read_rows(BLIND)
+    blind = index_unique(blind_rows, blind_source)
 
-    # The blind must still be intact at join time. A populated label here means
-    # the sheet was written to after the draw, and the draw's blindness claim
-    # no longer holds.
+    # The blind must have been intact at draw time. A populated label here means
+    # the sheet was written to before the draw, and the draw's blindness claim
+    # does not hold.
     populated = [k for k, r in blind.items() if (r.get("label") or "").strip() != ""]
     if populated:
         listed = ", ".join(f"{q}/{d}" for q, d in sorted(populated))
-        die(f"blind sheet carries {len(populated)} populated label cell(s): {listed}")
+        die(
+            f"blind sheet ({blind_source}) carries {len(populated)} populated "
+            f"label cell(s): {listed}"
+        )
 
     if len(blind) != EXPECTED_PAIRS:
         die(f"blind sheet has {len(blind)} pairs, expected {EXPECTED_PAIRS}")
@@ -279,17 +369,19 @@ def do_join() -> None:
         listed = ", ".join(f"{q}/{d}" for q, d in smuggled)
         die(f"excluded pair present in the draw: {listed}")
 
-    phase1 = index_unique(read_rows(PHASE1), PHASE1)
-    rejudge = index_unique(read_rows(REJUDGE), REJUDGE)
+    source_label = str(SOURCE.relative_to(REPO))
+    rejudge_label = str(REJUDGE.relative_to(REPO))
+    source = index_unique(read_rows(SOURCE), source_label)
+    rejudge = index_unique(read_rows(REJUDGE), rejudge_label)
 
-    missing_p1 = sorted(set(blind) - set(phase1))
+    missing_src = sorted(set(blind) - set(source))
     missing_rj = sorted(set(blind) - set(rejudge))
-    if missing_p1 or missing_rj:
+    if missing_src or missing_rj:
         parts = []
-        if missing_p1:
+        if missing_src:
             parts.append(
-                f"{len(missing_p1)} not in {PHASE1.name}: "
-                + ", ".join(f"{q}/{d}" for q, d in missing_p1)
+                f"{len(missing_src)} not in {SOURCE.name}: "
+                + ", ".join(f"{q}/{d}" for q, d in missing_src)
             )
         if missing_rj:
             parts.append(
@@ -309,8 +401,8 @@ def do_join() -> None:
             {
                 "query_id": key[0],
                 "doc_id": key[1],
-                "label_original": label_of(phase1[key], key, PHASE1),
-                "label_rejudge": label_of(rejudge[key], key, REJUDGE),
+                "label_original": label_of(source[key], key, source_label),
+                "label_rejudge": label_of(rejudge[key], key, rejudge_label),
             }
         )
 
@@ -323,10 +415,16 @@ def do_join() -> None:
         writer.writerows(out)
 
     print(f"wrote {JOIN.relative_to(REPO)}")
+    print(f"phase           : {PHASE_LABEL}")
     print(f"rows            : {len(out)} of {EXPECTED_PAIRS} drawn")
-    print(f"source pinned    : {SOURCE_SHEET_AT_DRAW} unmoved since {DRAW_COMMIT}")
+    print(f"source pinned   : {SOURCE_SHEET_AT_DRAW} unmoved since {DRAW_COMMIT}")
+    print(f"blind state read: {blind_source}")
     print("inputs, sha256 over the bytes on disk:")
-    for path in (BLIND, PHASE1, REJUDGE):
+    seen_paths: list[Path] = []
+    for path in (BLIND, SOURCE, REJUDGE):
+        if path in seen_paths:
+            continue
+        seen_paths.append(path)
         print(f"  {path.relative_to(REPO)} : {sha256(path)}")
     print(f"output          : {sha256(JOIN)}")
     print("nothing derived: the artefact carries the two labels and the keys only.")
@@ -369,12 +467,12 @@ def do_figures() -> None:
         if collapse(r["label_original"].strip()) == collapse(r["label_rejudge"].strip())
     )
 
-    print("section 7 agreement check -- PHASE 1")
+    print(f"section 7 agreement check -- {PHASE_LABEL}")
     print(f"source          : {JOIN.relative_to(REPO)} (sha256 {sha256(JOIN)})")
     print(f"pairs           : {n}")
     print(f"exact agreement           : {exact}/{n} = {exact / n:.4f}")
     print(f"collapsed {{1,2}} agreement : {collapsed}/{n} = {collapsed / n:.4f}")
-    print("intra-rater. Phase 1. No threshold applies -- section 7 sets none.")
+    print(f"intra-rater. {PHASE_LABEL.title()}. No threshold applies -- section 7 sets none.")
 
 
 def main() -> None:
