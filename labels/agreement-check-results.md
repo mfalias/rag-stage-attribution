@@ -46,12 +46,23 @@ So the gap between 0.6000 and 0.7667 is not purely what §7 reads a gap as meani
 it is the protocol change between the first judgement and the second. A reader comparing
 the two figures should not treat the narrowing as cancelling out between them.
 
-## Phase 2 — not yet drawn
+## Phase 2 — ~~not yet drawn~~ drawn and re-judged, not yet scored
 
-**There are two figures here today, not four.** The phase-2 draw has not run and cannot
-run yet. The vault's `decisions/portfolio.md`, 2026-09-11 entry fixes it as *"not earlier
-than 2026-09-18 10:04:32 +0800"*, and the same entry *"leaves the phase-2 eligible pool at
-**493 of 500**"* after seven q001 rows were excluded.
+**There are two figures here today, not four.** The phase-2 draw ~~has not run and cannot
+run yet~~ ran at `7bc1262` and its thirty rows were re-judged at `d11c7f4`, both on
+2026-09-21; **neither figure is computed**, because no join and no scoring run have
+happened. The vault's `decisions/portfolio.md`, 2026-09-11 entry fixed the draw as *"not
+earlier than 2026-09-18 10:04:32 +0800"*, a bound that had cleared three days before it
+ran, and the same entry *"leaves the phase-2 eligible pool at **493 of 500**"* after seven
+q001 rows were excluded.
+
+*(Corrected 2026-09-22: the heading and the "cannot run yet" sentence were true when
+written at `170df84` on 2026-09-12 and were falsified by `7bc1262` and `d11c7f4` on
+2026-09-21. Both are current-state claims in a standing file, so they are corrected rather
+than annotated, on this repo's own 2026-09-14 precedent in `CLAUDE.md`. The 2026-09-11
+timing bound is put in the past tense rather than cut — it is why the draw could not have
+run earlier, which is still true. This file's opening sentence is unchanged: phase 2's two
+figures still do not exist.)*
 
 This is stated rather than left as an empty heading. A missing figure and a figure nobody
 has got round to writing look the same in a file with a placeholder in it.
