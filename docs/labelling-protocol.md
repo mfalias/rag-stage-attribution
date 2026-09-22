@@ -801,6 +801,35 @@ paragraph says no threshold does, and that is unchanged.*
 corrected in `docs/label-corrections.md` with the date, the old label, the new
 one and the reason — never silently, and never because it improved a number.
 
+### Reading the frozen labels: corrections are an override layer, never a re-freeze
+
+*Added 2026-09-22, on MF's ruling (the vault's `decisions/portfolio.md`).*
+
+**`labels/relevance-labels.jsonl` is never rewritten to absorb a correction.** It was
+frozen at `d9d3429` on 2026-09-22 and stays byte-identical to that state. A correction
+logged after the freeze does **not** move it.
+
+**So every downstream reader of the frozen labels must apply
+[`label-corrections.md`](label-corrections.md) as an override layer on top of the file.**
+That means Now #2's retrieval scoring and Now #3's attribution, neither of which is built
+yet — this is written before they exist so it is a requirement they are designed against
+rather than a repair made once a number has been computed the wrong way. It is the same
+pattern corrections take everywhere else here: the original record stands, the correction
+sits beside it, and the reader composes the two.
+
+**This creates a known and expected divergence.** For any pair later corrected, the frozen
+file and the current corrected understanding **disagree**, and reading the frozen file alone
+gives the superseded grade. **That is by design and is not a defect.** The frozen file
+answers *what was judged, when the set was frozen*; the corrections file answers *what is
+believed now*. Collapsing them would destroy the first answer, which is the one §7's
+agreement figures and every provenance claim in this project rest on.
+
+**Re-freezing must never silently resolve it.** If the set is ever re-frozen — which §6
+does not provide for — that is a deliberate act needing its own ruling, its own record and
+its own hash, and it must say which corrections it absorbed and from what date. A re-freeze
+that quietly makes the divergence disappear would erase the evidence that any label ever
+moved, which is precisely what the correction conventions in §10 exist to prevent.
+
 ## 7. The agreement check
 
 **≥30 pairs re-labelled**, per Now #1's criterion — **the floor applies to each draw,

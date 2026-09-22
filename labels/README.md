@@ -83,6 +83,16 @@ hold 334. Row counts are stated here so the next reader does not rediscover it.
   the two sheets by `freeze_suites.py verify`, which also recomputes each suite's
   membership hash.*
 
+  ***Read it with `../docs/label-corrections.md` applied on top, never alone.*** *The
+  frozen file is not rewritten when a label is later corrected — it stays byte-identical
+  to `d9d3429` — so **any pair corrected after the freeze reads at its superseded grade
+  here**. That divergence is by design, not a defect: this file answers what was judged
+  at the freeze, and the corrections file answers what is believed now. The standing
+  requirement is in [`../docs/labelling-protocol.md`](../docs/labelling-protocol.md) §6
+  under* Reading the frozen labels*, and it binds Now #2 and Now #3, neither of which is
+  built yet. **Three pairs already diverge as of 2026-09-22** — q042's `2024-05400`,
+  `2024-00872` and `2024-00763`, each frozen at 2 and corrected to 1.*
+
   *This entry registers one file. **It does not close the nine agreement-check
   files this table still omits** — that gap is tracked separately and is untouched
   here.*

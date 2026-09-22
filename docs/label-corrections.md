@@ -144,3 +144,62 @@ exclusions index `labels/labelling-sheet-bm25.csv` and are unaffected; the two
 pools share no pair. **Neither list is in code** —
 `scripts/draw_agreement_sample.py`'s `EXCLUDED` constant carries the phase-1
 four only, and a phase-2 draw needs its own.
+
+---
+
+## 2026-09-22
+
+Three q042 rows re-judged **2 → 1** on doubt A, ruled by MF on 2026-09-22: **a proposed
+rule does not satisfy "enforced"**. q042 asks *"What are the primary safety regulations
+and certification standards enforced by the FAA?"*, and a PRORULE describes what the FAA
+**proposes**, not what it enforces. The grade falls to 1 under §3's scale — *"On-topic and
+bearing on the query, but a reader could not answer from this document alone … a related
+action"* — and under §3's rule 5, a reader could not stop at a proposal.
+
+**The ground is the document's status, not its component coverage.** This is worth stating
+because two of the three would also fail §3c's component test, and the third would not; the
+ruling reaches all three the same way regardless.
+
+- **q042, doc `2024-05400` (labelling-sheet-dense.csv line 420): 2 → 1.** PRORULE,
+  *Disclosure of Safety Critical Information*. **Both components are addressed** — type
+  certificates and the Aircraft Certification, Safety, and Accountability Act of 2020 — so
+  §3c is satisfied here and doubt A alone moves the row. Its passage says the FAA
+  *"proposed"* the requirement.
+- **q042, doc `2024-00872` (labelling-sheet-dense.csv line 421): 2 → 1.** PRORULE,
+  *Falsification, Reproduction, Alteration, Omission, or Incorrect Statements*. Moves on
+  doubt A; **also fails §3c** on the strict two-component read, its passage reaching
+  certificates only through *"certificate action or civil penalty action"*, which is
+  enforcement against holders rather than a certification standard.
+- **q042, doc `2024-00763` (labelling-sheet-dense.csv line 414): 2 → 1.** PRORULE,
+  *Inspection Programs for Single-Engine Turbine-Powered Airplanes and Unmanned Aircraft*.
+  Moves on doubt A; **also fails §3c**, its passage addressing maintenance regulations and
+  reporting requirements with no certification standard present.
+
+**§3c's subset question is NOT the ground for any of these and was not ruled.** Whether
+q042's two components stand in the q015 subset relation was left open on 2026-09-22 and is
+not needed: doubt A decides all three on its own.
+
+**The sheet's `label` column still reads 2 for all three, deliberately.** It is not edited,
+on item 30's no-backfill pattern — the historical label is what was judged on 2026-09-09,
+and this file is where the correction lives. Each row's `write_up` field states both grades
+and points here.
+
+**`labels/relevance-labels.jsonl` is not re-frozen**, and these three pairs therefore read
+at **2** in the frozen set against **1** here. That divergence is expected and is specified
+in [`labelling-protocol.md`](labelling-protocol.md) §6, *Reading the frozen labels*: every
+downstream reader applies this file as an override layer.
+
+### Excluded from the §7 agreement-check draw — phase-2 sheet
+
+**All three rows above are ineligible for the phase-2 ≥30-pair agreement-check sample**,
+joining the list under this file's standing rule that any entry joins it unless the entry
+says otherwise. The reasoning is the same as the eleven before them: the original label was
+necessarily visible when these were corrected, so a blind re-judge would measure recall of
+the correction rather than independent agreement.
+
+**The phase-2 exclusion list is now ten of 500 eligible at 490**, up from the seven q001
+rows that left it at 493. **The phase-2 draw of 2026-09-21 has already run** against the
+493-row pool at `7bc1262`, so this does not change that draw or the figures computed from
+it at `6874681`; it binds any future phase-2 draw. **Neither list is in code** —
+`scripts/draw_agreement_sample.py`'s phase-2 `EXCLUDED` constant carries the seven q001
+rows only, and these three are not in it.
