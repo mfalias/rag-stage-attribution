@@ -632,6 +632,58 @@ document is within the query's scope.
 under §2. The level read is a reading of an already-committed query against a
 document, not a judgement about the label.
 
+### Silence no longer records a clear reading — an explicit note is required
+
+*Added 2026-09-22, on MF's ruling (the vault's `decisions/portfolio.md`). **In force
+from the next batch labelled after this date; not retroactive.** Nothing in q001–q044
+is re-noted, and the reading of that stretch's empty `notes` fields is stipulated in
+that entry rather than discovered here.*
+
+The rule above requires an unclear reading to be stated in `notes`. It left the
+clear case silent, so an empty `notes` field on a grade-2 row carried **two
+meanings that cannot be told apart**: *the reading was clear*, and *the reading
+was never asked*. All 31 grade-2 rows in q001–q044 carry an empty `notes`, and
+nothing in the sheet distinguishes which of the two each one is.
+
+**So a grade-2 row now records its reading either way.** Where the reading is
+unclear, the existing rule applies unchanged — say so in `notes`, label under §3's
+rule 6. Where it is clear, `notes` carries **`Reading: clear`**, optionally with
+the component read that was taken.
+
+**This is the same failure the level-read rule above names**, and the fix is the
+same one: *"A statement made only when something turns on it is a statement whose
+absence is ambiguous."* A field that is empty for two opposite reasons measures
+neither.
+
+**It does not reach the label.** Recording that a reading was clear is not a
+second judgement of the row, and a row whose note says `Reading: clear` is not
+thereby better evidenced than one judged before this rule existed. What changes is
+that the next reader can tell silence from clarity.
+
+### Every grade-2 label gets a write-up
+
+*Added 2026-09-22, on MF's ruling (the vault's `decisions/portfolio.md`), as a
+**standing rule going forward**. Whether the five q029 and q042 rows that prompted
+it are written up retrospectively is a separate question, open at the time this was
+written.*
+
+**Every row labelled 2 gets a per-query write-up recording the component read, the
+level, and the evidence.** Not only the rows that raise a question.
+
+The rule exists because the alternative could not be audited. `q029` and `q042`
+carry one and four grade-2 rows respectively, and **neither query is named anywhere
+in the vault** — their batch records state a grade-2 count and name no query
+(`daily/2026-09-07.md`, `daily/2026-09-09.md`). The rows exist, their
+`answering_passage` cells exist, and no reasoning survives. A write-up owed only
+where something seemed worth saying is a write-up whose absence proves nothing:
+it reads identically whether the pass found the row straightforward or never
+considered it.
+
+**Distinct from the `notes` rule above.** That governs a field in the sheet and is
+the labeller's. This governs the evidence pass's own record, and is owed per query
+carrying a grade 2, wherever those passes are written up.
+
+
 ## 4. How candidates are chosen — two phases, declared before either runs
 
 The corpus holds 6,835 documents. Exhaustive judgement is unreachable by hand,
