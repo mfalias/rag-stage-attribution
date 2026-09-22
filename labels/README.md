@@ -33,6 +33,26 @@ hold 334. Row counts are stated here so the next reader does not rediscover it.
   named anyway, because the population question this table exists to answer is
   the one a reader asks about the pools too.*
 
+- *2026-09-22: §6's freeze added `relevance-labels.jsonl`, which this table also
+  does not list. Rows as it would read:*
+
+  | File | Rows | Population | Written by |
+  |---|---|---|---|
+  | `relevance-labels.jsonl` | 1,000 | **every judged pair, both phases** — the union of the two labelling sheets, ids and labels only | `freeze_suites.py freeze` |
+
+  *It is the only file here whose population is both pools combined, which is the
+  point of it: it is the frozen relevance set §6 step 1 names. Label distribution
+  `{0: 543, 1: 359, 2: 98}`. **Label-0 rows are carried explicitly** so that a pair
+  judged irrelevant and a pair never judged do not read the same way. It carries
+  no `answering_passage` and no `notes` — those stay in the sheets, and
+  `docs/corpus-licence.md` records why that distinction matters. Rebuildable from
+  the two sheets by `freeze_suites.py verify`, which also recomputes each suite's
+  membership hash.*
+
+  *This entry registers one file. **It does not close the nine agreement-check
+  files this table still omits** — that gap is tracked separately and is untouched
+  here.*
+
 **The two document-level files are not interchangeable.** `doc-lengths.csv` exists
 to make labelling protocol §3a's over-5,000-words threshold exact for the rows a
 labeller actually sees, so its population is the pool. `doc-token-counts.csv`

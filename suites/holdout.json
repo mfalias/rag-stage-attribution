@@ -1,0 +1,27 @@
+{
+  "suite": "holdout",
+  "n_queries": 15,
+  "seed": 20260922,
+  "split_by": "query",
+  "stratified_on": "presence of at least one label-2 document",
+  "content_hash": "7f1bff0babd0d0741f7b038b6bcbd4b729fbdeb4de08c46951c3f1a65b1c8f1a",
+  "content_hash_algorithm": "sha256 of the sorted query_ids, newline-joined, one trailing newline, UTF-8",
+  "note": "Never touched during tuning. Every use is logged with date and reason in docs/holdout-log.md.",
+  "query_ids": [
+    "q003",
+    "q004",
+    "q007",
+    "q018",
+    "q019",
+    "q021",
+    "q022",
+    "q024",
+    "q032",
+    "q037",
+    "q044",
+    "q045",
+    "q047",
+    "q049",
+    "q050"
+  ]
+}
