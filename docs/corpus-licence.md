@@ -48,9 +48,27 @@ would be revisited.
 ## Redistribution
 
 **The corpus is not redistributed by this repository.** `data/` is gitignored;
-only `manifests/corpus-manifest.json` — checksums and metadata — is tracked.
-Anyone reproducing the corpus fetches it from govinfo directly using the
-committed script.
+~~only `manifests/corpus-manifest.json` — checksums and metadata — is tracked~~
+`manifests/corpus-manifest.json` — checksums and metadata — is tracked, and so
+are 98 short answering passages quoted from corpus documents. Anyone reproducing
+the corpus fetches it from govinfo directly using the committed script.
+
+*(Corrected 2026-09-22: the struck clause was written before any labelling sheet
+existed and stopped being true once one did. **Answering passages for label-2 rows
+are intentionally tracked**, in `../labels/labelling-sheet-bm25.csv` (51 passages,
+118–984 characters) and `../labels/labelling-sheet-dense.csv` (47 passages, 62–1,288
+characters) — 98 in all, and in both sheets the set of rows carrying a passage is
+exactly the set labelled 2. This is a deliberate practice, required by
+[`labelling-protocol.md`](labelling-protocol.md) §3, which obliges every label of 2
+to record the passage that answers the query; a grade-2 judgement nobody can check
+against its own evidence is an assertion. The tracking began at `24749da`
+(2026-08-12) for the phase-1 sheet and `25a1123` (2026-08-27) for the phase-2 sheet.
+**It is distinct from redistributing the corpus, which has not happened and is not
+planned**: `data/` remains gitignored, no document is tracked whole, and the 98
+passages are quotations selected as evidence rather than a copy of the source. The
+heading claim above is therefore kept, not struck. The third-party-prose limit in
+the section above is unchanged and applies to these passages as it does to the
+corpus.)*
 
 This keeps the repository's own licence story simple: it holds work authored
 here, plus checksums of material fetched from elsewhere.

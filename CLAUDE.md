@@ -18,9 +18,21 @@ a model, or taken from an existing benchmark's query set. Three independent
 reasons:
 
 - **Licence.** The corpus is gitignored and the relevance set commits an ID list,
-  not document text — so this repository never redistributes corpus content. A
-  query lifted from a document is the one corpus-derived thing that *would* be
-  committed.
+  not document text — so this repository never redistributes ~~corpus content~~
+  the corpus. A query lifted from a document is the one corpus-derived thing that
+  *would* be committed.
+
+  *(Corrected 2026-09-22: "corpus content" read wider than the practice. The
+  relevance set `labels/relevance-labels.jsonl` does commit ids and labels only.
+  But **98 answering passages for label-2 rows are intentionally tracked** in
+  `labels/labelling-sheet-bm25.csv` and `labels/labelling-sheet-dense.csv`, from
+  `24749da` (2026-08-12) and `25a1123` (2026-08-27), because
+  [docs/labelling-protocol.md](docs/labelling-protocol.md) §3 requires every label
+  of 2 to record its answering passage. Those are corpus content by any plain
+  reading, so the sentence was false as written. **The corpus itself remains
+  untracked and unredistributed** — that is the claim, and it holds. This bullet's
+  reason for the hand-written-query rule is untouched: a lifted query would still
+  be the one corpus-derived thing committed *into the query set*.)*
 - **Measurement.** A query lifted from a document is a query that document is
   guaranteed to answer. It manufactures the relevance judgement the labelling
   protocol is supposed to make independently, and inflates recall@k by
@@ -91,6 +103,18 @@ is a fabricated number.
 
 - The corpus is never tracked. `data/` is gitignored; the manifest is the record.
 - Private during build, public at ship, with the same pre-flight projects 1–3
-  used: no secrets in any historical blob, no absolute paths, no corpus paths
-  ever tracked.
+  used: no secrets in any historical blob, no absolute paths, ~~no corpus paths
+  ever tracked~~ and corpus paths tracked only as the relative `data/corpus/<id>.txt`
+  locators the labelling sheets carry.
+
+  *(Corrected 2026-09-22: this pre-flight item was already unmet when written.
+  Relative `data/corpus/` paths are tracked in six files — `labels/labelling-sheet-bm25.csv`
+  and `labels/labelling-sheet-dense.csv` (500 rows each), the three agreement-check
+  sheets (30 each), and `scripts/pool_candidates.py` (1, in code) — the earliest from
+  `24749da` (2026-08-12). They are **relative repository-shaped paths, not absolute
+  ones**, so the "no absolute paths" item beside this is unaffected and still holds.
+  Left in place rather than stripped: the sheets need a locator a reader can resolve
+  after fetching the corpus, and a path naming a gitignored file discloses nothing the
+  manifest does not already list. What was wrong was the pre-flight claiming a property
+  the repository had not had since its second month.)*
 - Code is Apache-2.0.
