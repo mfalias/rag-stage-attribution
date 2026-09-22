@@ -236,6 +236,12 @@ def main() -> int:
     skipped: list[dict] = []
     malformed: list[dict] = []
     other: list[dict] = []
+    # Decisive, unlike the rest of Part B. A row falling in no bucket is not an
+    # advisory judgement about a label -- it means the coverage numbers printed
+    # above are false. A reconciliation that printed a failure and still exited 0
+    # would be a check that cannot fail, which is the shape this script exists to
+    # avoid reproducing.
+    reconciliation_failed = False
     if not args.presence_only:
         print()
         print("Part B — search-term-bias sub-rule (ADVISORY: raises, does not decide)")
@@ -273,6 +279,18 @@ def main() -> int:
         # coverage.
         print(f"  skipped (comprehension-read, not checked) : {len(skipped)}")
         print(f"  skipped, no term list                     : {len(other)}")
+        # The four buckets are disjoint and exhaustive over the examined rows, so
+        # this is arithmetic the reader should not have to do by hand -- the point
+        # of splitting the counts is lost if recombining them is still an exercise.
+        accounted = len(raised) + len(passed) + len(skipped) + len(other)
+        print(
+            f"  accounted for                             : "
+            f"{len(raised)} + {len(passed)} + {len(skipped)} + {len(other)} = {accounted}"
+            f" of {checked}"
+        )
+        if accounted != checked:
+            reconciliation_failed = True
+            print(f"    UNACCOUNTED  {checked - accounted} examined row(s) fall in no bucket")
         for r, terms in raised:
             print(f"    RAISED   {r['query_id']}/{r['doc_id']}  terms={', '.join(terms)}")
         for r in skipped:
@@ -297,6 +315,9 @@ def main() -> int:
     print()
     if not presence_ok:
         print("RESULT: §3a presence check FAILED")
+        return 1
+    if reconciliation_failed:
+        print("RESULT: Part B's counts do not account for every examined row")
         return 1
     if malformed:
         print("RESULT: §3a presence check passed; Part C format check FAILED")
