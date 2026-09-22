@@ -77,6 +77,10 @@ rest on.
 .venv/bin/python scripts/pool_candidates.py verify # re-derive the pool, non-zero on drift
 ```
 
+`verify` on a dense pool resolves phase 1's judged pairs automatically, since
+phase 2 pooled newly-surfaced documents only and cannot be re-derived without
+them; `labels/README.md` records what that set is and what it depends on.
+
 Pooling phase 2 scores against a dense retriever and needs the corpus embedded
 first. The matrix is gitignored; `manifests/embedding-manifest.json` is the
 committed record, the same arrangement the corpus uses.

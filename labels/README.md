@@ -33,6 +33,40 @@ hold 334. Row counts are stated here so the next reader does not rediscover it.
   named anyway, because the population question this table exists to answer is
   the one a reader asks about the pools too.*
 
+- *2026-09-22: **how `pool-dense.json` is verified, and what its verification
+  depends on.** `pool_candidates.py verify --pool suites/pool-dense.json` cannot
+  re-derive that pool without phase 1's judged pairs, because phase 2 pooled
+  newly-surfaced documents only (`docs/labelling-protocol.md` §4). Run without
+  them it fails with **197 discrepancies and a digest mismatch**, and that failure
+  is correct rather than a defect.*
+
+  ***The exclusion set has been committed since the beginning, and this is worth
+  stating because the vault recorded otherwise.** `phase1-labelled-pairs.jsonl`
+  was tracked at **`a653aeb` on 2026-08-26** and **has not changed since** — one
+  commit in its entire history, `sha256 5c44fcea07fc7dc8ca4cfb3cc14b69e22c2c360ddbb6d94edd7e8c48054b78cb`
+  over 500 pairs, re-derivable by `labels_to_exclude.py verify`. `verify` never
+  regenerated it from `labelling-sheet-bm25.csv`; it read whatever `--exclude`
+  named, and **read the committed, pinned artefact correctly whenever the flag was
+  passed**. The vault's docket item 20 described the set as uncommitted, which was
+  wrong when written; the correction is annotated there.*
+
+  ***What actually changed, 2026-09-22 (`da33b33`): the flag is no longer needed.**
+  `verify` now resolves this file automatically for any non-`bm25` pool, so the
+  bare command passes. The association used to live only in whoever remembered to
+  type `--exclude`, which meant a real failure was reported for a reason unrelated
+  to what the check tests. An explicit `--exclude` still wins, a **BM25** pool
+  still defaults to no exclusion — phase 1 pooled against the whole corpus — and
+  `pool` still requires the flag, because building a pool is the act that decides
+  what the exclusion set is.*
+
+  ***The dependency that remains.** The pinned set is derived from
+  `labelling-sheet-bm25.csv`, and `labels_to_exclude.py write` overwrites the
+  tracked file in place. So if phase 1's sheet were ever corrected, refreshing the
+  exclusion set is a **deliberate act** — nothing picks the change up
+  automatically, and `labels_to_exclude.py verify` is what reports the divergence
+  until someone does. Phase 1 is frozen behind §6 as of 2026-09-22, so this should
+  not arise in practice.*
+
 - *2026-09-22: §6's freeze added `relevance-labels.jsonl`, which this table also
   does not list. Rows as it would read:*
 
