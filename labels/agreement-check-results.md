@@ -80,10 +80,16 @@ here follows from there being fewer disagreements at all, not from a different m
 boundary-crossing share is **4/7 = 0.571** against **7/12 = 0.583**. Neither figure says
 either phase was the better-judged one.
 
-*Phase 2's chain, stated here because the Provenance table below covers phase 1 only:*
-seed fixed at `b0fc52f` before any draw, draw at `7bc1262`, re-judgement at `d11c7f4`, and
-the join at the commit that adds `labels/agreement-check-phase2-join.csv`, sha256
+*Phase 2's chain, ~~stated here because the Provenance table below covers phase 1 only~~
+now also tabulated below:* seed fixed at `b0fc52f` before any draw, draw at `7bc1262`,
+re-judgement at `d11c7f4`, and the join at `6874681`, sha256
 `b8da18b0358afe2e07d6aeb9bc431c34cd90dd4d02ea60772f2da921669c4831`.
+
+*(Corrected 2026-09-22: the struck clause was the reason this chain was stated in prose
+here rather than in the table, and it stopped being true when phase 2's rows were added to
+Provenance later the same day. The chain itself is unchanged and is left in place — it
+reads in the flow of the argument above it, which the table does not. The join commit,
+left unnamed when this was written because it did not yet exist, is `6874681`.)*
 
 **One property phase 1 has and phase 2 does not: the scoring script was not committed
 before it ran.** Phase 1's Provenance section below says of `c40f1c1` that *"the script was
@@ -115,12 +121,40 @@ still reads the working tree.
 
 Each link was fixed before the next was derived from it.
 
+### Phase 1
+
 | Step | Commit | What it fixed |
 |---|---|---|
 | the draw | `70837c2` | seed `20260828`, 30 pairs from a 496-pair pool |
 | the re-judgements | `14cd3f4` | thirty rows judged, committed before any join |
 | the scoring script | `c40f1c1` | written and committed before it was run |
 | the join | `54b77e9` | `agreement-check-phase1-join.csv`, sha256 `d9e82cc3be1a2d8ec3b5e7206e5cacb1d06c9059f66a5f3646660deb9750eb62` |
+
+### Phase 2
+
+*Added 2026-09-22. Every hash below was read from `git log` and each artefact's sha256
+recomputed from the committed blob, not carried over from the prose above.*
+
+| Step | Commit | What it fixed |
+|---|---|---|
+| the draw | `7bc1262` | 30 pairs from the 493-row eligible pool, at seed `20260921` fixed beforehand in its own commit `b0fc52f` |
+| the re-judgements | `d11c7f4` | thirty rows judged, **written back into the drawn sheet** rather than a file of their own |
+| the scoring script | `6874681` | **run before it was committed** — the ordering phase 1 has is absent here |
+| the join | `6874681` | `agreement-check-phase2-join.csv`, sha256 `b8da18b0358afe2e07d6aeb9bc431c34cd90dd4d02ea60772f2da921669c4831` |
+
+**Two rows differ in kind from phase 1's, not merely in value.** The re-judgements went
+into `labels/agreement-check-phase2-sheet.csv` itself, so no separate blind artefact
+survives and the blind state is read from the object database at `7bc1262` instead — the
+section above sets out why that is permitted and what replaces it. And the script and the
+join share one commit, because the script was edited and run before being committed; the
+two rows name the same hash for that reason and not by transcription error. Both are
+recorded here rather than smoothed, on the same reasoning as the disclosure above.
+
+**The seed is the one place phase 2's chain is stronger.** Phase 1 fixed its seed inside
+the draw commit `70837c2`; phase 2 committed `b0fc52f` first, so the ordering holds by two
+commit timestamps rather than by the seed file's account of itself, which is what the
+vault's `decisions/portfolio.md` 2026-09-14 entry requires. Each phase-2 link is an
+ancestor of the next, checked rather than asserted.
 
 **The figures are fixed by the commit that adds this file, and this file cannot name it.**
 That commit does not exist while the file is being written, and making it is the act that
@@ -131,6 +165,12 @@ in the log rather than in the text.
 so.** Each commit above is an ancestor of the next. The re-judgements landed before the
 join existed, so they cannot have been made with the originals in view; the script was
 committed before it ran, so it cannot have been shaped around what it produced.
+
+*(Scoped 2026-09-22: the final clause is **phase 1's property only**. It was written when
+this section tabulated phase 1 alone and was true of what it described; phase 2's table now
+sits above it, and phase 2's script was run before it was committed. The clause is scoped
+rather than struck because it remains correct of `c40f1c1`. The ancestry sentence and the
+re-judgement clause hold for both phases.)*
 
 The join artefact carries one row per pair with both labels and nothing derived, so any
 figure here can be checked against it without re-reading the labelling sheets.
