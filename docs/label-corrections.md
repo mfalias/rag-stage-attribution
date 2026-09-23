@@ -203,3 +203,35 @@ rows that left it at 493. **The phase-2 draw of 2026-09-21 has already run** aga
 it at `6874681`; it binds any future phase-2 draw. **Neither list is in code** —
 `scripts/draw_agreement_sample.py`'s phase-2 `EXCLUDED` constant carries the seven q001
 rows only, and these three are not in it.
+
+## 2026-09-23
+
+One answering passage corrected, re-judged by MF on 2026-09-23. **No grade moved.** The
+error surfaced when [`attribution-spec.md`](attribution-spec.md) §5.1's exact-match check
+found this row's recorded passage nowhere in its own document.
+
+- **q032, doc `2023-28384` (labelling-sheet-dense.csv line 317): answering passage corrected, grade unchanged at 2.**
+  **Cause: a copy error.** The passage recorded on this row was copied from the row for
+  q032, doc `2024-02427` (labelling-sheet-dense.csv line 316): the two are byte-identical,
+  the text appears verbatim in `2024-02427`, and it does not appear in `2023-28384`
+  (checked 2026-09-23). The recorded passage is identified here by its source row and its
+  sha256, `02fb78ec161281f03f2be8a2b1b38b1092bd572fd2c81d23da1e70d5794b5d20`, and is not
+  quoted a third time. **The corrected passage**, verified 2026-09-23 as one contiguous,
+  byte-for-byte span of `2023-28384`, occurring once:
+
+  > The Environmental Protection Agency (EPA) is proposing to disapprove a revision to Kansas's State Implementation Plan (SIP) submitted on July 28, 2021, to satisfy applicable requirements under the Clean Air Act (CAA) and EPA's Regional Haze Rule (RHR) for the program's second planning period. As required by section 169A of the Clean Air Act, the federal Regional Haze Rule calls for state and federal agencies to work together to improve visibility, including Regional Haze, in 156 national parks and wilderness areas. The rule requires the states, in coordination with the EPA, the National Park Service (NPS), U.S. Fish and Wildlife Service (FWS), the U.S. Forest Service (FS), and other interested parties, to develop and implement air quality protection plans in which states revise their long-term strategies (LTS) for making reasonable progress towards the national goal of preventing any future, and remedying any existing, anthropogenic impairment of visibility in these mandatory Class I Federal Areas.
+
+  **The sheet is not edited**, on the pattern of the 2026-09-22 entry above: the row's
+  `answering_passage` still carries the copied text. The correction lives here and in
+  `../labels/answering-passage-corrections.jsonl`, which `scripts/answering_passages.py`
+  reads as an override on the passage field. The grade is 2 before and after, so nothing
+  enters `../labels/label-corrections-post-freeze.jsonl`.
+
+### Excluded from the §7 agreement-check draw — phase-2 sheet
+
+**This row joins the list** under this file's standing rule that any entry joins it unless
+the entry says otherwise, and the rule's reasoning applies: the grade was visible when the
+row was re-judged. **The phase-2 exclusion list is now eleven of 500 eligible at 489**, up
+from ten at 490. The completed phase-2 draw of 2026-09-21 at `7bc1262` is unaffected. The
+row is added to `scripts/draw_agreement_sample.py`'s `EXCLUDED_AS_OF`, which binds any
+future phase-2 draw; `EXCLUDED`, the draw-time list, does not move.

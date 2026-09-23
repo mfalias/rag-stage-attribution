@@ -160,6 +160,10 @@ EXCLUDED_AS_OF_BY_PHASE = {
             ("q042", "2024-05400"),
             ("q042", "2024-00872"),
             ("q042", "2024-00763"),
+            # docs/label-corrections.md, 2026-09-23 -- answering passage corrected,
+            # grade unchanged at 2; joins under the log's standing rule because the
+            # grade was visible when the row was re-judged.
+            ("q032", "2023-28384"),
         }
     ),
 }

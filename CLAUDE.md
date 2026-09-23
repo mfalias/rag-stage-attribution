@@ -37,6 +37,10 @@ reasons:
   *(2026-09-23: three of those passages are also tracked as verbatim segments in
   `labels/answering-passage-segments.jsonl`, per `docs/attribution-spec.md` §5.1. No new
   corpus text.)*
+
+  *(2026-09-23, later: one passage beyond the 98 is now tracked, the corrected answering
+  passage for q032 / `2023-28384`, in `docs/label-corrections.md` and
+  `labels/answering-passage-corrections.jsonl`. New corpus text, quoted as evidence.)*
 - **Measurement.** A query lifted from a document is a query that document is
   guaranteed to answer. It manufactures the relevance judgement the labelling
   protocol is supposed to make independently, and inflates recall@k by

@@ -173,6 +173,12 @@ other passage recorded against a document it does not appear in.
   Its real passage is not reconstructed or guessed. q032 keeps eight other grade-2
   documents, all with verbatim passages, so it stays answerable.
 
+  *2026-09-23, later: **resolved, no longer defective.** MF re-judged the row: grade
+  unchanged at 2, passage corrected to one verbatim span of `2023-28384`, logged in
+  [`label-corrections.md`](label-corrections.md) under 2026-09-23. The correction lives in
+  `labels/answering-passage-corrections.jsonl`, and `scripts/answering_passages.py`'s
+  `load()` reads it as an override on the sheet's passage field. The sheet is not edited.*
+
 ## 6. The hand-check, resized
 
 **As written in `PLAN.md`:** *"25 failures hand-checked against the computed attribution,

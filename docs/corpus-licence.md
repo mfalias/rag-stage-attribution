@@ -75,6 +75,12 @@ segments, in `../labels/answering-passage-segments.jsonl`: the composite passage
 q031, q033 and q035, per [`attribution-spec.md`](attribution-spec.md) §5.1. No new corpus
 text: each segment is part of a passage already counted above.)*
 
+*(2026-09-23, later: one passage **beyond the 98** is now tracked, the corrected answering
+passage for q032 / `2023-28384`, in [`label-corrections.md`](label-corrections.md) and
+`../labels/answering-passage-corrections.jsonl`. It is new corpus text, a quotation selected
+as evidence on the same footing as the 98. The row's copied passage in the sheet is one of
+the 98 and is unchanged.)*
+
 This keeps the repository's own licence story simple: it holds work authored
 here, plus checksums of material fetched from elsewhere.
 
