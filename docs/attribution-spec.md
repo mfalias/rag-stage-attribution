@@ -7,6 +7,14 @@ documents; each system selects windows with its own scorer; the generator is Son
 USD ceiling is set now and enforced; and the 25-failure criterion is resized as §6 states.
 The endpoint and request-logging criteria are out of scope for this spec.
 
+*2026-09-23, later: **"Nothing here is built except the §5.1 side file" no longer holds.**
+Both §5.1 side files now exist, `labels/answering-passage-segments.jsonl` and
+`labels/answering-passage-corrections.jsonl`, and one reader,
+`scripts/answering_passages.py`, covers them both and passes its `verify` (`f516343`).
+Labels are read through `scripts/label_overrides.py`, which passes its `verify`
+(`b37fe13`). The windows, window selection, generator, judging sheets, the one-stage rule
+and the cost enforcement are not built.*
+
 It reads labels the way Now #2 does, through `scripts/label_overrides.py`'s `load()`
 ([`retrieval-eval-spec.md`](retrieval-eval-spec.md) §2), so the frozen file and the
 post-freeze overrides are composed in one place for both.

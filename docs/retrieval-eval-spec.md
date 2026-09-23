@@ -5,6 +5,14 @@ it rests on were ruled by MF on 2026-09-23: the two recall thresholds and the
 machine-readable override file. Everything else was proposed the same day and is recorded
 here for sign-off.
 
+*2026-09-23, later: **the status line above no longer holds on either count.** The spec was
+approved by MF as drafted, with the §5 power note added, and committed at `f3471ac`. And
+part of it is built: §2's override file and §2.1's reader, `scripts/label_overrides.py`,
+exist and pass their `verify` (`b37fe13`). `scripts/answering_passages.py`, the
+attribution-side reader specified in [`attribution-spec.md`](attribution-spec.md) §5.1,
+exists and passes its `verify` too (`f516343`), and reads labels through the same `load()`.
+The scorer, the run record and the $0.00 enforcement (§3 to §7) are not built.*
+
 This spec says what Now #2 measures, which labels it reads and how, and what counts as a
 reproducible number. It is written before the scorer exists, so the scorer is built against
 it and not the other way round.
