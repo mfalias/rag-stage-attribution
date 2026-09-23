@@ -33,6 +33,10 @@ reasons:
   untracked and unredistributed** — that is the claim, and it holds. This bullet's
   reason for the hand-written-query rule is untouched: a lifted query would still
   be the one corpus-derived thing committed *into the query set*.)*
+
+  *(2026-09-23: three of those passages are also tracked as verbatim segments in
+  `labels/answering-passage-segments.jsonl`, per `docs/attribution-spec.md` §5.1. No new
+  corpus text.)*
 - **Measurement.** A query lifted from a document is a query that document is
   guaranteed to answer. It manufactures the relevance judgement the labelling
   protocol is supposed to make independently, and inflates recall@k by

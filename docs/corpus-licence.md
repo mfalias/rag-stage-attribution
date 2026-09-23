@@ -70,6 +70,11 @@ heading claim above is therefore kept, not struck. The third-party-prose limit i
 the section above is unchanged and applies to these passages as it does to the
 corpus.)*
 
+*(2026-09-23: three of the 98 passages are also tracked, split into their verbatim
+segments, in `../labels/answering-passage-segments.jsonl`: the composite passages for
+q031, q033 and q035, per [`attribution-spec.md`](attribution-spec.md) §5.1. No new corpus
+text: each segment is part of a passage already counted above.)*
+
 This keeps the repository's own licence story simple: it holds work authored
 here, plus checksums of material fetched from elsewhere.
 
