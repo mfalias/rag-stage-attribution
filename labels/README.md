@@ -93,6 +93,15 @@ hold 334. Row counts are stated here so the next reader does not rediscover it.
   built yet. **Three pairs already diverge as of 2026-09-22** — q042's `2024-05400`,
   `2024-00872` and `2024-00763`, each frozen at 2 and corrected to 1.*
 
+  *2026-09-23: **the byte-identity to `d9d3429` above is now checked, not only
+  stated.** `scripts/freeze_suites.py` pins this file with two constants,
+  `LABELS_SHA256` and `LABELS_FREEZE_COMMIT`, and `verify` fails unless both the
+  working-tree file and the file as `LABELS_FREEZE_COMMIT` wrote it hash to
+  `LABELS_SHA256`. The rebuild-from-sheets check described above is kept. On its own
+  it compared two working-tree files, so a sheet label edited and then re-frozen would
+  have moved both sides together and passed. The digest lives in the script only; read
+  it there rather than copying it here. Added at `25a394b`.*
+
   *This entry registers one file. **It does not close the nine agreement-check
   files this table still omits** — that gap is tracked separately and is untouched
   here.*
