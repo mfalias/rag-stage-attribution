@@ -30,6 +30,7 @@ import csv
 import hashlib
 import json
 import random
+import subprocess
 import sys
 from pathlib import Path
 
@@ -58,6 +59,16 @@ HOLDOUT_DRAW = 15
 LABELS_OUT = ROOT / "labels" / "relevance-labels.jsonl"
 DEV_OUT = ROOT / "suites" / "dev.json"
 HOLDOUT_OUT = ROOT / "suites" / "holdout.json"
+
+# The frozen relevance set, pinned 2026-09-23. `verify` checks the file on disk
+# AND the file as the freeze commit wrote it against this digest. Rebuilding from
+# the sheets cannot catch a sheet label edited and then re-frozen, because both
+# sides of that comparison move together; the pin does not move. The digest was
+# computed from the blob at LABELS_FREEZE_COMMIT, not copied from a note. The file
+# is not re-frozen when a label is corrected (docs/label-corrections.md is the
+# override layer), so this pin is not expected to change.
+LABELS_FREEZE_COMMIT = "d9d3429"
+LABELS_SHA256 = "617924d733ad9f9bde540fbdb778d13cc1537c554a8343d491993b98cf0e10a2"
 
 # --- step 1 ----------------------------------------------------------------
 
@@ -247,8 +258,37 @@ def do_freeze() -> None:
     print(f"  by stratum: {meta['holdout_by_stratum']}")
 
 
+def labels_at_freeze() -> bytes:
+    """relevance-labels.jsonl as the freeze commit wrote it, read from the object database.
+
+    Fails closed.
+    """
+    path = LABELS_OUT.relative_to(ROOT)
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(ROOT), "show", f"{LABELS_FREEZE_COMMIT}:{path}"],
+            capture_output=True, check=True,
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise SystemExit(
+            f"cannot read {path} at {LABELS_FREEZE_COMMIT} from the object database: {exc}"
+        )
+    return out.stdout
+
+
 def do_verify() -> None:
     """Recompute everything from the committed files."""
+    for where, data in (
+        ("working tree", LABELS_OUT.read_bytes()),
+        (f"blob at {LABELS_FREEZE_COMMIT}", labels_at_freeze()),
+    ):
+        digest = hashlib.sha256(data).hexdigest()
+        if digest != LABELS_SHA256:
+            raise SystemExit(
+                f"relevance-labels.jsonl ({where}): sha256 {digest}, pinned {LABELS_SHA256}"
+            )
+    print(f"labels: working tree and {LABELS_FREEZE_COMMIT} both match the pinned sha256  OK")
+
     fresh = consolidate()
     on_disk = [json.loads(l) for l in LABELS_OUT.read_text(encoding="utf-8").splitlines() if l]
     if fresh != on_disk:
