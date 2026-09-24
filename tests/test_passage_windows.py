@@ -292,3 +292,48 @@ def test_cli_refuses_a_holdout_ranking(monkeypatch, tmp_path):
         "system": "bm25", "suite": {"name": "holdout"}, "rankings": {"q1": [["A", 1.0]]}})
     with pytest.raises(SystemExit, match="dev only"):
         pw.main(["select", "--system", "bm25", "--out", str(tmp_path / "x.json")])
+
+
+# --- answering passages against windows, and the 2026-09-24 exclusion ----------------------
+#
+# Doc X, "a b c d e f g h", cut at size 4, stride 2: windows a-d, c-f, e-h.
+#   "b c"          fits window 0
+#   "a b" + "g h"  each segment inside some window, never both in one: a split composite
+
+X = "a b c d e f g h"
+FITS = {"segments": ["b c"]}
+SPLIT = {"segments": ["a b", "g h"]}
+
+
+def check(rows, excluded):
+    return pw.check_passages(rows, lambda doc_id: X, excluded=frozenset(excluded), size=4, stride=2)
+
+
+def test_the_ruled_exclusion_is_exactly_the_two_rows():
+    assert pw.UNSCOREABLE == {("q033", "2024-00476"), ("q035", "2024-02805")}
+
+
+def test_an_excluded_split_row_is_reported_and_does_not_fail():
+    r = check({("q1", "X"): FITS, ("q3", "X"): SPLIT}, {("q3", "X")})
+    assert r["ok"] and r["in_one"] == 1 and r["each_inside"] == 2
+    assert r["excluded"] == [("q3", "X")] and r["split"] == []
+
+
+def test_a_split_row_that_is_not_excluded_fails():
+    r = check({("q1", "X"): FITS, ("q2", "X"): SPLIT}, set())
+    assert not r["ok"] and r["split"] == [("q2", "X")]
+
+
+def test_an_excluded_row_that_now_fits_one_window_is_stale():
+    r = check({("q4", "X"): FITS}, {("q4", "X")})
+    assert not r["ok"] and r["excluded_fits"] == [("q4", "X")]
+
+
+def test_an_excluded_row_that_is_no_longer_a_grade_2_row_is_stale():
+    r = check({("q1", "X"): FITS}, {("q9", "X")})
+    assert not r["ok"] and r["excluded_absent"] == [("q9", "X")]
+
+
+def test_a_segment_outside_every_window_fails_even_when_excluded():
+    r = check({("q3", "X"): {"segments": ["not in the document"]}}, {("q3", "X")})
+    assert not r["ok"] and r["each_inside"] == 0

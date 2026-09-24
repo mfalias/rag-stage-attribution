@@ -76,6 +76,16 @@ WINDOW_STRIDE = 500
 # to the ones Now #2 scored.
 RANKING_RUNS = {"bm25": "2026-09-23-bm25-dev", "dense": "2026-09-23-dense-dev"}
 
+# Answering-passage rows ruled structurally unscoreable: composite passages whose
+# segments can never share one window, so under one-window-per-document (§2) and §5.1's
+# every-segment rule they can never count as present, whatever a system retrieves. Both
+# are excluded from retrieval_miss scoring by MF's ruling of 2026-09-24 (the vault's
+# `decisions/portfolio.md`, "2026-09-24 — Project 4: q033 / 2024-00476 and q035 /
+# 2024-02805 are excluded from retrieval_miss scoring as structurally unscoreable").
+# `verify` fails if an entry here stops being a grade-2 row or starts fitting one window,
+# because either means the exclusion no longer describes the data it was ruled on.
+UNSCOREABLE = frozenset({("q033", "2024-00476"), ("q035", "2024-02805")})
+
 # The same definition of a word as `str.split()`: a maximal run of non-whitespace. Python's
 # `\s` and `str.split()` share one whitespace test, and `verify` confirms the counts agree
 # document by document.
@@ -323,6 +333,39 @@ def git(*args: str) -> str:
                           check=True).stdout
 
 
+def check_passages(passages: dict[tuple[str, str], dict], text_of,
+                   excluded: frozenset = UNSCOREABLE, size: int = WINDOW_WORDS,
+                   stride: int = WINDOW_STRIDE) -> dict:
+    """Where each answering passage falls against its document's windows.
+
+    `passages` is `answering_passages.load()`'s shape; `text_of` maps a doc id to its
+    text. A row in `excluded` is reported, not counted as split, and is itself checked:
+    one that is no longer a grade-2 row, or that now fits one window, is stale.
+    """
+    result = {"rows": len(passages), "each_inside": 0, "in_one": 0, "longest": 0,
+              "split": [], "excluded": [], "excluded_fits": [],
+              "excluded_absent": sorted(excluded - set(passages))}
+    for key, p in sorted(passages.items()):
+        text = text_of(key[1])
+        texts = [w.text(text) for w in cut(text, size, stride)]
+        segments = p["segments"]
+        result["longest"] = max(result["longest"], sum(len(s.split()) for s in segments))
+        if all(any(s in t for t in texts) for s in segments):
+            result["each_inside"] += 1
+        fits = any(all(s in t for s in segments) for t in texts)
+        if key in excluded:
+            result["excluded"].append(key)
+            if fits:
+                result["excluded_fits"].append(key)
+        elif fits:
+            result["in_one"] += 1
+        else:
+            result["split"].append(key)
+    result["ok"] = not (result["split"] or result["excluded_fits"] or result["excluded_absent"]
+                        or result["each_inside"] != result["rows"])
+    return result
+
+
 def do_verify(guard) -> int:
     manifest = {d["id"]: d["words"] for d in pc.load_manifest()["documents"]}
     word_mismatch: list[str] = []
@@ -357,33 +400,27 @@ def do_verify(guard) -> int:
     print(f"  documents of {WINDOW_WORDS} words or fewer         : {short}, "
           f"exactly one whole-document window: {short - short_bad} of {short}")
 
-    passages = answering_passages.load()
-    each_inside = all_in_one = 0
-    longest = 0
-    split: list[tuple[str, str]] = []
-    for (qid, doc_id), p in sorted(passages.items()):
-        text = answering_passages.doc_text(doc_id)
-        texts = [w.text(text) for w in cut(text)]
-        segments = p["segments"]
-        longest = max(longest, sum(len(s.split()) for s in segments))
-        if all(any(s in t for t in texts) for s in segments):
-            each_inside += 1
-        if any(all(s in t for s in segments) for t in texts):
-            all_in_one += 1
-        else:
-            split.append((qid, doc_id))
+    r = check_passages(answering_passages.load(), answering_passages.doc_text)
+    scoreable = r["rows"] - len(r["excluded"])
     print()
     print("Answering passages — grade-2 rows after overrides, segments and corrections")
-    print(f"  rows                                        : {len(passages)}")
-    print(f"  every segment inside some window            : {each_inside} of {len(passages)}")
-    print(f"  whole passage inside one window             : {all_in_one} of {len(passages)}")
-    for qid, doc_id in split:
+    print(f"  rows                                        : {r['rows']}")
+    print(f"  every segment inside some window            : {r['each_inside']} of {r['rows']}")
+    print(f"  whole passage inside one window             : {r['in_one']} of {scoreable} scoreable")
+    for qid, doc_id in r["split"]:
         print(f"    SPLIT     {qid}/{doc_id}")
-    print(f"  longest passage, words                      : {longest}")
+    print(f"  excluded, structurally unscoreable          : {len(r['excluded'])} (ruled 2026-09-24)")
+    for qid, doc_id in r["excluded"]:
+        print(f"    EXCLUDED  {qid}/{doc_id}")
+    for qid, doc_id in r["excluded_fits"]:
+        print(f"    STALE     {qid}/{doc_id}  excluded, but now fits one window")
+    for qid, doc_id in r["excluded_absent"]:
+        print(f"    STALE     {qid}/{doc_id}  excluded, but not a grade-2 row")
+    print(f"  longest passage, words                      : {r['longest']}")
     print()
     print(f"network attempts: {guard.NETWORK_ATTEMPTS}   model calls: 0")
 
-    failed = word_mismatch or structure_bad or short_bad or all_in_one != len(passages)
+    failed = word_mismatch or structure_bad or short_bad or not r["ok"]
     print("RESULT: " + ("FAILED" if failed else "passed"))
     return 1 if failed else 0
 
