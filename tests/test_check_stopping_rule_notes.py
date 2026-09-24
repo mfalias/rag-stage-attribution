@@ -237,6 +237,9 @@ def test_a_read_claim_in_the_wrong_form_is_malformed_and_fails(tmp_path, capsys)
     assert code == 1
     assert "MALFORMED  q009/D1" in out
     assert "Part C format check FAILED" in out
+    # A malformed row is accounted for, as the fifth term of the reconciliation.
+    assert "0 + 0 + 0 + 0 + 1 malformed = 1 of 1" in out
+    assert "UNACCOUNTED" not in out
 
 
 def test_time_box_note_is_not_treated_as_malformed(tmp_path, capsys):
@@ -284,3 +287,9 @@ def test_the_separator_is_required_not_optional(tmp_path, capsys):
     out = capsys.readouterr().out
     assert code == 1
     assert "MALFORMED  q009/D1" in out
+    # Part C's own exit path, not the reconciliation's: both exit 1, so the exit code
+    # alone cannot tell them apart, and until 2026-09-24 this test passed on the
+    # reconciliation's failure while reading as a Part C check (docket item 47).
+    assert "RESULT: §3a presence check passed; Part C format check FAILED" in out
+    assert "UNACCOUNTED" not in out
+    assert "do not account for every examined row" not in out

@@ -279,14 +279,22 @@ def main() -> int:
         # coverage.
         print(f"  skipped (comprehension-read, not checked) : {len(skipped)}")
         print(f"  skipped, no term list                     : {len(other)}")
-        # The four buckets are disjoint and exhaustive over the examined rows, so
-        # this is arithmetic the reader should not have to do by hand -- the point
+        # Five buckets, disjoint and exhaustive over the examined rows: Part B's
+        # four, plus Part C's malformed notes, whose count prints under Part C below.
+        # This is arithmetic the reader should not have to do by hand -- the point
         # of splitting the counts is lost if recombining them is still an exercise.
-        accounted = len(raised) + len(passed) + len(skipped) + len(other)
+        #
+        # 2026-09-24: until this fix the sum had four terms and this comment called
+        # them exhaustive. They were not: a malformed note is examined and falls in
+        # none of Part B's four buckets, so every malformed row failed the run on
+        # this reconciliation, before Part C could report it (docket item 47).
+        # With five terms the sum is exhaustive by construction, so the only way
+        # left for it to fail is a code change that lets a row through unbucketed.
+        accounted = len(raised) + len(passed) + len(skipped) + len(other) + len(malformed)
         print(
             f"  accounted for                             : "
-            f"{len(raised)} + {len(passed)} + {len(skipped)} + {len(other)} = {accounted}"
-            f" of {checked}"
+            f"{len(raised)} + {len(passed)} + {len(skipped)} + {len(other)}"
+            f" + {len(malformed)} malformed = {accounted} of {checked}"
         )
         if accounted != checked:
             reconciliation_failed = True
