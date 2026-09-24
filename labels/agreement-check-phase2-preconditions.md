@@ -1,5 +1,7 @@
 # §7 phase-2 agreement check — preconditions, recorded before the seed exists
 
+*Standing note, added 2026-09-24 on MF's ruling closing docket item 40 in the vault: **parts of this file were overtaken after it was written and are annotated below rather than edited.** Before citing a figure or a description of code from it, read on for dated annotations beneath the passage. A forward pointer at the superseded line is deliberately not used.*
+
 **No seed is recorded here, and that is the point of the file.** Phase 1's
 `agreement-check-seed.md` was written to fix a seed before its draw; this file is
 written before there is a seed to fix. The phase-2 seed is a **separate act**,

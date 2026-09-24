@@ -46,7 +46,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 # The log parse is imported, not copied. A second transcription of the parser
 # would be the same defect as the hand-transcribed constant, one level up.
-from draw_agreement_sample import SHEET_BY_PHASE, logged_exclusions  # noqa: E402
+from draw_agreement_sample import (  # noqa: E402
+    EXCLUDED_AS_OF_BY_PHASE,
+    SHEET_BY_PHASE,
+    logged_exclusions,
+)
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -145,6 +149,13 @@ BLIND_FROM_GIT = BLIND_FROM_GIT_BY_PHASE[PHASE]
 BLIND_PATH_AT_DRAW = BLIND_PATH_AT_DRAW_BY_PHASE[PHASE]
 PHASE_LABEL = PHASE_LABEL_BY_PHASE[PHASE]
 EXCLUDED = EXCLUDED_BY_PHASE[PHASE]
+# Exclusions logged AFTER the phase's draw ran, read from draw_agreement_sample.py
+# rather than copied here, so there is one current-state list and not two to drift
+# apart. EXCLUDED above stays frozen at what the draw saw, as the draw script's does;
+# the log check reads the union. The draw script got this split at d1ce8af
+# (2026-09-22); this script got it on 2026-09-24, closing the vault's docket item 46,
+# where the log check failed on four rows logged after the draw.
+EXCLUDED_AS_OF = EXCLUDED_AS_OF_BY_PHASE[PHASE]
 
 VALID_LABELS = frozenset({"0", "1", "2"})
 JOIN_FIELDS = ("query_id", "doc_id", "label_original", "label_rejudge")
@@ -168,24 +179,35 @@ def assert_excluded_matches_log() -> None:
     edited one and not the other. This runs the same check the draw runs,
     against the same log, through the draw script's own parse.
     """
+    if EXCLUDED & EXCLUDED_AS_OF:
+        die(
+            f"{PHASE}: pairs in both EXCLUDED and EXCLUDED_AS_OF: "
+            f"{sorted(EXCLUDED & EXCLUDED_AS_OF)}; EXCLUDED_AS_OF holds only what was "
+            f"logged after the draw"
+        )
     source = SHEET_BY_PHASE[PHASE]
     present = {(r["query_id"], r["doc_id"]) for r in read_rows(source)}
     logged = logged_exclusions(present)
 
-    unguarded = sorted(logged - EXCLUDED)
+    # Both directions, across both constants, as the draw script checks since
+    # d1ce8af: a logged pair must sit in one of them, and neither may carry a pair
+    # the log does not.
+    known = EXCLUDED | EXCLUDED_AS_OF
+    unguarded = sorted(logged - known)
     if unguarded:
         listed = ", ".join(f"{q}/{d}" for q, d in unguarded)
         die(
-            f"logged in docs/label-corrections.md but absent from EXCLUDED for "
-            f"{PHASE}: {listed}. The log is the authority. Widen EXCLUDED "
-            f"deliberately; do not remove this check."
+            f"logged in docs/label-corrections.md but absent from EXCLUDED and "
+            f"EXCLUDED_AS_OF for {PHASE}: {listed}. The log is the authority. Add them "
+            f"to EXCLUDED_AS_OF in draw_agreement_sample.py deliberately; EXCLUDED is "
+            f"frozen at what the draw saw. Do not remove this check."
         )
 
-    unlogged = sorted(EXCLUDED - logged)
+    unlogged = sorted(known - logged)
     if unlogged:
         listed = ", ".join(f"{q}/{d}" for q, d in unlogged)
         die(
-            f"in EXCLUDED with no entry in docs/label-corrections.md for "
+            f"in EXCLUDED or EXCLUDED_AS_OF with no entry in docs/label-corrections.md for "
             f"{PHASE}: {listed}. Either the log lost an entry or the constant "
             f"carries a pair never logged. Stop and raise it; do not reconcile "
             f"by editing either side."
@@ -364,6 +386,8 @@ def do_join() -> None:
 
     assert_excluded_matches_log()
 
+    # Draw-time EXCLUDED only: a pair logged after the draw could not have been
+    # withheld from it, so its presence in the sample is history, not smuggling.
     smuggled = sorted(set(blind) & EXCLUDED)
     if smuggled:
         listed = ", ".join(f"{q}/{d}" for q, d in smuggled)
