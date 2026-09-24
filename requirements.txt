@@ -20,6 +20,13 @@ numpy==2.3.5
 tokenizers==0.23.1
 huggingface-hub==1.28.0
 
+# Now #3's generator (docs/attribution-spec.md §3). Pinned exactly like the rest:
+# the request a live call sends is hashed into the replay cache key, so an SDK
+# revision that changed how a request serialises would change every key.
+# 1.8.0 was the newest 1.x on PyPI when pinned (checked 2026-09-24); 1.x needs
+# Python >= 3.10. Only the generator's live path imports it; the tests do not.
+anthropic==1.8.0
+
 # Test-only. The suite reaches no network and needs neither of the above at
 # import time, but `pytest` is what `make`-less repos here run directly.
 pytest==8.4.2
