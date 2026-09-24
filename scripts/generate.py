@@ -9,9 +9,12 @@ The generator is shown one window per retrieved document (§2), prefixed with th
 id and joined in rank order under a fixed template, and answers under a fixed system prompt
 (§3). Both texts live in this file, and the run record carries their hashes.
 
-**Both are drafts.** §3: *"The prompt is frozen before the first live call."* Freezing is
-MF's sign-off, made by setting `PROMPT_STATUS = "frozen"` in its own commit. Until then
-`run` refuses to start, so no draft can reach the API.
+**Both are frozen**, signed off by MF on 2026-09-24 with no changes to the drafts and
+frozen in their own commit, per §3: *"The prompt is frozen before the first live call."*
+The freeze is enforced, not only recorded: FROZEN_SYSTEM_PROMPT_SHA256 and
+FROZEN_CONTEXT_TEMPLATE_SHA256 pin both texts, `run` refuses if either text stops matching
+its pin, and a test fails the same way. Changing either text is a new freeze, never an
+edit.
 
 Request shape, per §3 and the claude-api skill's Sonnet 5 notes: `claude-sonnet-5`,
 thinking `{"type": "disabled"}` (Sonnet 5 accepts it), `max_tokens` 1,024, and no sampling
@@ -58,8 +61,11 @@ MODEL = "claude-sonnet-5"
 MAX_TOKENS = 1024
 THINKING = {"type": "disabled"}
 
-# "draft" until MF signs the two texts below off; `run` refuses while it reads "draft".
-PROMPT_STATUS = "draft"
+# Frozen 2026-09-24 on MF's sign-off. `run` refuses unless this reads "frozen" and both
+# texts below still hash to their pins.
+PROMPT_STATUS = "frozen"
+FROZEN_SYSTEM_PROMPT_SHA256 = "3081466c1fc12085a4520c528515d6c2711aad9725d0c03ef7a885d5f0336448"
+FROZEN_CONTEXT_TEMPLATE_SHA256 = "4746aa9d27f65e57818d9e0e0878005b4103c708fd50c4a5b0eaa610a125d0b7"
 
 SYSTEM_PROMPT = """\
 You answer questions about United States Federal Register documents. The user's message \
@@ -101,13 +107,27 @@ def sha256_text(text: str) -> str:
 
 
 def prompt_provenance() -> dict:
-    """What a run record carries about the two fixed texts."""
+    """What a run record carries about the two fixed texts: their status and hashes."""
     return {
         "prompt_status": PROMPT_STATUS,
         "system_prompt_sha256": sha256_text(SYSTEM_PROMPT),
         "context_template_sha256": sha256_text(
             WINDOW_TEMPLATE + "\x00" + WINDOW_SEPARATOR + "\x00" + CONTEXT_TEMPLATE),
     }
+
+
+def check_frozen() -> None:
+    """Refuse unless the prompt is frozen and both texts still match their pinned hashes."""
+    p = prompt_provenance()
+    if p["prompt_status"] != "frozen":
+        raise SystemExit("the system prompt and context template are not frozen; §3 requires "
+                         "them frozen before the first live call. Refusing to start.")
+    if p["system_prompt_sha256"] != FROZEN_SYSTEM_PROMPT_SHA256:
+        raise SystemExit("the system prompt no longer matches its frozen hash; a frozen text "
+                         "is never edited. Refusing to start.")
+    if p["context_template_sha256"] != FROZEN_CONTEXT_TEMPLATE_SHA256:
+        raise SystemExit("the context template no longer matches its frozen hash; a frozen "
+                         "text is never edited. Refusing to start.")
 
 
 def build_context(query: str, windows: list[tuple[str, str]]) -> str:
@@ -379,10 +399,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     # Guards first, before anything is read or any client exists.
-    if PROMPT_STATUS != "frozen":
-        raise SystemExit("the system prompt and context template are drafts; §3 requires "
-                         "them frozen before the first live call, and freezing is MF's "
-                         "sign-off. Refusing to start.")
+    check_frozen()
     if args.system == "dense":
         raise SystemExit("dense contexts need the window store, which is not built; "
                          "refusing to start")

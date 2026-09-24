@@ -100,10 +100,13 @@ def test_the_request_hash_is_stable_and_moves_with_any_change():
     assert a != g.request_hash(g.build_request("Q?", WINDOWS))
 
 
-def test_the_prompt_is_a_draft_and_its_provenance_is_hashed():
+def test_the_prompt_is_frozen_and_both_texts_match_their_pins():
+    """Fails if either frozen text is edited: a change is a new freeze, never an edit."""
     p = g.prompt_provenance()
-    assert p["prompt_status"] == "draft"
-    assert len(p["system_prompt_sha256"]) == 64 and len(p["context_template_sha256"]) == 64
+    assert p["prompt_status"] == "frozen"
+    assert p["system_prompt_sha256"] == g.FROZEN_SYSTEM_PROMPT_SHA256
+    assert p["context_template_sha256"] == g.FROZEN_CONTEXT_TEMPLATE_SHA256
+    g.check_frozen()
 
 
 # --- parsing and cost ---------------------------------------------------------------------------
@@ -259,9 +262,25 @@ def test_items_take_the_top_k_windows_from_a_k10_selections_record():
 # --- the live path's guards ------------------------------------------------------------------------
 
 
-def test_the_live_run_refuses_while_the_prompt_is_a_draft(tmp_path):
-    with pytest.raises(SystemExit, match="drafts"):
+def test_the_live_run_refuses_while_the_prompt_is_not_frozen(tmp_path, monkeypatch):
+    monkeypatch.setattr(g, "PROMPT_STATUS", "draft")
+    with pytest.raises(SystemExit, match="not frozen"):
         g.main(["run", "--system", "bm25", "--k", "10", "--selections", str(tmp_path / "x.json")])
+
+
+@pytest.mark.parametrize("name, text, which", [
+    ("SYSTEM_PROMPT", g.SYSTEM_PROMPT + " ", "system prompt"),
+    ("CONTEXT_TEMPLATE", g.CONTEXT_TEMPLATE.replace("Question", "Q"), "context template"),
+])
+def test_the_live_run_refuses_an_edited_frozen_text(tmp_path, monkeypatch, name, text, which):
+    monkeypatch.setattr(g, name, text)
+    with pytest.raises(SystemExit, match=f"{which} no longer matches its frozen hash"):
+        g.main(["run", "--system", "bm25", "--k", "10", "--selections", str(tmp_path / "x.json")])
+
+
+def test_the_live_run_refuses_dense_until_the_window_store_exists(tmp_path):
+    with pytest.raises(SystemExit, match="window store"):
+        g.main(["run", "--system", "dense", "--k", "10", "--selections", str(tmp_path / "x.json")])
 
 
 def test_importing_the_generator_does_not_import_the_sdk():
