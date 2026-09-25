@@ -406,6 +406,7 @@ instance is re-derived differently by the next reader.
    - *2026-08-31: still open. The 2026-08-31 sweep bounded the boilerplate's reach — the
      solicitation clause occurs in exactly 8 of 6,835 corpus documents — but that measures the
      clause, not mechanism language generally, so the gap this question names is unclosed.*
+   - *2026-09-25 — **settled: forward-only.** MF ruled on **2026-09-25** that 3b does not apply retroactively to phase 1 (the vault's `decisions/portfolio.md`, 2026-09-25 entry). Phase 1 keeps its original readings, including the one row this question names, q001 / `2024-03620`, which stays at **1**. No row is relabelled and no broader mechanism-language sweep is commissioned. **Phase 2 stands as labelled**: it was labelled with 3b already in this file, so retroactivity is a phase-1 question only. **The question above is not reworded**, and the gap it names, mechanism language without the boilerplate sentence, is left unswept by this ruling rather than closed by it.*
 2. **Does the answering-passage requirement change?** A 2 under 3b records a passage that does
    not contain the query's terms, so `retrieval_miss` in Now #3 will be computed against
    passages that no lexical check can tie back to the query.
