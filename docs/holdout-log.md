@@ -28,6 +28,21 @@ both sides and leak `dev` into `holdout`. See
 3. Report the full-precision number produced. A holdout result is not negotiable
    after the fact — if it disappoints, that is the finding.
 4. Every use burns a little of its value. Budget accordingly.
+5. **What counts as a use.** *Added 2026-09-25 by MF's ruling (the vault's
+   `decisions/portfolio.md`, 2026-09-25 entry ruling docket item 54).* A use of
+   `holdout` is a read whose output, to a person, a file or a decision, carries
+   holdout-row content or a holdout-specific figure. A read whose holdout rows are
+   dropped before anything is exposed is not a use. Rules 1 to 4 apply to uses as
+   defined here, and to nothing else.
+   - **Integrity passes over the whole frozen set are not uses** while their output
+     names no holdout row and states no holdout-only figure: the pin check in
+     `label_overrides.load()`, the side-file bindings in `answering_passages.load()`,
+     and the `verify` commands and dev tools that call them. A count that pools
+     holdout rows with dev rows is not a holdout-specific figure.
+   - **Output that names a holdout row is a use from that output on**: its id,
+     grade, passage or document, or any figure computed over holdout rows alone.
+   - **A person reading a holdout row is a use**, as the §7 reads recorded below
+     were.
 
 ## Retroactive entry — §7's two agreement-check draws read 11 of these 15 queries
 
