@@ -411,6 +411,7 @@ instance is re-derived differently by the next reader.
    not contain the query's terms, so `retrieval_miss` in Now #3 will be computed against
    passages that no lexical check can tie back to the query.
    - *2026-08-31: still open, and untouched by §3c.*
+   - *2026-09-25 — **settled: no change.** MF ruled on **2026-09-25** that the answering-passage requirement stays exactly as written in §3's *"Every label of 2 records its answering passage"* (the vault's `decisions/portfolio.md`, 2026-09-25 entry). **The question's premise, a lexical tie between passage and query, has no counterpart anywhere in the files**: no rule in this protocol or in `attribution-spec.md` requires an answering passage to share the query's terms, and no script checks for it. §5 of `attribution-spec.md` tests whether the passage appears in the context, by exact match, and never compares it with the query. The only place query terms decide anything is BM25's own window selection, which is the system under test, not a ground-truth requirement. §3's rule 3, §3a and §3c point the same way. **The question above is not reworded**; it was open when written.*
 3. **Which correction convention applies** to the phase-1 correction 3b implies —
    struck-text-with-marker or dated sub-bullet. That is `index.md` item 11, open on the
    2026-08-29 docket, and is why nothing has been corrected yet.
