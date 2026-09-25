@@ -15,6 +15,15 @@ Labels are read through `scripts/label_overrides.py`, which passes its `verify`
 (`b37fe13`). The windows, window selection, generator, judging sheets, the one-stage rule
 and the cost enforcement are not built.*
 
+*2026-09-25 — **correction: "are not built" no longer holds for any of the six.** The
+windows and window selection are built in `scripts/passage_windows.py` at `c84c5d2`; the
+generator and the cost enforcement in `scripts/generate.py` at `f3c32bf`, with the system
+prompt and context template frozen at `4c7a17f`; the judging sheets in
+`scripts/judging_sheets.py` at `f9295e4`; and the one-stage rule in `scripts/attribute.py`
+at `5d166f6`. Dense window selection needs the window store, which is not built. No live
+generation call, judging pass or attribution run has been made. The line above is not
+reworded; it was correct when written.*
+
 It reads labels the way Now #2 does, through `scripts/label_overrides.py`'s `load()`
 ([`retrieval-eval-spec.md`](retrieval-eval-spec.md) §2), so the frozen file and the
 post-freeze overrides are composed in one place for both.
@@ -126,6 +135,17 @@ For each failed (query, configuration), in order:
 3. **`retrieval_miss`** otherwise, with a diagnostic sub-reason: the document was not in
    the top k, or it was retrieved and the selected window did not contain the passage.
    The sub-reason is reported. It does not create a third stage.
+
+*2026-09-25 — **correction: step 2's test is narrower than written.** MF's rulings of
+2026-09-25 (the vault's `decisions/portfolio.md`, 2026-09-25 entry on the one-stage rule's
+build rulings) replace *"appears, **by exact match**, in the context the generator was
+given"*. **(1)** The match is searched in the **window texts only**, never in the
+template text or the query that the stored context also holds. **(2)** An answering
+passage is present only in **its own answering document's selected window**, every
+segment by exact match; the same text in another document's window does not count, so a
+retriever that surfaces shared boilerplate instead of the answering document is not
+credited with finding it. Built in `scripts/attribute.py` at `5d166f6`. Step 2 is not
+reworded; it was the approved text when written.*
 
 **Reported as a two-way split with counts, per configuration, plus the residual count.
 Never as a single end-to-end score.**
