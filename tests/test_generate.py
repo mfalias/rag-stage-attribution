@@ -289,3 +289,102 @@ def test_importing_the_generator_does_not_import_the_sdk():
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                          cwd=Path(__file__).resolve().parent.parent)
     assert out.stdout.strip() == "False", out.stderr
+
+
+# --- estimate only (MF's ruling of 2026-09-29: estimate, report, then a separate go-ahead) ---------
+
+
+class NoCreateMessages(FakeMessages):
+    def create(self, **request):
+        raise AssertionError("estimate-only reached messages.create")
+
+
+class NoCreateClient:
+    def __init__(self, count=5000):
+        self.messages = NoCreateMessages([], count)
+
+
+def _stub_live(monkeypatch, tmp_path, client):
+    """Stand-ins for everything the live path imports, so main() runs offline with no SDK."""
+    import types
+
+    import answering_passages
+    import pool_candidates
+
+    sdk = types.ModuleType("anthropic")
+    sdk.Anthropic = lambda: client
+    monkeypatch.setitem(sys.modules, "anthropic", sdk)
+    monkeypatch.setattr(answering_passages, "doc_text", lambda doc_id: "window text " * 5)
+    monkeypatch.setattr(pool_candidates, "load_queries",
+                        lambda path: [{"query_id": "q001", "query": "Question?"}])
+    monkeypatch.setattr(g, "ROOT", tmp_path)
+    monkeypatch.setattr(g, "RUNS", tmp_path / "runs")
+    sel = tmp_path / "sel.json"
+    sel.write_text(json.dumps({"system": "bm25", "k": 10, "selections": [
+        {"query_id": "q001", "rank": 1, "doc_id": "2024-00001", "start_char": 0, "end_char": 12}]}))
+    return sel
+
+
+def test_estimate_only_counts_tokens_and_never_creates_a_message(tmp_path):
+    client = NoCreateClient()
+    report = g.estimate_pass([item("q001"), item("q002")], client, g.ReplayCache(tmp_path / "replay"),
+                             6.0, runs_dir=tmp_path / "runs")
+    assert len(client.messages.counted) == 2 and client.messages.created == []
+    assert report["preflight"] == "pass" and report["ceiling_usd"] == 6.0
+    assert report["items"] == report["uncached"] == 2
+    assert math.isclose(report["estimate"]["worst_case_usd"], 2 * 0.02024)
+    assert not (tmp_path / "replay").exists() and not (tmp_path / "runs").exists()
+
+
+def test_estimate_only_matches_the_estimate_a_real_pass_makes(tmp_path):
+    items = [item("q001"), item("q002")]
+    report = g.estimate_pass(items, NoCreateClient(), g.ReplayCache(tmp_path / "a"), 6.0,
+                             runs_dir=tmp_path / "runs")
+    _, cost = g.generate_pass(items, FakeClient([reply(), reply()]), g.ReplayCache(tmp_path / "b"),
+                              6.0, runs_dir=tmp_path / "runs")
+    assert report["estimate"] == cost["estimate"]
+
+
+def test_estimate_only_reports_a_refusal_instead_of_spending(tmp_path):
+    client = NoCreateClient()
+    report = g.estimate_pass([item()], client, g.ReplayCache(tmp_path / "replay"), 0.01,
+                             runs_dir=tmp_path / "runs")
+    assert report["preflight"].startswith("refused: worst-case estimate")
+    assert client.messages.created == []
+
+
+def test_the_estimate_only_flag_cannot_fall_through_to_spending(tmp_path, monkeypatch, capsys):
+    client = NoCreateClient()
+    sel = _stub_live(monkeypatch, tmp_path, client)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fixture-not-a-key")
+
+    def fell_through(*args, **kwargs):
+        raise AssertionError("--estimate-only fell through to generate_pass")
+
+    monkeypatch.setattr(g, "generate_pass", fell_through)
+    rc = g.main(["run", "--system", "bm25", "--k", "5", "--selections", str(sel), "--estimate-only"])
+    assert rc == 0 and len(client.messages.counted) == 1 and client.messages.created == []
+    assert not (tmp_path / "runs").exists()
+    out = capsys.readouterr().out
+    assert '"preflight": "pass"' in out and "no message was created" in out
+
+
+def test_the_estimate_only_flag_fails_closed_without_a_key(tmp_path, monkeypatch):
+    client = NoCreateClient()
+    sel = _stub_live(monkeypatch, tmp_path, client)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    with pytest.raises(SystemExit, match="no ANTHROPIC_API_KEY in this process's environment"):
+        g.main(["run", "--system", "bm25", "--k", "5", "--selections", str(sel), "--estimate-only"])
+    assert client.messages.counted == [] and client.messages.created == []
+
+
+def test_run_without_the_flag_still_generates_and_records_its_selections_hash(tmp_path, monkeypatch):
+    import hashlib
+
+    client = FakeClient([reply()])
+    sel = _stub_live(monkeypatch, tmp_path, client)
+    rc = g.main(["run", "--system", "bm25", "--k", "5", "--selections", str(sel)])
+    assert rc == 0 and len(client.messages.counted) == 1 and len(client.messages.created) == 1
+    record = json.loads(next((tmp_path / "runs").glob("*/run.json")).read_text())
+    assert record["selections_sha256"] == hashlib.sha256(sel.read_bytes()).hexdigest()

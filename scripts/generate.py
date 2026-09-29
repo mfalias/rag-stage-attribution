@@ -4,6 +4,7 @@
 One subcommand:
 
     run --system bm25 --k {5,10} --selections PATH   generate one answer per dev query
+        [--estimate-only]   count_tokens estimate and preflight, printed; no message created
 
 The generator is shown one window per retrieved document (§2), prefixed with the document
 id and joined in rank order under a fixed template, and answers under a fixed system prompt
@@ -46,6 +47,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
 from dataclasses import dataclass, field
@@ -360,6 +362,33 @@ def generate_pass(items: list[dict], client, cache: ReplayCache, ceiling_usd: fl
     return answers, cost
 
 
+def estimate_pass(items: list[dict], client, cache: ReplayCache, ceiling_usd: float,
+                  runs_dir: Path = RUNS) -> dict:
+    """Estimate and preflight exactly as `generate_pass` does, then stop.
+
+    MF's ruling of 2026-09-29 sets the sequence for a live pass: estimate, report, then a
+    separate spend go-ahead that names the estimate. `generate_pass` runs all three in one
+    step, so this is its first two, returned rather than acted on. The client is used for
+    `messages.count_tokens` only; nothing here reaches `messages.create`, and a preflight
+    refusal is reported as the verdict instead of raised.
+    """
+    requests = [build_request(i["query"], i["windows"]) for i in items]
+    uncached = [r for r in requests if cache.get(r) is None]
+    est = estimate(uncached, lambda r: client.messages.count_tokens(
+        model=r["model"], system=r["system"], messages=r["messages"],
+        thinking=r["thinking"]).input_tokens)
+    already = recorded_spend(runs_dir)
+    try:
+        preflight(ceiling_usd, est["worst_case_usd"], already)
+        verdict = "pass"
+    except BudgetExceeded as exc:
+        verdict = f"refused: {exc}"
+    return {"items": len(items), "uncached": len(uncached), "ceiling_usd": ceiling_usd,
+            "recorded_spend_usd": already, "total_ceiling_usd": TOTAL_CEILING_USD,
+            "estimate": {k: v for k, v in est.items() if k != "per_request_input_tokens"},
+            "preflight": verdict}
+
+
 def items_from_selections(selections: dict, k: int, queries: dict[str, str], doc_text) -> list[dict]:
     """One item per query: its top-k documents' selected windows, in rank order.
 
@@ -396,6 +425,9 @@ def main(argv: list[str] | None = None) -> int:
                      help="a passage_windows.py select record for the same system, dev, k=10")
     run.add_argument("--ceiling", type=float, default=PASS_CEILING_USD)
     run.add_argument("--run-id")
+    run.add_argument("--estimate-only", action="store_true",
+                     help="count_tokens estimate and preflight only: print the estimate, the "
+                          "ceiling and the verdict, and exit before any message is created")
     args = parser.parse_args(argv)
 
     # Guards first, before anything is read or any client exists.
@@ -406,9 +438,14 @@ def main(argv: list[str] | None = None) -> int:
     selections = json.loads(args.selections.read_text(encoding="utf-8"))
     if selections["system"] != args.system:
         raise SystemExit(f"{args.selections} holds {selections['system']} selections, not {args.system}")
+    if args.estimate_only and not (os.environ.get("ANTHROPIC_API_KEY")
+                                   or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
+        raise SystemExit("--estimate-only: no ANTHROPIC_API_KEY in this process's environment. "
+                         "count_tokens needs the key, provisioned to the generation process "
+                         "alone (§7.1); nothing was called")
     run_id = args.run_id or f"{datetime.now(timezone.utc):%Y-%m-%d}-gen-{args.system}-k{args.k}-dev"
     out_dir = RUNS / run_id
-    if out_dir.exists():
+    if not args.estimate_only and out_dir.exists():
         raise SystemExit(f"{out_dir.relative_to(ROOT)} exists; a run record is never overwritten")
 
     import anthropic  # the live path only; the tests never import it
@@ -417,6 +454,13 @@ def main(argv: list[str] | None = None) -> int:
 
     queries = {q["query_id"]: q["query"] for q in pc.load_queries(pc.QUERIES_PATH)}
     items = items_from_selections(selections, args.k, queries, answering_passages.doc_text)
+    if args.estimate_only:
+        report = estimate_pass(items, anthropic.Anthropic(), ReplayCache(ROOT / "data" / "replay"),
+                               args.ceiling, runs_dir=RUNS)
+        print(json.dumps(report, indent=2))
+        print("estimate only: no message was created and no run record was written; "
+              "a spend go-ahead naming this estimate comes before any run")
+        return 0 if report["preflight"] == "pass" else 1
     answers, cost = generate_pass(items, anthropic.Anthropic(), ReplayCache(ROOT / "data" / "replay"),
                                   args.ceiling)
     record = {
