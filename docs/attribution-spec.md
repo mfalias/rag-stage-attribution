@@ -99,6 +99,22 @@ an answer about a different subject from the one the query names.
 **Counted as a failure**, and flagged, so an honest abstention can be told apart from a
 confident wrong answer in the report.
 
+*2026-09-30 — **truncated answers, ruled by MF: judged as generated, marked in the results,
+and reported both ways.** The live BM25 dev passes of 2026-09-30 (`a375dd1`) have 5 answers
+in each run that stopped at `max_tokens`: q017, q030, q033, q035 and q042 at k = 5, and q017,
+q027, q030, q033 and q035 at k = 10. `generate.py` records them as `stop_reason:
+max_tokens` and sets its own `flagged` field; they are called **truncated** here, because
+"flagged" above means an abstention. Within each run the truncated and flagged sets are
+identical; across the two runs they differ by q042 (k = 5 only) and q027 (k = 10 only).
+q033 and q035 are already excluded as structurally unscoreable from `retrieval_miss`
+scoring by the 2026-09-24 ruling; that exclusion does not reach judging. A truncated answer
+is hand-judged as generated under the rubric above, and every result is reported both with
+and without truncated answers. Truncation is marked in the results, from the run record's
+`stop_reason`, not on the judging sheets, which are unchanged. None is excluded, re-run or
+re-capped. Before this note the spec said nothing on truncated answers; that was
+established by a search of its visible text, with one unit withheld from the search. The
+text above is not edited.*
+
 **Cannot judge:** the judge cannot decide from the query and the reference material. The
 reason is recorded, and the case goes to the residual class (§5).
 
