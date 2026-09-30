@@ -36,6 +36,12 @@ For each answer, in order (§5):
 Rows in `passage_windows.UNSCOREABLE` (q033 / 2024-00476, q035 / 2024-02805, ruled
 2026-09-24) never count toward presence; their queries are attributed on their other rows.
 
+**Truncated answers**, under MF's rulings of 2026-09-30: an answer is truncated if its
+generation record's `stop_reason` is `max_tokens`, and only then. It is attributed like any
+other answer. The record carries `counts` over every answer, unchanged, plus
+`counts_without_truncated` and `truncated_by_configuration`; `docs/unattributed.md` marks a
+truncated residual case in its Reason cell. An answer with no `stop_reason` refuses the run.
+
 The residual class is written case by case to `docs/unattributed.md` by this tool, and
 committed with each run (ruling 5). The file names the run it came from.
 
@@ -133,6 +139,29 @@ def tally(results: list[dict]) -> dict[str, dict]:
     return dict(sorted(out.items()))
 
 
+def is_truncated(answer: dict) -> bool:
+    """Stopped at `max_tokens` (MF's ruling of 2026-09-30); any other stop, `refusal`
+    included, is not truncation."""
+    return answer["stop_reason"] == "max_tokens"
+
+
+def truncated_by_configuration(results: list[dict]) -> dict[str, int]:
+    """Truncated answers per configuration, every configuration listed."""
+    out: dict[str, int] = {}
+    for r in results:
+        out[r["configuration"]] = out.get(r["configuration"], 0) + (1 if r["truncated"] else 0)
+    return dict(sorted(out.items()))
+
+
+def counts_both_ways(results: list[dict]) -> dict[str, dict]:
+    """The record's count fields: `counts` over every answer, as before, plus the same counts
+    without truncated answers and the truncated count per configuration (MF's rulings of
+    2026-09-30)."""
+    return {"counts": tally(results),
+            "counts_without_truncated": tally([r for r in results if not r["truncated"]]),
+            "truncated_by_configuration": truncated_by_configuration(results)}
+
+
 def configuration(system: str, k: int) -> str:
     return f"{system} k={k}"
 
@@ -181,6 +210,11 @@ def attribute_pass(answers: list[dict], joined: dict, windows: dict, passages: d
     if outside:
         raise SystemExit(f"answers to queries outside dev: {', '.join(outside)}; attribution "
                          f"runs on dev only until a holdout-log entry names the pass (§8)")
+    unmarked = sorted({(a["query_id"], configuration(a["system"], a["k"])) for a in answers
+                       if "stop_reason" not in a})
+    if unmarked:
+        raise SystemExit(f"answers with no stop_reason: {unmarked[:5]}; truncation is read from "
+                         f"the generation record and never assumed")
     results = []
     for a in sorted(answers, key=lambda a: (a["query_id"], a["system"], a["k"])):
         cfg = (a["query_id"], a["system"], a["k"])
@@ -191,7 +225,7 @@ def attribute_pass(answers: list[dict], joined: dict, windows: dict, passages: d
         if r["outcome"] == "residual" and r["reason"] == "judged cannot_judge":
             r["reason"] += f": {row['cannot_judge_reason'].strip()}"
         results.append({"query_id": a["query_id"], "configuration": configuration(a["system"], a["k"]),
-                        "row_id": row["row_id"], **r})
+                        "row_id": row["row_id"], "truncated": is_truncated(a), **r})
     return results
 
 
@@ -210,7 +244,8 @@ def unattributed_markdown(run_id: str, results: list[dict]) -> str:
         "| Query | Configuration | Reason |",
         "|---|---|---|",
     ]
-    lines += [f"| {r['query_id']} | {r['configuration']} | {r['reason'].replace('|', '/')} |"
+    lines += [f"| {r['query_id']} | {r['configuration']} | {r['reason'].replace('|', '/')}"
+              f"{' (truncated)' if r['truncated'] else ''} |"
               for r in residual]
     return "\n".join(lines) + "\n"
 
@@ -296,7 +331,7 @@ def main(argv: list[str] | None = None) -> int:
             "answering_passage_corrections_sha256": sha256_file(answering_passages.CORRECTIONS),
             "unscoreable": sorted(list(p) for p in passage_windows.UNSCOREABLE),
         },
-        "counts": tally(results),
+        **counts_both_ways(results),
         "results": results,
         "cost": {"model_calls": 0, "network_attempts": guard.NETWORK_ATTEMPTS, "spend_usd": 0.0},
     }
@@ -306,6 +341,10 @@ def main(argv: list[str] | None = None) -> int:
     UNATTRIBUTED.write_text(unattributed_markdown(run_id, results), encoding="utf-8")
     for cfg, c in record["counts"].items():
         print(f"{cfg}: generation_failure {c['generation_failure']}, retrieval_miss "
+              f"{c['retrieval_miss']}, residual {c['residual']}, correct {c['correct']}")
+    for cfg, c in record["counts_without_truncated"].items():
+        print(f"{cfg} without truncated ({record['truncated_by_configuration'][cfg]} left out): "
+              f"generation_failure {c['generation_failure']}, retrieval_miss "
               f"{c['retrieval_miss']}, residual {c['residual']}, correct {c['correct']}")
     print(f"wrote {out_dir.relative_to(ROOT)}/run.json and {UNATTRIBUTED.relative_to(ROOT)}; "
           f"network attempts {guard.NETWORK_ATTEMPTS}   model calls: 0")

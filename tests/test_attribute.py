@@ -145,10 +145,13 @@ def test_any_present_passage_makes_it_a_generation_failure():
 QUERIES = {"q1": "What does the rule require?", "q2": "Who runs it?"}
 
 
-def answer(qid, system, k, windows, text="An answer."):
-    return {"query_id": qid, "system": system, "k": k, "answer": f"{text} ({qid} {k})",
-            "context": generate.build_context(QUERIES[qid], windows),
-            "shown_doc_ids": [d for d, _ in windows]}
+def answer(qid, system, k, windows, text="An answer.", stop_reason="end_turn"):
+    a = {"query_id": qid, "system": system, "k": k, "answer": f"{text} ({qid} {k})",
+         "context": generate.build_context(QUERIES[qid], windows),
+         "shown_doc_ids": [d for d, _ in windows]}
+    if stop_reason is not None:
+        a["stop_reason"] = stop_reason
+    return a
 
 
 W1 = [("A", f"x {PASSAGE} y"), ("B", "b")]
@@ -241,3 +244,77 @@ def test_the_cli_refuses_while_a_provider_key_is_reachable(monkeypatch, tmp_path
     with pytest.raises(SystemExit, match="provider key"):
         at.main(["run", "--gen", "x", "--selections", str(tmp_path / "s.json"),
                  "--seed-file", str(tmp_path / "seed.json"), "--pass1", str(tmp_path / "p.csv")])
+
+
+# --- truncated answers, MF's rulings of 2026-09-30 --------------------------------------------
+# Truncated means stop_reason == "max_tokens" only; `counts` is unchanged, with
+# `counts_without_truncated` and `truncated_by_configuration` beside it; the residual file marks
+# a truncated row in its Reason cell; an answer with no stop_reason refuses the pass.
+
+ORIGINAL_COUNT_FIELDS = {"answers", "correct", "correct_not_checkable", "generation_failure",
+                         "retrieval_miss", "retrieval_miss_by_sub_reason", "residual",
+                         "abstained_attributed"}
+
+
+def answers_with(stops):
+    """ANSWERS' four answers, with the given stop_reason per (query_id, k); end_turn otherwise."""
+    items = {("q1", 10): W1, ("q1", 5): W1[:1], ("q2", 10): W2, ("q2", 5): W2}
+    return [answer(q, "bm25", k, w, stop_reason=stops.get((q, k), "end_turn"))
+            for (q, k), w in items.items()]
+
+
+def test_a_max_tokens_stop_is_truncated_and_end_turn_is_not():
+    by = {(r["query_id"], r["configuration"]): r
+          for r in run_pass(answers_with({("q1", 10): "max_tokens"}))}
+    assert by[("q1", "bm25 k=10")]["truncated"] is True
+    assert [by[k]["truncated"] for k in (("q1", "bm25 k=5"), ("q2", "bm25 k=10"), ("q2", "bm25 k=5"))] == [False] * 3
+
+
+def test_a_refusal_is_not_truncated():
+    assert at.is_truncated({"stop_reason": "refusal"}) is False
+    by = {(r["query_id"], r["configuration"]): r
+          for r in run_pass(answers_with({("q1", 10): "refusal"}))}
+    assert by[("q1", "bm25 k=10")]["truncated"] is False
+
+
+def test_an_answer_with_no_stop_reason_refuses_the_pass():
+    with pytest.raises(SystemExit, match="no stop_reason"):
+        run_pass(answers_with({("q2", 5): None}))
+
+
+def test_truncated_answers_are_counted_per_configuration():
+    results = run_pass(answers_with({("q1", 10): "max_tokens", ("q2", 10): "max_tokens"}))
+    assert at.truncated_by_configuration(results) == {"bm25 k=10": 2, "bm25 k=5": 0}
+
+
+def test_counts_without_truncated_drop_exactly_the_truncated_rows():
+    # q1 k=10 is a generation_failure and q2 k=5 a residual; both truncated.
+    both = at.counts_both_ways(run_pass(answers_with({("q1", 10): "max_tokens", ("q2", 5): "max_tokens"})))
+    assert both["counts"]["bm25 k=10"]["generation_failure"] == 1 and both["counts"]["bm25 k=5"]["residual"] == 1
+    w = both["counts_without_truncated"]
+    assert w["bm25 k=10"]["answers"] == 1 and w["bm25 k=10"]["generation_failure"] == 0 and w["bm25 k=10"]["residual"] == 1
+    assert w["bm25 k=5"]["answers"] == 1 and w["bm25 k=5"]["residual"] == 0 and w["bm25 k=5"]["correct"] == 1
+    # a truncated retrieval_miss leaves the split and its sub-reason
+    rm = [{"configuration": "bm25 k=5", "outcome": "retrieval_miss", "sub_reason": "not_in_top_k", "truncated": True},
+          {"configuration": "bm25 k=5", "outcome": "retrieval_miss", "sub_reason": "retrieved_window_missed", "truncated": False}]
+    c = at.counts_both_ways(rm)["counts_without_truncated"]["bm25 k=5"]
+    assert c["retrieval_miss"] == 1 and c["retrieval_miss_by_sub_reason"] == {"retrieved_window_missed": 1, "not_in_top_k": 0}
+
+
+def test_counts_are_unchanged_and_both_ways_agree_with_nothing_truncated():
+    results = run_pass()
+    both = at.counts_both_ways(results)
+    assert both["counts"] == at.tally(results)
+    assert all(set(c) == ORIGINAL_COUNT_FIELDS for c in both["counts"].values())
+    assert both["counts_without_truncated"] == both["counts"]
+    assert both["truncated_by_configuration"] == {"bm25 k=10": 0, "bm25 k=5": 0}
+
+
+def test_unattributed_markdown_marks_a_truncated_residual_row_and_still_lists_it():
+    results = run_pass(answers_with({("q2", 10): "max_tokens"}))
+    md = at.unattributed_markdown("RUN", results)
+    assert "**2 residual cases.**" in md
+    assert "| q2 | bm25 k=10 | judged cannot_judge: unclear question (truncated) |" in md
+    assert "| q2 | bm25 k=5 | no grade-2 row with a usable passage |" in md
+    by = {(r["query_id"], r["configuration"]): r for r in results}
+    assert by[("q2", "bm25 k=10")]["reason"] == "judged cannot_judge: unclear question"

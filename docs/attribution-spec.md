@@ -166,6 +166,11 @@ reworded; it was the approved text when written.*
 **Reported as a two-way split with counts, per configuration, plus the residual count.
 Never as a single end-to-end score.**
 
+*2026-09-30 — by MF's rulings of 2026-09-30, each attribution record also carries
+`counts_without_truncated`, the same counts over the answers that did not stop at
+`max_tokens`, and `truncated_by_configuration`, beside `counts`, which is unchanged; see
+§4.1's note of the same date. The text above is not edited.*
+
 **The residual class** is listed case by case in `docs/unattributed.md`: query,
 configuration and reason. None is folded into either stage.
 
