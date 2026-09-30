@@ -171,9 +171,9 @@ def test_the_estimate_counts_input_and_assumes_max_tokens_out():
     assert math.isclose(est["worst_case_usd"], 2 * 0.02024)
 
 
-@pytest.mark.parametrize("ceiling", [0.0, -1.0, 6.01, 60.0])
+@pytest.mark.parametrize("ceiling", [0.0, -1.0, 8.01, 60.0])
 def test_a_run_cannot_declare_a_ceiling_above_the_pass_ceiling(ceiling):
-    with pytest.raises(g.BudgetExceeded, match="at most \\$6.00"):
+    with pytest.raises(g.BudgetExceeded, match="at most \\$8.00"):
         g.preflight(ceiling, 0.0, 0.0)
 
 

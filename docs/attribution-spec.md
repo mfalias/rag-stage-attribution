@@ -275,6 +275,16 @@ That is ten worst-case full passes. With the prompt frozen and one milestone pas
 defect, not tuning. A dev-only pass is 140 calls, about $4.20 at worst case, so $60 covers
 about fourteen of those.
 
+*2026-09-30 — **the ceiling is resized, ruled by MF: $8.00 per full pass, and $5.60 worst
+case for a dev-only pass.** The $6.00 and $4.20 above are superseded as of 2026-09-30 and
+are not edited. The basis is the measured BM25 `--estimate-only` of 2026-09-30: k=5
+$0.943634 and k=10 $1.515234, 35 requests each, about $0.0351 per call, rounded up to $0.04
+per call, so 200 × $0.04 = $8.00 and 140 × $0.04 = $5.60.*
+
+*2026-09-30 — **"ten" and "about fourteen" above are superseded:** $60.00 now covers 7.5
+full passes ($60/$8.00) and about 10.7 dev-only passes ($60/$5.60); the figures above are
+not edited.*
+
 **Window embeddings (dense selection), one-time: at most about $0.85.** About 42,400
 windows at 750 words and stride 500, about 42.3M tokens at `voyage-4-lite`'s $0.02 per M.
 That is an upper bound, since short documents are one window. It is above the ~$0.56

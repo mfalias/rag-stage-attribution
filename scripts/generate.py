@@ -24,8 +24,9 @@ Outputs are not reproducible call to call, so every response is stored in a repl
 keyed on (model id, full request hash). Attribution reads stored answers, never a fresh
 call.
 
-Cost enforcement (§7.1), with the ceiling as ruled by MF on 2026-09-24 ($6.00 per full pass,
-$60.00 for Now #3's generation in total):
+Cost enforcement (§7.1), with the ceiling as ruled by MF on 2026-09-24 ($6.00 per full pass;
+resized to $8.00 on 2026-09-30, see docs/attribution-spec.md, $60.00 for Now #3's generation
+in total):
 
   - a run declares a ceiling, never above PASS_CEILING_USD;
   - a `count_tokens` estimate is made before the first call, at the worst case of
@@ -96,7 +97,7 @@ CONTEXT_TEMPLATE = "Passages, in retrieval rank order:\n\n{windows}\n\nQuestion:
 PRICE_INPUT_PER_MTOK = 2.00
 PRICE_OUTPUT_PER_MTOK = 10.00
 
-PASS_CEILING_USD = 6.00      # per full pass, ruled 2026-09-24
+PASS_CEILING_USD = 8.00      # per full pass, ruled 2026-09-30 (was 6.00, ruled 2026-09-24)
 TOTAL_CEILING_USD = 60.00    # Now #3's generation in total, ruled 2026-09-24
 KILL_FACTOR = 1.2            # the plan's cost strategy: stop at 1.2x the run's ceiling
 
