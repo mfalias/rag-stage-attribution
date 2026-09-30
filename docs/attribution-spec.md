@@ -126,6 +126,16 @@ system, k, the context shown and whether an answering passage was in it. Rows ar
 by a seed committed before the sheet is generated. This is §5's withholding rule from the
 labelling protocol, applied to answers.
 
+*2026-09-30 — **the BM25 dev answers are judged as one set, ruled by MF.** The 70 BM25 dev
+answers (`2026-09-30-gen-bm25-k5-dev` and `2026-09-30-gen-bm25-k10-dev`) are shuffled and
+judged as one set under the committed seed in `judging/seed-bm25-dev.json`. Dense follows
+as its own set, with its own seed and sheets, once its window store exists. "Pass" in §6
+and §7 is unchanged: the hand-check keeps its four configurations, 76 attributable pairs
+and draw of 25, and waits for dense. The spec's visible text never defines "pass";
+wherever it counts configurations per pass (§6's 76 attributable pairs and draw of 25,
+§7's per-pass call counts), it counts four. That was established by a search of the
+visible text, with one unit withheld from the search. The text above is not edited.*
+
 **Pass 2, grounding, after pass 1 is committed.** For each answer judged correct, the
 judge records whether its claims are supported by the context shown. **A correct answer
 not grounded in the context is not a failure, and it is counted separately**, because
