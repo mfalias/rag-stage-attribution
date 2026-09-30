@@ -1,0 +1,20 @@
+{
+  "seed": 20260930,
+  "fixed": "2026-09-30",
+  "method": "base order sorted by query_id, system, k; random.Random(seed).shuffle over that order; pass 2 keeps pass 1's order",
+  "covers": "the 70 answers of the two BM25 dev runs: 35 at k=5 and 35 at k=10",
+  "runs": [
+    {
+      "run_id": "2026-09-30-gen-bm25-k5-dev",
+      "path": "runs/2026-09-30-gen-bm25-k5-dev/run.json",
+      "sha256": "10ba8df0254542112351b673fdeb605edf95b969d993dc664f6cdaa66e254077",
+      "commit": "a375dd19d566e701ed36bf9f3a9275c612cb9f9a"
+    },
+    {
+      "run_id": "2026-09-30-gen-bm25-k10-dev",
+      "path": "runs/2026-09-30-gen-bm25-k10-dev/run.json",
+      "sha256": "9b7f4c4a00e895a2b6f2ac19fd139b9d95469ebb18f5851090fa539af4595730",
+      "commit": "a375dd19d566e701ed36bf9f3a9275c612cb9f9a"
+    }
+  ]
+}
