@@ -103,7 +103,7 @@ named. At these sample sizes an aggregate delta cannot distinguish a real gain
 from noise, and naming the queries that moved is more informative anyway.
 
 **A residual class exists and is listed individually.** Cases where the answering
-passage cannot be identified go in `docs/unattributed.md`, one per line. A
+passage cannot be identified go in `docs/unattributed/<run-id>.md`, one file per run, one per line. A
 residual you can name is evidence; a residual folded into one of the two buckets
 is a fabricated number.
 

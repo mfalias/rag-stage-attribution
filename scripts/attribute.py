@@ -39,12 +39,12 @@ Rows in `passage_windows.UNSCOREABLE` (q033 / 2024-00476, q035 / 2024-02805, rul
 **Truncated answers**, under MF's rulings of 2026-09-30: an answer is truncated if its
 generation record's `stop_reason` is `max_tokens`, and only then. It is attributed like any
 other answer. The record carries `counts` over every answer, unchanged, plus
-`counts_without_truncated` and `truncated_by_configuration`; `docs/unattributed.md` marks a
+`counts_without_truncated` and `truncated_by_configuration`; `docs/unattributed/<run-id>.md` marks a
 truncated residual case in its Reason cell. An answer with no `stop_reason` refuses the run.
 A configuration whose answers are all truncated stays in `counts_without_truncated`, at zero
 with `answers` 0.
 
-The residual class is written case by case to `docs/unattributed.md` by this tool, and
+The residual class is written case by case to `docs/unattributed/<run-id>.md` by this tool, and
 committed with each run (ruling 5). The file names the run it came from.
 
 **Inputs are checked, not trusted.** Each generation run's `selections_sha256` must match
@@ -74,7 +74,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 ROOT = Path(__file__).resolve().parent.parent
-UNATTRIBUTED = ROOT / "docs" / "unattributed.md"
+UNATTRIBUTED_DIR = ROOT / "docs" / "unattributed"
 
 FAILED = ("incorrect", "abstained")
 STAGES = ("generation_failure", "retrieval_miss")
@@ -237,7 +237,7 @@ def attribute_pass(answers: list[dict], joined: dict, windows: dict, passages: d
 
 
 def unattributed_markdown(run_id: str, results: list[dict]) -> str:
-    """`docs/unattributed.md`, generated: every residual case, one per line."""
+    """`docs/unattributed/<run-id>.md`, generated: every residual case, one per line."""
     residual = [r for r in results if r["outcome"] == "residual"]
     lines = [
         "# Unattributed failures",
@@ -255,6 +255,47 @@ def unattributed_markdown(run_id: str, results: list[dict]) -> str:
               f"{' (truncated)' if r['truncated'] else ''} |"
               for r in residual]
     return "\n".join(lines) + "\n"
+
+
+RUN_ID_MAX = 100
+
+
+def check_run_id(run_id: str) -> str:
+    """A run id names a directory under runs/ and a file under docs/unattributed/, so it is
+    ASCII letters, digits, '.', '_' and '-' only, starts with a letter or digit, holds no
+    '..', and is at most RUN_ID_MAX characters (MF's ruling of 2026-10-01)."""
+    if not run_id:
+        raise SystemExit("run id refused: it is empty")
+    if len(run_id) > RUN_ID_MAX:
+        raise SystemExit(f"run id refused: it is longer than {RUN_ID_MAX} characters")
+    if not (run_id[0].isascii() and run_id[0].isalnum()):
+        raise SystemExit("run id refused: it must start with an ASCII letter or digit")
+    bad = sorted({c for c in run_id if not (c.isascii() and (c.isalnum() or c in "._-"))})
+    if bad:
+        raise SystemExit(f"run id refused: characters outside ASCII letters, digits, '.', '_' "
+                         f"and '-': {bad!r}")
+    if ".." in run_id:
+        raise SystemExit("run id refused: it contains '..'")
+    return run_id
+
+
+def unattributed_free(run_id: str, directory: Path) -> bool:
+    """No residual file exists yet for this run (MF's ruling of 2026-10-01)."""
+    check_run_id(run_id)
+    return not (Path(directory) / f"{run_id}.md").exists()
+
+
+def write_unattributed(run_id: str, results: list[dict], directory: Path) -> Path:
+    """`<directory>/<run_id>.md` from `unattributed_markdown`: one file per run, never
+    overwritten (MF's ruling of 2026-10-01)."""
+    check_run_id(run_id)
+    path = Path(directory) / f"{run_id}.md"
+    if not unattributed_free(run_id, directory):
+        raise SystemExit(f"{path} exists; a residual list is never overwritten")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("x", encoding="utf-8") as fh:
+        fh.write(unattributed_markdown(run_id, results))
+    return path
 
 
 # --- CLI ----------------------------------------------------------------------------------
@@ -291,10 +332,13 @@ def main(argv: list[str] | None = None) -> int:
     for path, what in ((args.seed_file, "seed file"), (args.pass1, "pass-1 sheet")):
         if not js.is_committed(path):
             raise SystemExit(f"the {what} {path} is not committed")
-    run_id = args.run_id or f"{datetime.now(timezone.utc):%Y-%m-%d}-attribution-dev"
+    run_id = check_run_id(args.run_id or f"{datetime.now(timezone.utc):%Y-%m-%d}-attribution-dev")
     out_dir = guard.RUNS / run_id
     if out_dir.exists():
         raise SystemExit(f"{out_dir.relative_to(ROOT)} exists; a run record is never overwritten")
+    if not unattributed_free(run_id, UNATTRIBUTED_DIR):
+        raise SystemExit(f"{UNATTRIBUTED_DIR.relative_to(ROOT)}/{run_id}.md exists; "
+                         f"a residual list is never overwritten")
 
     import answering_passages
     import generate
@@ -345,7 +389,7 @@ def main(argv: list[str] | None = None) -> int:
     out_dir.mkdir(parents=True)
     (out_dir / "run.json").write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n",
                                       encoding="utf-8")
-    UNATTRIBUTED.write_text(unattributed_markdown(run_id, results), encoding="utf-8")
+    unattributed = write_unattributed(run_id, results, UNATTRIBUTED_DIR)
     for cfg, c in record["counts"].items():
         print(f"{cfg}: generation_failure {c['generation_failure']}, retrieval_miss "
               f"{c['retrieval_miss']}, residual {c['residual']}, correct {c['correct']}")
@@ -353,7 +397,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{cfg} without truncated ({record['truncated_by_configuration'][cfg]} left out): "
               f"generation_failure {c['generation_failure']}, retrieval_miss "
               f"{c['retrieval_miss']}, residual {c['residual']}, correct {c['correct']}")
-    print(f"wrote {out_dir.relative_to(ROOT)}/run.json and {UNATTRIBUTED.relative_to(ROOT)}; "
+    print(f"wrote {out_dir.relative_to(ROOT)}/run.json and {unattributed.relative_to(ROOT)}; "
           f"network attempts {guard.NETWORK_ATTEMPTS}   model calls: 0")
     return 0
 

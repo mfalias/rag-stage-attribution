@@ -335,3 +335,59 @@ def test_an_all_truncated_configuration_shows_zeros_without_truncated():
     # counts and truncated_by_configuration still list both configurations
     assert set(both["counts"]) == {"bm25 k=5", "bm25 k=10"}
     assert both["truncated_by_configuration"] == {"bm25 k=10": 0, "bm25 k=5": 2}
+
+
+# --- one residual file per run, MF's ruling of 2026-10-01 -----------------------------------
+
+RESIDUAL = [{"query_id": "q1", "configuration": "bm25 k=5", "outcome": "residual",
+             "reason": "judged cannot_judge", "truncated": False}]
+
+
+def test_each_run_gets_its_own_residual_file_and_none_is_overwritten(tmp_path):
+    d = tmp_path / "unattributed"
+    at.write_unattributed("RUN-A", RESIDUAL, d)
+    at.write_unattributed("RUN-B", RESIDUAL, d)
+    assert sorted(p.name for p in d.iterdir()) == ["RUN-A.md", "RUN-B.md"]
+    assert "from run `RUN-A`" in (d / "RUN-A.md").read_text(encoding="utf-8")
+    with pytest.raises(SystemExit, match="never overwritten"):
+        at.write_unattributed("RUN-A", RESIDUAL, d)
+    assert sorted(p.name for p in d.iterdir()) == ["RUN-A.md", "RUN-B.md"]
+
+
+def test_a_run_id_is_free_until_its_residual_file_exists(tmp_path):
+    assert at.unattributed_free("RUN-A", tmp_path) is True
+    at.write_unattributed("RUN-A", RESIDUAL, tmp_path)
+    assert at.unattributed_free("RUN-A", tmp_path) is False
+    assert at.unattributed_free("RUN-B", tmp_path) is True
+
+
+@pytest.mark.parametrize("bad, rule", [
+    ("../x", "start with"), ("a/b", "characters outside"), ("a\\b", "characters outside"),
+    ("", "empty"), (".", "start with"), ("..", "start with"), (".hidden", "start with"),
+    ("-x", "start with"), ("/abs", "start with"), ("x ", "characters outside"),
+    ("a\x00b", "characters outside"), ("a..b", "'..'"), ("x" * 101, "longer than"),
+])
+def test_a_bad_run_id_is_refused_and_writes_nothing(tmp_path, bad, rule):
+    with pytest.raises(SystemExit, match=rule):
+        at.write_unattributed(bad, RESIDUAL, tmp_path / "unattributed")
+    with pytest.raises(SystemExit, match=rule):
+        at.unattributed_free(bad, tmp_path / "unattributed")
+    assert list(tmp_path.rglob("*")) == []
+
+
+def test_existing_and_ordinary_run_ids_are_accepted(tmp_path):
+    for run_id in ("2026-09-23-bm25-dev", "2026-09-23-dense-dev", "2026-09-24-bm25-dev",
+                   "2026-09-29-bm25-dev-selections", "2026-09-30-gen-bm25-k10-dev",
+                   "2026-09-30-gen-bm25-k5-dev", "2026-10-01-attribution-dev"):
+        assert at.check_run_id(run_id) == run_id
+        assert at.unattributed_free(run_id, tmp_path) is True
+
+
+def test_a_bad_run_id_is_refused_before_the_existing_file_check(tmp_path):
+    (tmp_path / "a b.md").write_text("present", encoding="utf-8")
+    with pytest.raises(SystemExit, match="characters outside") as e:
+        at.write_unattributed("a b", RESIDUAL, tmp_path)
+    assert "never overwritten" not in str(e.value)
+    with pytest.raises(SystemExit, match="characters outside"):
+        at.unattributed_free("a b", tmp_path)
+    assert (tmp_path / "a b.md").read_text(encoding="utf-8") == "present"

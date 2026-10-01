@@ -189,6 +189,11 @@ is not edited.*
 **The residual class** is listed case by case in `docs/unattributed.md`: query,
 configuration and reason. None is folded into either stage.
 
+*2026-10-01 — by MF's ruling of 2026-10-01, the residual list is written once per run to
+`docs/unattributed/<run-id>.md` and never overwritten, in place of the single
+`docs/unattributed.md` named above; its case-by-case content is unchanged. The text above is
+not edited.*
+
 ### 5.1 Four passages that are not verbatim spans
 
 Checked 2026-09-23 against `data/corpus/` for all **95** grade-2 rows after overrides:
