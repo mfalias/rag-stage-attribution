@@ -318,3 +318,20 @@ def test_unattributed_markdown_marks_a_truncated_residual_row_and_still_lists_it
     assert "| q2 | bm25 k=5 | no grade-2 row with a usable passage |" in md
     by = {(r["query_id"], r["configuration"]): r for r in results}
     assert by[("q2", "bm25 k=10")]["reason"] == "judged cannot_judge: unclear question"
+
+
+def test_an_all_truncated_configuration_shows_zeros_without_truncated():
+    rs = [{"configuration": "bm25 k=5", "outcome": "generation_failure", "truncated": True},
+          {"configuration": "bm25 k=5", "outcome": "residual", "truncated": True},
+          {"configuration": "bm25 k=10", "outcome": "not_attributed", "checkable": True, "truncated": False}]
+    both = at.counts_both_ways(rs)
+    w = both["counts_without_truncated"]
+    assert set(w) == {"bm25 k=5", "bm25 k=10"}
+    assert list(w) == list(both["counts"])
+    assert set(w["bm25 k=5"]) == ORIGINAL_COUNT_FIELDS and w["bm25 k=5"]["answers"] == 0
+    assert all(v == 0 for f, v in w["bm25 k=5"].items() if f != "retrieval_miss_by_sub_reason")
+    assert w["bm25 k=5"]["retrieval_miss_by_sub_reason"] == {s: 0 for s in at.SUB_REASONS}
+    assert w["bm25 k=10"]["answers"] == 1 and w["bm25 k=10"]["correct"] == 1
+    # counts and truncated_by_configuration still list both configurations
+    assert set(both["counts"]) == {"bm25 k=5", "bm25 k=10"}
+    assert both["truncated_by_configuration"] == {"bm25 k=10": 0, "bm25 k=5": 2}

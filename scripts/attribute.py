@@ -41,6 +41,8 @@ generation record's `stop_reason` is `max_tokens`, and only then. It is attribut
 other answer. The record carries `counts` over every answer, unchanged, plus
 `counts_without_truncated` and `truncated_by_configuration`; `docs/unattributed.md` marks a
 truncated residual case in its Reason cell. An answer with no `stop_reason` refuses the run.
+A configuration whose answers are all truncated stays in `counts_without_truncated`, at zero
+with `answers` 0.
 
 The residual class is written case by case to `docs/unattributed.md` by this tool, and
 committed with each run (ruling 5). The file names the run it came from.
@@ -116,15 +118,19 @@ def attribute_one(judgement: str, windows: dict[str, str], passages: dict[str, l
             "retrieved_answering_docs": retrieved, "abstained": abstained}
 
 
-def tally(results: list[dict]) -> dict[str, dict]:
-    """Counts per configuration: the two-way split, the sub-reasons, the residual."""
-    out: dict[str, dict] = {}
-    for r in results:
-        c = out.setdefault(r["configuration"], {
-            "answers": 0, "correct": 0, "correct_not_checkable": 0,
+def zero_counts() -> dict:
+    return {"answers": 0, "correct": 0, "correct_not_checkable": 0,
             "generation_failure": 0, "retrieval_miss": 0,
             "retrieval_miss_by_sub_reason": {s: 0 for s in SUB_REASONS},
-            "residual": 0, "abstained_attributed": 0})
+            "residual": 0, "abstained_attributed": 0}
+
+
+def tally(results: list[dict], configurations: list[str] | None = None) -> dict[str, dict]:
+    """Counts per configuration: the two-way split, the sub-reasons, the residual. Each of
+    `configurations`, when given, is listed even with no results, at zero."""
+    out: dict[str, dict] = {cfg: zero_counts() for cfg in configurations or ()}
+    for r in results:
+        c = out.setdefault(r["configuration"], zero_counts())
         c["answers"] += 1
         o = r["outcome"]
         if o == "not_attributed":
@@ -157,8 +163,9 @@ def counts_both_ways(results: list[dict]) -> dict[str, dict]:
     """The record's count fields: `counts` over every answer, as before, plus the same counts
     without truncated answers and the truncated count per configuration (MF's rulings of
     2026-09-30)."""
+    every = sorted({r["configuration"] for r in results})
     return {"counts": tally(results),
-            "counts_without_truncated": tally([r for r in results if not r["truncated"]]),
+            "counts_without_truncated": tally([r for r in results if not r["truncated"]], every),
             "truncated_by_configuration": truncated_by_configuration(results)}
 
 

@@ -181,6 +181,11 @@ Never as a single end-to-end score.**
 `max_tokens`, and `truncated_by_configuration`, beside `counts`, which is unchanged; see
 §4.1's note of the same date. The text above is not edited.*
 
+*2026-10-01 — by MF's ruling of 2026-10-01, a configuration whose answers are all truncated
+appears in `counts_without_truncated` with zeros and `answers` 0, where before it was left
+out; `counts`, `truncated_by_configuration` and every other case are unchanged. The text above
+is not edited.*
+
 **The residual class** is listed case by case in `docs/unattributed.md`: query,
 configuration and reason. None is folded into either stage.
 
