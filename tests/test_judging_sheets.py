@@ -129,3 +129,42 @@ def test_is_committed_requires_tracked_and_unchanged(tmp_path):
     assert js.is_committed(seed, tmp_path)
     seed.write_text('{"seed": 2}\n')
     assert not js.is_committed(seed, tmp_path)                   # modified since the commit
+
+
+def test_check_runs_refuses_an_unlisted_or_uncommitted_run_without_opening_it(tmp_path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    for k, v in (("user.email", "t@example.com"), ("user.name", "t")):
+        subprocess.run(["git", "-C", str(tmp_path), "config", k, v], check=True)
+    gen = tmp_path / "runs" / "gen-a" / "run.json"
+    gen.parent.mkdir(parents=True)
+    gen.write_text('{"answers": []}\n')
+    subprocess.run(["git", "-C", str(tmp_path), "add", "runs"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "commit", "-q", "-m", "gen"], check=True)
+    sealed = tmp_path / "runs" / "sealed-b" / "run.json"   # untracked, like the sealed run
+    sealed.parent.mkdir()
+    sealed.write_text('{"answers": []}\n')
+    sealed.chmod(0o000)                                     # any open raises PermissionError
+    seed = {"seed": 1, "runs": [{"run_id": "gen-a", "path": "runs/gen-a/run.json"},
+                                {"run_id": "sealed-b", "path": "runs/sealed-b/run.json"}]}
+    try:
+        js.check_runs(["gen-a"], seed, tmp_path)                     # listed and committed
+        with pytest.raises(SystemExit, match="not a generation run listed"):
+            js.check_runs(["other"], seed, tmp_path)                 # not in the seed's list
+        with pytest.raises(SystemExit, match="not committed and unchanged"):
+            js.check_runs(["sealed-b"], seed, tmp_path)              # listed but untracked
+    finally:
+        sealed.chmod(0o600)
+
+
+def test_main_refuses_a_run_before_load_record_is_called(tmp_path, monkeypatch):
+    import score_retrieval as guard
+    calls = []
+    monkeypatch.setattr(guard, "load_record", lambda run_id: calls.append(run_id) or {"answers": []})
+    monkeypatch.setattr(js, "is_committed", lambda *a, **k: True)  # seed and pass-1 stand-ins
+    seed = tmp_path / "seed.json"
+    seed.write_text('{"seed": 1, "runs": []}\n')
+    with pytest.raises(SystemExit, match="not a generation run listed"):
+        js.main(["build-pass2", "--run", "sealed-b", "--seed-file", str(seed),
+                 "--pass1", str(tmp_path / "pass1.csv"), "--out", str(tmp_path / "pass2.csv")])
+    assert calls == []
+    assert not (tmp_path / "pass2.csv").exists()

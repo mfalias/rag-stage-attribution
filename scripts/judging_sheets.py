@@ -158,6 +158,26 @@ def is_committed(path: Path, repo: Path = ROOT) -> bool:
     return tracked and clean
 
 
+def check_runs(run_ids: list[str], seed_record: dict, repo: Path = ROOT) -> None:
+    """Refuse any --run that is not a committed generation record the seed file lists.
+
+    Runs before load_record opens anything: membership is a string test against the seed's
+    own `runs` list, and is_committed asks git, which reads the index, not the file.
+    """
+    listed = {r["run_id"]: r["path"] for r in seed_record.get("runs", [])}
+    for run_id in run_ids:
+        if run_id not in listed:
+            raise SystemExit(f"--run {run_id} is not a generation run listed in the seed file; "
+                             f"refused before it is opened")
+        expected = f"runs/{run_id}/run.json"
+        if listed[run_id] != expected:
+            raise SystemExit(f"--run {run_id}: the seed file lists {listed[run_id]}, not "
+                             f"{expected}; refused before it is opened")
+        if not is_committed(repo / expected, repo):
+            raise SystemExit(f"--run {run_id}: {expected} is not committed and unchanged; "
+                             f"refused before it is opened")
+
+
 # --- CLI ------------------------------------------------------------------------------------------
 
 
@@ -187,7 +207,9 @@ def main(argv: list[str] | None = None) -> int:
     if not is_committed(args.seed_file):
         raise SystemExit(f"{args.seed_file} is not committed; the seed is fixed in its own "
                          f"commit before the sheet is generated (§4.2)")
-    seed = json.loads(args.seed_file.read_text(encoding="utf-8"))["seed"]
+    seed_record = json.loads(args.seed_file.read_text(encoding="utf-8"))
+    seed = seed_record["seed"]
+    check_runs(args.run, seed_record)
     answers = []
     for run_id in args.run:
         answers.extend(guard.load_record(run_id)["answers"])
