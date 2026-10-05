@@ -24,6 +24,7 @@ corpus to a single run.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -34,6 +35,7 @@ import numpy as np  # noqa: E402
 
 import embeddings  # noqa: E402
 from pool_candidates import CORPUS_DIR, QUERIES_PATH, load_manifest, load_queries  # noqa: E402
+from attribute import check_run_id  # noqa: E402
 
 
 # The stage 2 ceiling, ruled by MF on 2026-10-05: $2.00 per keyed run, per run and not
@@ -42,6 +44,10 @@ from pool_candidates import CORPUS_DIR, QUERIES_PATH, load_manifest, load_querie
 # used even if the free allocation covers the run.
 STAGE2_CEILING_USD = 2.00
 VOYAGE_PRICE_PER_MTOK_USD = 0.02
+
+# The stage 2 records, one per step and run id (decisions/portfolio.md in the vault,
+# 2026-10-05 annotations to the stage 2 design entry). Looked up at call time.
+STAGE2_RECORD_DIR = embeddings.REPO_ROOT / "docs" / "stage2"
 
 
 class EmbedBudgetExceeded(SystemExit):
@@ -86,6 +92,7 @@ def embed_within_ceiling(
     kind: str,
     token_counts: list[int],
     ceiling_usd: float = STAGE2_CEILING_USD,
+    counter: list[int] | None = None,
 ) -> np.ndarray:
     """One `embed()` call per planned request, each checked against the ceiling first.
 
@@ -110,7 +117,87 @@ def embed_within_ceiling(
         parts.append(
             embedder.embed(texts[start:stop], kind=kind, token_counts=token_counts[start:stop])
         )
+        if counter is not None:
+            counter[0] += 1  # a request whose response came back
     return np.concatenate(parts)
+
+
+# The three ways a run can end on EmbedBudgetExceeded, told apart by the phase it arose in.
+_BUDGET_OUTCOMES = {
+    "preflight": "refused by the preflight",
+    "billed_tokens": "refused: embedder cannot report billed tokens",
+    "embed": "stopped by the ceiling",
+}
+
+
+def _new_state() -> dict:
+    """What the embed record needs, collected as the run goes. Inert without --run-id."""
+    return {"phase": None, "outcome": None, "exception_type": None, "embedder": None,
+            "planned_tokens": None, "requests_planned": None, "sent": [0], "reads": {},
+            "matrices": {"documents": None, "queries": None}, "checks_run": [],
+            "manifest_path": None}
+
+
+def _repo_relative(path: Path) -> str | None:
+    """The path relative to the repo root when it lies inside it, else None, so a record
+    never holds an absolute path."""
+    try:
+        return path.resolve().relative_to(embeddings.REPO_ROOT.resolve()).as_posix()
+    except ValueError:
+        return None
+
+
+def _claim_record(run_id: str):
+    """Claim `<STAGE2_RECORD_DIR>/<run-id>/embed.json` by exclusive create."""
+    directory = STAGE2_RECORD_DIR / run_id
+    directory.mkdir(parents=True, exist_ok=True)
+    try:
+        return (directory / "embed.json").open("x", encoding="ascii")
+    except FileExistsError:
+        raise SystemExit(
+            f"the embed record for run {run_id!r} already exists; a record is never overwritten"
+        ) from None
+
+
+def _matrix_checks(manifest_path: Path) -> tuple[dict, list[str]]:
+    """Read both written matrices back: the sha256 of the file bytes, and the size against
+    rows x dimension x 4, with rows and dimension from the manifest this run wrote."""
+    record = json.loads(manifest_path.read_text())
+    dim = record["embedding_dimension"]
+    rows = {"documents": record["n_rows"], "queries": len(record.get("query_ids") or [])}
+    paths = {"documents": record["matrix_path"], "queries": record["query_matrix_path"]}
+    matrices = {}
+    for name in ("documents", "queries"):
+        data = (embeddings.REPO_ROOT / paths[name]).read_bytes()
+        matrices[name] = {"sha256": hashlib.sha256(data).hexdigest(), "size_bytes": len(data),
+                          "size_ok": len(data) == rows[name] * dim * 4}
+    return matrices, ["file_sha256", "size_rows_x_dim_x_4"]
+
+
+def _write_record(handle, run_id: str, state: dict) -> None:
+    """Fill the claimed record: counts, names, hashes and the outcome only."""
+    billed = None
+    try:
+        embedder = state["embedder"]
+        if embedder is not None and hasattr(embedder, "tokens_used"):
+            billed = int(embedder.tokens_used)
+    except Exception:
+        billed = None
+    record = {
+        "step": "embed",
+        "run_id": run_id,
+        "outcome": state["outcome"],
+        "exception_type": state["exception_type"],
+        "planned_tokens": state["planned_tokens"],
+        "billed_tokens": billed,
+        "requests_planned": state["requests_planned"],
+        "requests_sent": state["sent"][0],
+        "reads": state["reads"],
+        "matrices": state["matrices"],
+        "checks_run": state["checks_run"],
+    }
+    with handle:
+        handle.write(json.dumps(record, sort_keys=True, indent=2, ensure_ascii=True) + "\n")
 
 
 def _per_doc_counts(refs: list[embeddings.ChunkRef]) -> dict[str, int]:
@@ -161,6 +248,9 @@ def build_plan(
 
 
 def do_run(args: argparse.Namespace) -> int:
+    # A bad run id is refused before anything else, and writes nothing.
+    if args.run_id is not None:
+        check_run_id(args.run_id)
     # Two refusals before anything is read, keyed or spent (MF's rulings of 2026-10-05).
     # A refused run writes nothing, so it needs no record.
     out_manifest = Path(args.out_manifest) if args.out_manifest else embeddings.EMBEDDING_MANIFEST
@@ -175,7 +265,35 @@ def do_run(args: argparse.Namespace) -> int:
             "holdout included; pass a dev-only file."
         )
 
+    state = _new_state()
+    if args.run_id is None:
+        return _run(args, state)
+    # The record is claimed after the refusals and before the first read, and filled in
+    # the finally, whatever ends the run (MF's rulings of 2026-10-05).
+    handle = _claim_record(args.run_id)
+    try:
+        result = _run(args, state)
+        state["matrices"], state["checks_run"] = _matrix_checks(state["manifest_path"])
+        state["outcome"] = "completed"
+        return result
+    except EmbedBudgetExceeded as exc:
+        state["outcome"] = _BUDGET_OUTCOMES.get(state["phase"], "failed")
+        if state["outcome"] == "failed":
+            state["exception_type"] = type(exc).__name__
+        raise
+    except BaseException as exc:
+        state["outcome"], state["exception_type"] = "failed", type(exc).__name__
+        raise
+    finally:
+        _write_record(handle, args.run_id, state)
+
+
+def _run(args: argparse.Namespace, state: dict) -> int:
+    """The run, from the first read to the manifest write. `state` collects what the embed
+    record needs; without --run-id nothing reads it."""
+    state["reads"]["corpus_manifest"] = "manifests/corpus-manifest.json"
     manifest = load_manifest()
+    state["reads"]["queries_file"] = _repo_relative(Path(args.queries))
     queries = load_queries(Path(args.queries))
     doc_ids = sorted(doc["id"] for doc in manifest["documents"])
     if args.limit:
@@ -187,8 +305,10 @@ def do_run(args: argparse.Namespace) -> int:
         )
 
     embedder = _embedder(args)
+    state["embedder"] = embedder
     tokenizer = _tokenizer(args)
     corpus_dir = Path(args.corpus or CORPUS_DIR)
+    state["reads"]["corpus_texts"] = _repo_relative(corpus_dir)
     texts = [(corpus_dir / f"{doc_id}.txt").read_text(errors="replace") for doc_id in doc_ids]
 
     print(f"Planning chunks: <={args.max_tokens} tokens, {args.overlap:.0%} overlap...")
@@ -220,18 +340,24 @@ def do_run(args: argparse.Namespace) -> int:
         f"  estimate ${estimate:.4f} at ${VOYAGE_PRICE_PER_MTOK_USD:.2f} per M tokens, "
         f"ceiling ${STAGE2_CEILING_USD:.2f} per run"
     )
+    state["planned_tokens"] = sum(doc_counts) + sum(query_counts)
+    state["requests_planned"] = len(doc_batches) + len(embeddings.plan_batches(query_counts))
+    state["phase"] = "preflight"
     preflight(estimate, STAGE2_CEILING_USD)
+    state["phase"] = "billed_tokens"
     billed_tokens(embedder)  # refuses, before any call, an embedder that cannot report spend
+    state["phase"] = "embed"
 
     print(f"Embedding {len(chunk_texts):,} chunks with {embedder.name}...")
     doc_matrix = embed_within_ceiling(
-        embedder, chunk_texts, "document", doc_counts, STAGE2_CEILING_USD
+        embedder, chunk_texts, "document", doc_counts, STAGE2_CEILING_USD, state["sent"]
     )
     print(f"Embedding {len(queries)} queries ({sum(query_counts):,} tokens)...")
     query_matrix = embed_within_ceiling(
-        embedder, query_texts, "query", query_counts, STAGE2_CEILING_USD
+        embedder, query_texts, "query", query_counts, STAGE2_CEILING_USD, state["sent"]
     )
 
+    state["phase"] = "write"
     store = embeddings.EmbeddingStore(
         chunks=refs,
         matrix=doc_matrix,
@@ -247,6 +373,7 @@ def do_run(args: argparse.Namespace) -> int:
     directory = Path(args.out_dir) if args.out_dir else embeddings.EMBEDDING_DIR
     manifest_path = Path(args.out_manifest) if args.out_manifest else embeddings.EMBEDDING_MANIFEST
     path = store.write(directory=directory, manifest=manifest_path)
+    state["manifest_path"] = manifest_path
 
     print(f"\nWrote {path}  ({doc_matrix.shape[0]} x {doc_matrix.shape[1]}, float32)")
     print(f"  chunk_plan_sha256             {store.chunk_plan_sha256}")
@@ -317,6 +444,8 @@ def main() -> int:
     run.add_argument("--corpus", default=None)
     run.add_argument("--out-dir", default=None)
     run.add_argument("--out-manifest", default=None)
+    run.add_argument("--run-id", default=None,
+                     help="write the embed record to docs/stage2/<run-id>/embed.json")
     run.set_defaults(func=do_run)
 
     verify = sub.add_parser("verify", help="re-derive the stored matrix digest")
