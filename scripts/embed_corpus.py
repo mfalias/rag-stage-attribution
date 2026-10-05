@@ -161,6 +161,20 @@ def build_plan(
 
 
 def do_run(args: argparse.Namespace) -> int:
+    # Two refusals before anything is read, keyed or spent (MF's rulings of 2026-10-05).
+    # A refused run writes nothing, so it needs no record.
+    out_manifest = Path(args.out_manifest) if args.out_manifest else embeddings.EMBEDDING_MANIFEST
+    if out_manifest.is_symlink() or out_manifest.exists():
+        raise SystemExit(
+            f"{out_manifest} already exists; a run never writes over a manifest. "
+            "Pass a new --out-manifest."
+        )
+    if Path(args.queries).resolve() == QUERIES_PATH.resolve():
+        raise SystemExit(
+            f"--queries {args.queries} is suites/queries.jsonl, the full query file, "
+            "holdout included; pass a dev-only file."
+        )
+
     manifest = load_manifest()
     queries = load_queries(Path(args.queries))
     doc_ids = sorted(doc["id"] for doc in manifest["documents"])
@@ -299,7 +313,7 @@ def main() -> int:
     run.add_argument("--limit", type=int, default=None, help="embed a prefix, for smoke tests")
     run.add_argument("--max-tokens", type=int, default=embeddings.CONTEXT_WINDOW)
     run.add_argument("--overlap", type=float, default=embeddings.CHUNK_OVERLAP_FRACTION)
-    run.add_argument("--queries", default=str(QUERIES_PATH))
+    run.add_argument("--queries", required=True, help="a dev-only query file, never suites/queries.jsonl")
     run.add_argument("--corpus", default=None)
     run.add_argument("--out-dir", default=None)
     run.add_argument("--out-manifest", default=None)
