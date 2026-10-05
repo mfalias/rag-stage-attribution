@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stage 2 rebuild: step records, the matrix check, and the comparison subcommands.
 
-    stage2_rebuild.py dev-queries        not built yet
+    stage2_rebuild.py dev-queries        the dev rows of the query file, and a record
     stage2_rebuild.py compare-manifest   not built yet
     stage2_rebuild.py compare-rankings   not built yet
 
@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import embed_corpus  # noqa: E402
 import embeddings  # noqa: E402
+import pool_candidates  # noqa: E402
 from attribute import check_run_id  # noqa: E402
 
 STEPS = ("embed", "dev-queries", "compare-manifest", "compare-rankings")
@@ -137,6 +138,70 @@ def check_matrix(path: Path, rows: int, dimension: int, expected_sha256: str | N
     return {"sha256": sha256, "size_bytes": size, "size_ok": True}
 
 
+def do_dev_queries(args: argparse.Namespace) -> int:
+    """Write the query file's dev rows, in dev.json's sorted order, and one record.
+
+    The query file holds withheld rows, so nothing from a row is printed, and a query file
+    that cannot be read is refused without saying why. The output is refused if it already
+    exists, before the record is claimed, so that refusal writes no record.
+    """
+    check_run_id(args.run_id)
+    out = Path(args.out)
+    if out.is_symlink() or out.exists():
+        raise SystemExit("dev-queries refused: the output already exists. Delete it by hand "
+                         "to regenerate it.")
+    claim = claim_step_record(args.run_id, "dev-queries")
+    record = {"outcome": None, "exception_type": None, "reads": {}, "dev_ids": None,
+              "rows_read": None, "rows_kept": None, "rows_dropped": None, "missing": None,
+              "output": None}
+    try:
+        dev_path = Path(args.dev)
+        record["reads"]["dev_suite"] = repo_relative(dev_path)
+        dev_ids = sorted(set(json.loads(dev_path.read_text(encoding="utf-8"))["query_ids"]))
+        record["dev_ids"] = len(dev_ids)
+
+        queries_path = Path(args.queries)
+        record["reads"]["queries_file"] = repo_relative(queries_path)
+        try:
+            rows = pool_candidates.load_queries(queries_path)
+        except (SystemExit, Exception):
+            record["outcome"] = "refused: the query file could not be read as queries"
+            raise SystemExit(
+                "dev-queries refused: the query file could not be read as queries. Its first "
+                "problem is not shown, because the file holds withheld rows."
+            ) from None
+        record["rows_read"] = len(rows)
+
+        by_id = {row["query_id"]: row for row in rows}
+        missing = sum(1 for q in dev_ids if q not in by_id)
+        record["missing"] = missing
+        if missing:
+            record["outcome"] = "refused: dev ids missing from the query file"
+            raise SystemExit(f"dev-queries refused: dev ids missing from the query file: {missing}")
+
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with out.open("x", encoding="utf-8") as fh:
+            for qid in dev_ids:
+                fh.write(json.dumps(by_id[qid], ensure_ascii=False) + "\n")
+        written = out.read_bytes()
+        record["rows_kept"] = len(dev_ids)
+        record["rows_dropped"] = len(rows) - len(dev_ids)
+        record["output"] = {"path": repo_relative(out),
+                            "sha256": hashlib.sha256(written).hexdigest(), "rows": len(dev_ids)}
+        record["outcome"] = "completed"
+    except BaseException as exc:
+        if record["outcome"] is None:
+            record["outcome"], record["exception_type"] = "failed", type(exc).__name__
+        raise
+    finally:
+        fill_step_record(claim, record)
+    location = record["output"]["path"] or "(outside the repo)"
+    print(f"dev-queries: dev_ids={record['dev_ids']} rows_read={record['rows_read']} "
+          f"rows_kept={record['rows_kept']} rows_dropped={record['rows_dropped']} "
+          f"missing=0 output={location}")
+    return 0
+
+
 def _not_built(args: argparse.Namespace) -> int:
     raise SystemExit(
         f"{args.command} is not built yet. Its tests and its logic land in their own commits "
@@ -147,7 +212,11 @@ def _not_built(args: argparse.Namespace) -> int:
 def main(argv: list[str]) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = p.add_subparsers(dest="command", required=True)
-    for name in ("dev-queries", "compare-manifest", "compare-rankings"):
+    dev = sub.add_parser("dev-queries", help="write the dev rows of the query file")
+    for option in ("--run-id", "--queries", "--dev", "--out"):
+        dev.add_argument(option, required=True)
+    dev.set_defaults(func=do_dev_queries)
+    for name in ("compare-manifest", "compare-rankings"):
         sub.add_parser(name).set_defaults(func=_not_built)
     args = p.parse_args(argv)
     return args.func(args)
