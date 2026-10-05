@@ -28,8 +28,10 @@ DOC_IDS = ["doc-a", "doc-b", "doc-c"]
 
 # Every file open and directory listing in this process raises an audit event, whatever
 # function made it, so the runs/ check does not depend on which pathlib or io call a later
-# change uses. A hook cannot be removed once added; it records only while `active`.
-_AUDIT: dict = {"active": False, "root": RUNS, "touched": []}
+# change uses. A hook cannot be removed once added; it records only while `active`, and
+# with `deny` set it also blocks the operation, so a matched file is never read. Paths are
+# compared by os.path.realpath, so direct, "..", relative and symlinked forms all match.
+_AUDIT: dict = {"active": False, "root": RUNS, "touched": [], "deny": False}
 
 
 def _audit(event: str, args: tuple) -> None:
@@ -37,10 +39,12 @@ def _audit(event: str, args: tuple) -> None:
         return
     target = args[0] if args else None
     if isinstance(target, (str, bytes, os.PathLike)):
-        path = os.path.abspath(os.fsdecode(target))
-        root = str(_AUDIT["root"])
+        path = os.path.realpath(os.fsdecode(target))
+        root = os.path.realpath(_AUDIT["root"])
         if path == root or path.startswith(root + os.sep):
             _AUDIT["touched"].append(path)
+            if _AUDIT["deny"]:
+                raise PermissionError(f"audit hook denied {event} on {path}")
 
 
 sys.addaudithook(_audit)
@@ -98,19 +102,20 @@ def mocked_run(tmp_path, monkeypatch):
     )
     manifest = {"documents": [{"id": d} for d in DOC_IDS], "corpus": {"corpus_sha256": "0" * 64}}
     monkeypatch.setattr(ec, "load_manifest", lambda: manifest)
-    out_manifest = tmp_path / "out" / "manifest.json"
+    default_out_manifest = tmp_path / "out" / "manifest.json"
 
-    def run(embedder, *extra: str) -> int:
+    def run(embedder, *extra: str, out_manifest: Path | None = None) -> int:
         monkeypatch.setattr(ec, "_embedder", lambda args: embedder)
+        target = out_manifest or default_out_manifest
         monkeypatch.setattr(sys, "argv", [
             "embed_corpus.py", "run", "--mock",
             "--queries", str(queries), "--corpus", str(corpus),
-            "--out-dir", str(tmp_path / "out"), "--out-manifest", str(out_manifest),
+            "--out-dir", str(tmp_path / "out"), "--out-manifest", str(target),
             *extra,
         ])
         return ec.main()
 
-    run.out_manifest = out_manifest
+    run.out_manifest = default_out_manifest
     return run
 
 
@@ -194,6 +199,9 @@ def test_the_ceiling_tests_do_not_open_the_runs_directory(mocked_run, tmp_path):
         _AUDIT["active"] = False
     assert _AUDIT["touched"], "the audit hook did not record an open"
 
+    # main and do_run do not create the parent of --out-manifest, so the test does.
+    for name in ("run1", "run2", "run3"):
+        (tmp_path / name).mkdir()
     _AUDIT.update(active=True, root=RUNS, touched=[])
     try:
         test_the_estimate_prices_planned_tokens_at_the_recorded_rate()
@@ -202,11 +210,13 @@ def test_the_ceiling_tests_do_not_open_the_runs_directory(mocked_run, tmp_path):
         test_preflight_refuses_a_ceiling_that_is_not_above_zero()
         test_a_run_stops_before_a_request_that_would_pass_the_ceiling()
         test_per_request_calls_give_the_same_matrix_as_one_call()
-        assert mocked_run(BilledMock()) == 0
+        # One output manifest per run, so the overwrite guard cannot fire before the ceiling.
+        assert mocked_run(BilledMock(), out_manifest=tmp_path / "run1" / "manifest.json") == 0
         with pytest.raises(ec.EmbedBudgetExceeded):
-            mocked_run(BilledMock(bill_per_call=120_000_000), "--limit", "2")
+            mocked_run(BilledMock(bill_per_call=120_000_000), "--limit", "2",
+                       out_manifest=tmp_path / "run2" / "manifest.json")
         with pytest.raises(ec.EmbedBudgetExceeded):
-            mocked_run(NoMeter())
+            mocked_run(NoMeter(), out_manifest=tmp_path / "run3" / "manifest.json")
     finally:
         _AUDIT["active"] = False
     assert _AUDIT["touched"] == []
@@ -231,3 +241,119 @@ def test_an_embedder_that_cannot_report_billed_tokens_is_refused(mocked_run):
         mocked_run(meterless)
     assert meterless.calls == 0
     assert ec.billed_tokens(emb.MockEmbedder()) == 0
+
+
+class Reached(Exception):
+    """Raised by a patched step that a refused run must never reach. Not a SystemExit,
+    so `pytest.raises(SystemExit)` cannot mistake it for a refusal."""
+
+
+@pytest.fixture
+def refusing_run(tmp_path, monkeypatch):
+    """A runner for refusal tests. Every step past the guard raises `Reached`.
+
+    `load_manifest` and `load_queries` would read the real corpus manifest and query
+    file, `_embedder` and `VoyageEmbedder.from_env` read the key, `_tokenizer` would
+    download the tokenizer, and `embed_within_ceiling` is the embed call. `--mock` is
+    not passed, so the key path is the one a real run would take.
+    """
+    def reached(name):
+        def _raise(*args, **kwargs):
+            raise Reached(name)
+        return _raise
+
+    for name in ("load_manifest", "load_queries", "_embedder", "_tokenizer",
+                 "embed_within_ceiling"):
+        monkeypatch.setattr(ec, name, reached(name))
+    monkeypatch.setattr(emb.VoyageEmbedder, "from_env", reached("from_env"))
+    queries = tmp_path / "queries.jsonl"
+    queries.write_text(json.dumps({"query_id": "t0", "query": "test query"}) + "\n")
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+
+    def run(*args: str) -> None:
+        monkeypatch.setattr(sys, "argv", ["embed_corpus.py", "run", *args])
+        ec.main()
+
+    run.tmp, run.queries, run.corpus = tmp_path, queries, corpus
+    return run
+
+
+def _files(root: Path) -> dict[str, bytes]:
+    """Every regular file under a temporary directory, with its bytes. Symlinks are
+    skipped, never followed, because one of them points at the real query file."""
+    return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*"))
+            if p.is_file() and not p.is_symlink()}
+
+
+def test_a_run_refuses_an_existing_manifest_path(refusing_run):
+    existing = refusing_run.tmp / "out" / "manifest.json"
+    existing.parent.mkdir()
+    existing.write_bytes(b'{"stage": 1}\n')
+    before = _files(refusing_run.tmp)
+    with pytest.raises(SystemExit, match="already exists"):
+        refusing_run("--queries", str(refusing_run.queries), "--corpus", str(refusing_run.corpus),
+                     "--out-dir", str(refusing_run.tmp / "out"), "--out-manifest", str(existing))
+    assert existing.read_bytes() == b'{"stage": 1}\n'
+    assert _files(refusing_run.tmp) == before
+
+
+def test_run_requires_queries(refusing_run, capsys):
+    with pytest.raises(SystemExit) as exc:
+        refusing_run("--corpus", str(refusing_run.corpus),
+                     "--out-manifest", str(refusing_run.tmp / "out" / "manifest.json"))
+    assert exc.value.code == 2
+    assert "the following arguments are required: --queries" in capsys.readouterr().err
+
+
+def test_run_refuses_the_full_query_file(refusing_run, monkeypatch):
+    # Self-check first, on a temporary stand-in: deny mode blocks and records the direct,
+    # "..", relative and symlinked forms, so an empty record below is not a hook that missed.
+    stand_in_dir = refusing_run.tmp / "stand-in"
+    stand_in_dir.mkdir()
+    stand_in = stand_in_dir / "queries.jsonl"
+    stand_in.write_text("{}\n")
+    stand_in_link = refusing_run.tmp / "stand-in-link.jsonl"
+    os.symlink(str(stand_in), stand_in_link)
+    monkeypatch.chdir(stand_in_dir)
+    probes = [str(stand_in), str(stand_in_dir / ".." / "stand-in" / "queries.jsonl"),
+              "queries.jsonl", str(stand_in_link)]
+    _AUDIT.update(active=True, root=stand_in, touched=[], deny=True)
+    try:
+        for probe in probes:
+            with pytest.raises(PermissionError):
+                open(probe).close()
+    finally:
+        _AUDIT.update(active=False, deny=False)
+    assert len(_AUDIT["touched"]) == len(probes)
+
+    full = ec.QUERIES_PATH  # suites/queries.jsonl, used only as a path string
+    link = refusing_run.tmp / "full-link.jsonl"
+    os.symlink(str(full), link)  # creating a symlink reads nothing
+    monkeypatch.chdir(emb.REPO_ROOT / "scripts")
+    forms = [str(full), str(full.parent.parent / "scripts" / ".." / "suites" / "queries.jsonl"),
+             os.path.join("..", "suites", "queries.jsonl"), str(link)]
+    before = _files(refusing_run.tmp)
+    _AUDIT.update(active=True, root=full, touched=[], deny=True)
+    try:
+        for form in forms:
+            with pytest.raises(SystemExit, match="suites/queries.jsonl"):
+                refusing_run("--queries", form, "--corpus", str(refusing_run.corpus),
+                             "--out-manifest", str(refusing_run.tmp / "out" / "manifest.json"))
+    finally:
+        _AUDIT.update(active=False, deny=False)
+    assert _AUDIT["touched"] == []
+    assert _files(refusing_run.tmp) == before
+
+
+def test_a_run_with_the_default_manifest_path_is_refused(refusing_run, monkeypatch):
+    stand_in = refusing_run.tmp / "default" / "embedding-manifest.json"
+    stand_in.parent.mkdir()
+    stand_in.write_bytes(b'{"stage": 1}\n')
+    monkeypatch.setattr(ec.embeddings, "EMBEDDING_MANIFEST", stand_in)
+    before = _files(refusing_run.tmp)
+    with pytest.raises(SystemExit, match="already exists"):
+        refusing_run("--queries", str(refusing_run.queries), "--corpus", str(refusing_run.corpus),
+                     "--out-dir", str(refusing_run.tmp / "out"))
+    assert stand_in.read_bytes() == b'{"stage": 1}\n'
+    assert _files(refusing_run.tmp) == before
