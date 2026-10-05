@@ -368,3 +368,29 @@ def test_dev_queries_requires_each_argument(sr, record_dir, dq, capsys, option):
     assert f"the following arguments are required: {option}" in capsys.readouterr().err
     assert not dq["out"].exists()
     assert not record_dir.exists()
+
+
+def test_dev_queries_refuses_an_undecodable_query_file_without_showing_why(
+        sr, record_dir, dq, capsys):
+    """A byte that is not valid UTF-8 makes the read raise something other than the
+    SystemExit that load_queries uses for its own refusals. dev-queries must replace that
+    exception with its fixed message, and `from None` must leave no chained original. The
+    decode error's message holds no sentinel text, so the sentinel check alone cannot tell
+    a chained original from a clean refusal; the checks for the codec wording can."""
+    with dq["queries"].open("ab") as fh:
+        fh.write(b'{"query_id": "zz-holdout-sentinel-88", "query": "PLUM-HOLDOUT-SENTINEL \xff"}\n')
+    with pytest.raises(
+            SystemExit,
+            match="^dev-queries refused: the query file could not be read as queries") as exc:
+        _dev_queries(sr, dq, run_id="d9")
+    printed = capsys.readouterr()
+    trace = "".join(traceback.format_exception(
+        type(exc.value), exc.value, exc.value.__traceback__))
+    record_text = (record_dir / "d9" / "dev-queries.json").read_text()
+    for text in (str(exc.value), printed.out, printed.err, trace, record_text):
+        assert "zz-holdout-sentinel" not in text and "PLUM-HOLDOUT-SENTINEL" not in text
+        assert "UnicodeDecodeError" not in text and "codec" not in text
+    assert not dq["out"].exists()
+    record = json.loads(record_text)
+    assert record["outcome"] == "refused: the query file could not be read as queries"
+    assert record["output"] is None
