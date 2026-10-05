@@ -9,6 +9,7 @@ so no committed manifest, query file or corpus text is opened.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -116,6 +117,7 @@ def mocked_run(tmp_path, monkeypatch):
         return ec.main()
 
     run.out_manifest = default_out_manifest
+    run.queries, run.corpus = queries, corpus
     return run
 
 
@@ -357,3 +359,200 @@ def test_a_run_with_the_default_manifest_path_is_refused(refusing_run, monkeypat
                      "--out-dir", str(refusing_run.tmp / "out"))
     assert stand_in.read_bytes() == b'{"stage": 1}\n'
     assert _files(refusing_run.tmp) == before
+
+
+@pytest.fixture
+def record_dir(tmp_path, monkeypatch):
+    """Point the record base at a temporary directory. `STAGE2_RECORD_DIR` does not exist
+    before R2, so every test using this fixture errors at setup until then."""
+    base = tmp_path / "stage2"
+    monkeypatch.setattr(ec, "STAGE2_RECORD_DIR", base)
+    return base
+
+
+def _record(base: Path, run_id: str) -> dict:
+    return json.loads((base / run_id / "embed.json").read_text())
+
+
+def _refused(refusing_run, *extra: str) -> None:
+    refusing_run("--queries", str(refusing_run.queries), "--corpus", str(refusing_run.corpus),
+                 "--out-manifest", str(refusing_run.tmp / "out" / "manifest.json"), *extra)
+
+
+def _values(obj):
+    """Every leaf value in a JSON-shaped object."""
+    if isinstance(obj, dict):
+        for value in obj.values():
+            yield from _values(value)
+    elif isinstance(obj, list):
+        for value in obj:
+            yield from _values(value)
+    else:
+        yield obj
+
+
+def test_the_record_holds_planned_and_billed_tokens_and_requests(mocked_run, record_dir):
+    assert mocked_run(BilledMock(), "--run-id", "r1") == 0
+    rec = _record(record_dir, "r1")
+    # Mock tokens are whitespace words: three 20-word documents and two 3-word queries.
+    assert rec["step"] == "embed" and rec["run_id"] == "r1"
+    assert rec["outcome"] == "completed" and rec["exception_type"] is None
+    assert rec["planned_tokens"] == rec["billed_tokens"] == 3 * 20 + 2 * 3
+    assert rec["requests_planned"] == rec["requests_sent"] == 2
+
+
+def test_a_ceiling_stop_still_writes_its_record(mocked_run, record_dir):
+    with pytest.raises(ec.EmbedBudgetExceeded, match="run stopped"):
+        mocked_run(BilledMock(bill_per_call=120_000_000), "--limit", "2", "--run-id", "r2")
+    rec = _record(record_dir, "r2")
+    assert rec["outcome"] == "stopped by the ceiling" and rec["exception_type"] is None
+    assert rec["billed_tokens"] == 120_000_000
+    assert rec["requests_planned"] == 2 and rec["requests_sent"] == 1
+    assert rec["matrices"] == {"documents": None, "queries": None}
+    assert rec["checks_run"] == []
+
+
+def test_a_preflight_refusal_still_writes_its_record(mocked_run, record_dir, monkeypatch):
+    # do_run passes STAGE2_CEILING_USD to preflight at call time, so patching it takes effect.
+    monkeypatch.setattr(ec, "STAGE2_CEILING_USD", 1e-9)
+    double = BilledMock()
+    with pytest.raises(ec.EmbedBudgetExceeded, match="refusing to start"):
+        mocked_run(double, "--run-id", "r3")
+    rec = _record(record_dir, "r3")
+    assert rec["outcome"] == "refused by the preflight"
+    assert rec["billed_tokens"] == 0 and rec["requests_sent"] == 0
+    assert double.calls == []
+    assert rec["matrices"] == {"documents": None, "queries": None}
+    assert rec["checks_run"] == []
+
+
+class Failing(BilledMock):
+    def embed(self, texts, kind="document", token_counts=None):
+        raise RuntimeError("vendor detail that must not reach the record: doc-a, test query 0")
+
+
+def test_a_failed_run_records_only_the_exception_type_name(mocked_run, record_dir):
+    with pytest.raises(RuntimeError):
+        mocked_run(Failing(), "--run-id", "r4")
+    text = (record_dir / "r4" / "embed.json").read_text()
+    rec = json.loads(text)
+    assert rec["outcome"] == "failed" and rec["exception_type"] == "RuntimeError"
+    assert "vendor detail" not in text
+
+
+def test_the_record_names_each_read_and_holds_no_document_id_or_query_text(
+        mocked_run, record_dir, tmp_path):
+    assert mocked_run(BilledMock(), "--run-id", "r5") == 0
+    text = (record_dir / "r5" / "embed.json").read_text()
+    rec = json.loads(text)
+    assert set(rec) == {"step", "run_id", "outcome", "exception_type", "planned_tokens",
+                        "billed_tokens", "requests_planned", "requests_sent", "reads",
+                        "matrices", "checks_run"}
+    # The temporary queries file and corpus are outside the repo, so they carry no path.
+    assert rec["reads"] == {"corpus_manifest": "manifests/corpus-manifest.json",
+                            "queries_file": None, "corpus_texts": None}
+    assert not any(isinstance(v, str) and v.startswith("/") for v in _values(rec))
+    assert str(tmp_path) not in text
+    assert not any(doc_id in text for doc_id in DOC_IDS)
+    assert "test query" not in text
+
+
+def test_an_existing_record_is_refused_before_any_embed(refusing_run, record_dir):
+    existing = record_dir / "r6" / "embed.json"
+    existing.parent.mkdir(parents=True)
+    existing.write_bytes(b'{"outcome": "completed"}\n')
+    before = _files(refusing_run.tmp)
+    with pytest.raises(SystemExit, match="already exists; a record is never overwritten"):
+        _refused(refusing_run, "--run-id", "r6")
+    assert existing.read_bytes() == b'{"outcome": "completed"}\n'
+    assert _files(refusing_run.tmp) == before
+
+
+@pytest.mark.parametrize("bad", ["", "-r", "../r", "r/s", "r..s", "r" * 101, "r é"])
+def test_a_run_id_outside_the_rule_is_refused(refusing_run, record_dir, bad):
+    before = _files(refusing_run.tmp)
+    with pytest.raises(SystemExit, match="run id refused"):
+        _refused(refusing_run, f"--run-id={bad}")
+    assert not record_dir.exists()
+    assert _files(refusing_run.tmp) == before
+
+
+def test_a_guard_refusal_writes_no_record(refusing_run, record_dir):
+    existing = refusing_run.tmp / "out" / "manifest.json"
+    existing.parent.mkdir()
+    existing.write_bytes(b"{}\n")
+    with pytest.raises(SystemExit, match="a run never writes over a manifest"):
+        _refused(refusing_run, "--run-id", "r7")
+    with pytest.raises(SystemExit, match="suites/queries.jsonl"):
+        refusing_run("--queries", str(ec.QUERIES_PATH), "--corpus", str(refusing_run.corpus),
+                     "--out-manifest", str(refusing_run.tmp / "fresh" / "manifest.json"),
+                     "--run-id", "r8")
+    assert not record_dir.exists()
+
+
+def test_no_record_without_run_id(mocked_run, record_dir):
+    assert mocked_run(BilledMock()) == 0
+    assert not record_dir.exists()
+
+
+class Stopping(BilledMock):
+    def embed(self, texts, kind="document", token_counts=None):
+        raise SystemExit("vendor stop")
+
+
+def test_a_system_exit_inside_the_run_is_recorded_as_failed_and_reraised(mocked_run, record_dir):
+    with pytest.raises(SystemExit, match="vendor stop"):
+        mocked_run(Stopping(), "--run-id", "r9")
+    text = (record_dir / "r9" / "embed.json").read_text()
+    rec = json.loads(text)
+    assert rec["outcome"] == "failed" and rec["exception_type"] == "SystemExit"
+    assert "vendor stop" not in text
+
+
+def test_an_embedder_that_cannot_report_billed_tokens_records_its_refusal(mocked_run, record_dir):
+    meterless = NoMeter()
+    with pytest.raises(ec.EmbedBudgetExceeded, match="cannot report billed tokens"):
+        mocked_run(meterless, "--run-id", "r10")
+    rec = _record(record_dir, "r10")
+    assert rec["outcome"] == "refused: embedder cannot report billed tokens"
+    assert rec["outcome"] != "refused by the preflight"
+    assert rec["exception_type"] is None
+    assert rec["requests_sent"] == 0 and meterless.calls == 0
+
+
+def test_the_record_carries_each_matrix_digest_and_size_check(mocked_run, record_dir):
+    assert mocked_run(BilledMock(), "--run-id", "r11") == 0
+    rec = _record(record_dir, "r11")
+    manifest = json.loads(mocked_run.out_manifest.read_text())
+    dim = manifest["embedding_dimension"]
+    rows = {"documents": manifest["n_rows"], "queries": len(manifest["query_ids"])}
+    files = {"documents": manifest["matrix_path"], "queries": manifest["query_matrix_path"]}
+    assert set(rec["matrices"]) == {"documents", "queries"}
+    for name in ("documents", "queries"):
+        data = Path(files[name]).read_bytes()
+        assert rec["matrices"][name] == {"sha256": hashlib.sha256(data).hexdigest(),
+                                         "size_bytes": len(data),
+                                         "size_ok": len(data) == rows[name] * dim * 4}
+        assert rec["matrices"][name]["size_ok"] is True
+    assert rec["checks_run"] == ["file_sha256", "size_rows_x_dim_x_4"]
+
+
+def test_the_record_is_claimed_before_the_first_read(refusing_run, record_dir):
+    with pytest.raises(Reached, match="load_manifest"):
+        _refused(refusing_run, "--run-id", "r12")
+    rec = _record(record_dir, "r12")
+    assert rec["outcome"] == "failed" and rec["exception_type"] == "Reached"
+
+
+def test_reads_inside_the_repo_carry_a_repo_relative_path_and_outside_reads_the_label_only(
+        mocked_run, record_dir, tmp_path, monkeypatch):
+    fake_root = tmp_path / "repo"
+    (fake_root / "data" / "stage2").mkdir(parents=True)
+    inside = fake_root / "data" / "stage2" / "dev-queries.jsonl"
+    inside.write_text(mocked_run.queries.read_text())
+    monkeypatch.setattr(ec.embeddings, "REPO_ROOT", fake_root)
+    # argparse keeps the last --queries, so this one replaces the fixture's.
+    assert mocked_run(BilledMock(), "--run-id", "r13", "--queries", str(inside)) == 0
+    rec = _record(record_dir, "r13")
+    assert rec["reads"]["queries_file"] == "data/stage2/dev-queries.jsonl"
+    assert rec["reads"]["corpus_texts"] is None
