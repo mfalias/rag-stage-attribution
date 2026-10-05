@@ -333,6 +333,8 @@ first estimated because of the 250-word overlap in §2 (a 10% overlap would be a
 It falls under the **existing embedding ceiling** of `decisions/portfolio.md`'s 2026-08-13
 entry and does not count toward the $60.
 
+*2026-10-05 (ruled by MF): the stage 2 corpus re-embedding (`scripts/embed_corpus.py`) has a ceiling of $2.00 per keyed run. It is priced at the paid rate of $0.02 per million tokens for `voyage-4-lite` (vendor page checked 2026-08-13; `decisions/portfolio.md`, 2026-08-13 entry), even if the free allocation covers it. The recorded corpus size gives about $0.71 for one complete run, so the ceiling is about 2.8 times a complete run. The script refuses to start when the estimate passes the ceiling, and stops before any request that would take billed spend past it. The ceiling applies to one run, not across runs, and is separate from the window-embedding estimate above.*
+
 ### 7.1 Enforced, not asserted
 
 **Generation and attribution run as separate processes.**

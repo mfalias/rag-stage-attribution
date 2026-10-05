@@ -30,8 +30,87 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import numpy as np  # noqa: E402
+
 import embeddings  # noqa: E402
 from pool_candidates import CORPUS_DIR, QUERIES_PATH, load_manifest, load_queries  # noqa: E402
+
+
+# The stage 2 ceiling, ruled by MF on 2026-10-05: $2.00 per keyed run, per run and not
+# across runs. The price is `voyage-4-lite`'s paid rate from the vendor page checked
+# 2026-08-13 (decisions/portfolio.md in the vault, 2026-08-13 entry). The paid rate is
+# used even if the free allocation covers the run.
+STAGE2_CEILING_USD = 2.00
+VOYAGE_PRICE_PER_MTOK_USD = 0.02
+
+
+class EmbedBudgetExceeded(SystemExit):
+    """Raised to stop a run; a SystemExit so a run cannot catch it and carry on."""
+
+
+def estimate_usd(token_counts: list[int]) -> float:
+    """Price locally counted tokens at the recorded paid rate."""
+    return sum(token_counts) * VOYAGE_PRICE_PER_MTOK_USD / 1_000_000
+
+
+def preflight(estimate: float, ceiling_usd: float = STAGE2_CEILING_USD) -> None:
+    """Refuse to start a run whose planned tokens would pass the ceiling."""
+    if not ceiling_usd > 0:
+        raise EmbedBudgetExceeded(f"the ceiling must be above $0; got ${ceiling_usd:.2f}")
+    if estimate > ceiling_usd:
+        raise EmbedBudgetExceeded(
+            f"estimate ${estimate:.4f} for the planned tokens exceeds the "
+            f"${ceiling_usd:.2f} ceiling; refusing to start"
+        )
+
+
+def billed_tokens(embedder: embeddings.Embedder) -> int:
+    """Tokens the vendor has billed this embedder so far.
+
+    Read from `tokens_used`, never defaulted. The mock is recognised explicitly as
+    zero spend; any other embedder that cannot report billed tokens is refused.
+    """
+    if hasattr(embedder, "tokens_used"):
+        return int(embedder.tokens_used)
+    if isinstance(embedder, embeddings.MockEmbedder):
+        return 0
+    raise EmbedBudgetExceeded(
+        f"{embedder.name} cannot report billed tokens, so the ceiling cannot be "
+        "enforced; refusing to start"
+    )
+
+
+def embed_within_ceiling(
+    embedder: embeddings.Embedder,
+    texts: list[str],
+    kind: str,
+    token_counts: list[int],
+    ceiling_usd: float = STAGE2_CEILING_USD,
+) -> np.ndarray:
+    """One `embed()` call per planned request, each checked against the ceiling first.
+
+    The request loop lives inside `VoyageEmbedder.embed()`, so the check sits here
+    instead: each slice from `plan_batches` fits both vendor caps and goes out as
+    exactly one request. Billed spend is the embedder's own cumulative count, so the
+    query phase is checked against what the document phase already billed.
+    """
+    if not texts:
+        return embedder.embed(texts, kind=kind, token_counts=token_counts)
+    parts = []
+    for start, stop in embeddings.plan_batches(token_counts):
+        billed = billed_tokens(embedder)
+        next_tokens = sum(token_counts[start:stop])
+        projected = estimate_usd([billed, next_tokens])
+        if projected > ceiling_usd:
+            raise EmbedBudgetExceeded(
+                f"the next request ({next_tokens:,} tokens) would take billed spend from "
+                f"${estimate_usd([billed]):.4f} to ${projected:.4f}, past the "
+                f"${ceiling_usd:.2f} ceiling; run stopped"
+            )
+        parts.append(
+            embedder.embed(texts[start:stop], kind=kind, token_counts=token_counts[start:stop])
+        )
+    return np.concatenate(parts)
 
 
 def _per_doc_counts(refs: list[embeddings.ChunkRef]) -> dict[str, int]:
@@ -122,10 +201,22 @@ def do_run(args: argparse.Namespace) -> int:
         f"{embeddings.VOYAGE_MAX_INPUTS:,} inputs)"
     )
 
+    estimate = estimate_usd(doc_counts + query_counts)
+    print(
+        f"  estimate ${estimate:.4f} at ${VOYAGE_PRICE_PER_MTOK_USD:.2f} per M tokens, "
+        f"ceiling ${STAGE2_CEILING_USD:.2f} per run"
+    )
+    preflight(estimate, STAGE2_CEILING_USD)
+    billed_tokens(embedder)  # refuses, before any call, an embedder that cannot report spend
+
     print(f"Embedding {len(chunk_texts):,} chunks with {embedder.name}...")
-    doc_matrix = embedder.embed(chunk_texts, kind="document", token_counts=doc_counts)
+    doc_matrix = embed_within_ceiling(
+        embedder, chunk_texts, "document", doc_counts, STAGE2_CEILING_USD
+    )
     print(f"Embedding {len(queries)} queries ({sum(query_counts):,} tokens)...")
-    query_matrix = embedder.embed(query_texts, kind="query", token_counts=query_counts)
+    query_matrix = embed_within_ceiling(
+        embedder, query_texts, "query", query_counts, STAGE2_CEILING_USD
+    )
 
     store = embeddings.EmbeddingStore(
         chunks=refs,
