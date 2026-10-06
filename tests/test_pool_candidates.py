@@ -217,6 +217,57 @@ def test_comment_lines_are_ignored(tmp_path):
     assert [q["query_id"] for q in pc.load_queries(path)] == ["q001"]
 
 
+NON_UTF8_LOCALE = "en_US.ISO8859-15"
+_LOAD_IN_CHILD = r'''
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import pool_candidates as pc
+with open(sys.argv[2]) as handle:
+    encoding = handle.encoding
+try:
+    result = {"encoding": encoding,
+              "queries": [q["query"] for q in pc.load_queries(Path(sys.argv[2]))]}
+except UnicodeDecodeError:
+    result = {"encoding": encoding, "error": "UnicodeDecodeError"}
+except SystemExit:
+    result = {"encoding": encoding, "error": "SystemExit"}
+print(json.dumps(result))
+'''
+
+
+def _load_queries_under_a_non_utf8_locale(path):
+    import codecs
+    import os
+    import subprocess
+
+    env = dict(os.environ, LC_ALL=NON_UTF8_LOCALE, LANG=NON_UTF8_LOCALE,
+               PYTHONUTF8="0", PYTHONCOERCECLOCALE="0", PYTHONDONTWRITEBYTECODE="1")
+    scripts = str(Path(__file__).resolve().parent.parent / "scripts")
+    done = subprocess.run([sys.executable, "-c", _LOAD_IN_CHILD, scripts, str(path)],
+                          env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    result = json.loads(done.stdout.splitlines()[-1])
+    assert codecs.lookup(result["encoding"]).name != "utf-8", (
+        f"{NON_UTF8_LOCALE} did not take: the child's default encoding is "
+        f"{result['encoding']}, so this test cannot show the bug")
+    return result
+
+
+def test_load_queries_reads_utf8_under_a_non_utf8_locale(tmp_path):
+    path = tmp_path / "queries.jsonl"
+    path.write_bytes(b'{"query_id": "x1", "query": "alpha \xc3\xa9 bravo"}\n')
+    result = _load_queries_under_a_non_utf8_locale(path)
+    assert result.get("queries") == ["alpha \u00e9 bravo"]
+
+
+def test_load_queries_refuses_invalid_utf8_under_a_non_utf8_locale(tmp_path):
+    path = tmp_path / "queries.jsonl"
+    path.write_bytes(b'{"query_id": "x1", "query": "alpha \xff bravo"}\n')
+    result = _load_queries_under_a_non_utf8_locale(path)
+    assert result.get("error") == "UnicodeDecodeError"
+
+
 # --- labelling sheet --------------------------------------------------------
 
 
