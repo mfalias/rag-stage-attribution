@@ -179,6 +179,8 @@ It needs no corpus. **Re-ranking from scratch does need the corpus**, which is g
 fetched by `scripts/fetch_corpus.py`. That split is stated so the README does not promise
 more than a clean checkout gives.
 
+*2026-10-07: the run record now names every file the run read, in a `reads` field that maps a label to a repo-relative path (MF's rulings of 2026-10-07). Every run carries `queries_file`, `corpus_manifest`, `relevance_labels`, `label_overrides` and `suite_file`. A bm25 run adds `corpus_texts`, and a dense run adds `embedding_manifest` and `embedding_matrices`, a sorted list of the matrix paths the manifest names. `env_file` appears when `.env` exists, and `holdout_log` on a holdout run. On a dev run, a document labelled for some query outside the suite and for none inside it is replaced in `rankings` by the placeholder `[redacted: holdout-only]`, at the same position and with its score, so the record holds no holdout-only document id. Metrics are computed before the redaction, and `recompute` reproduces them from the redacted record. A redacted record cannot feed window selection (`passage_windows.py select`); selection and generation work only from records written before this change.*
+
 ## 8. What this spec does not cover
 
 - **The index-rebuild criterion** (a rebuild producing a byte-identical manifest). It rests

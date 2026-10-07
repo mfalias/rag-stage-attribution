@@ -15,6 +15,15 @@ Both systems are `pool_candidates.py`'s own ranking functions, imported unchange
 second implementation would be a second claim about what BM25 means here. Labels are
 read through `label_overrides.load()`, which applies the post-freeze corrections, and
 nowhere else.
+
+The run record names every file the run read in its `reads` field, by label and
+repo-relative path: the query file, the corpus manifest, the frozen labels and the
+override file, the suite file, the corpus texts (bm25) or the embedding manifest and the
+matrices it names (dense), `.env` when it exists, and the holdout log on a holdout run. On
+a dev run, a document labelled for some query outside the suite and for none inside it is
+replaced in `rankings` by the placeholder `[redacted: holdout-only]`, at the same position
+and with its score, so dev rankings hold no holdout-only document id. Metrics are computed
+before the redaction, and `recompute` reproduces them from the redacted record.
 """
 
 from __future__ import annotations
@@ -214,23 +223,45 @@ def label_provenance() -> dict:
     }
 
 
-def rank(system: str, query_ids: list[str]) -> tuple[dict[str, list[list]], dict]:
+def rank(system: str, query_ids: list[str]) -> tuple[dict[str, list[list]], dict, dict]:
+    """Rank the suite's queries over the whole corpus, top K_MAX per query.
+
+    Returns the rankings, the system's parameters, and the files read, by label, as paths;
+    `do_run` makes them repo-relative. The two refusals that could carry withheld ids are
+    re-raised with a count only, from None, so no id reaches the message or the traceback.
+    """
     import pool_candidates as pc  # imported here, after the guard, and only for a run
 
-    queries = [q for q in pc.load_queries(pc.QUERIES_PATH) if q["query_id"] in set(query_ids)]
+    reads: dict = {"queries_file": pc.QUERIES_PATH}
+    try:
+        loaded = pc.load_queries(pc.QUERIES_PATH)
+    except pc.DuplicateQueryIds as exc:
+        raise SystemExit(
+            f"rank refused: duplicate query ids in the query file: {exc.count}") from None
+    queries = [q for q in loaded if q["query_id"] in set(query_ids)]
     if sorted(q["query_id"] for q in queries) != sorted(query_ids):
         raise SystemExit("the suite names queries that suites/queries.jsonl does not hold")
+    reads["corpus_manifest"] = pc.MANIFEST_PATH
     doc_ids = sorted(doc["id"] for doc in pc.load_manifest()["documents"])
     if system == "bm25":
+        reads["corpus_texts"] = pc.CORPUS_DIR
         scored = pc.score_corpus(queries, doc_ids)
         params = {"BM25_K1": pc.BM25_K1, "BM25_B": pc.BM25_B}
     else:
+        reads["embedding_manifest"] = pc.embeddings.EMBEDDING_MANIFEST
         store = pc.embeddings.EmbeddingStore.read(pc.embeddings.EMBEDDING_MANIFEST)
-        scored = pc.score_corpus_dense(queries, doc_ids, store)
+        try:
+            scored = pc.score_corpus_dense(queries, doc_ids, store)
+        except pc.MissingDocumentVectors as exc:
+            raise SystemExit(
+                f"rank refused: documents with no stored vectors: {exc.count}") from None
         manifest = json.loads(pc.embeddings.EMBEDDING_MANIFEST.read_text(encoding="utf-8"))
+        # The matrices EmbeddingStore.read opened, as the manifest names them.
+        reads["embedding_matrices"] = [ROOT / manifest[k] for k in
+                                       ("matrix_path", "query_matrix_path") if manifest.get(k)]
         params = {k: manifest[k] for k in ("embedding_model", "embedding_matrix_sha256")
                   if k in manifest}
-    return {q: [[d, s] for s, d in scored[q][:K_MAX]] for q in sorted(scored)}, params
+    return {q: [[d, s] for s, d in scored[q][:K_MAX]] for q in sorted(scored)}, params, reads
 
 
 # --- subcommands ------------------------------------------------------------------
@@ -259,10 +290,44 @@ def do_run(args: argparse.Namespace) -> None:
 
     labels = label_overrides.load()
     query_ids = doc["query_ids"]
-    rankings, params = rank(args.system, query_ids)
+    rankings, params, rank_reads = rank(args.system, query_ids)
+    # Metrics come from the unredacted ranking. The redaction below changes no figure.
     metrics = score({q: [d for d, _ in r] for q, r in rankings.items()}, labels, query_ids)
     if NETWORK_ATTEMPTS:
         raise SystemExit(f"{NETWORK_ATTEMPTS} network attempt(s) during the run; not recorded")
+    if not args.holdout:
+        # Dev runs only. A document labelled for some query outside the suite and for none
+        # inside it is holdout-only: it is replaced at its position, its score kept, so the
+        # record holds no holdout-only document id. It is unjudged for every suite query,
+        # so it scored nothing, and the placeholder scores nothing either.
+        inside = set(query_ids)
+        holdout_only = ({d for q, d in labels if q not in inside}
+                        - {d for q, d in labels if q in inside})
+        placeholder = "[redacted: holdout-only]"
+        rankings = {q: [[placeholder, s] if d in holdout_only else [d, s] for d, s in r]
+                    for q, r in rankings.items()}
+
+    def relative(path) -> str | None:
+        """Repo-relative when the path lies inside ROOT, else None: no absolute path."""
+        try:
+            return Path(path).resolve().relative_to(ROOT.resolve()).as_posix()
+        except ValueError:
+            return None
+
+    # Every file the run read, by label (MF's rulings of 2026-10-07). git's own reads of
+    # the repository are left out.
+    reads: dict = {}
+    if (ROOT / ".env").exists():
+        reads["env_file"] = relative(ROOT / ".env")
+    reads["suite_file"] = relative(freeze_suites.HOLDOUT_OUT if args.holdout
+                                   else freeze_suites.DEV_OUT)
+    if args.holdout:
+        reads["holdout_log"] = HOLDOUT_LOG
+    reads["relevance_labels"] = relative(freeze_suites.LABELS_OUT)
+    reads["label_overrides"] = relative(label_overrides.OVERRIDES)
+    for label, value in rank_reads.items():
+        reads[label] = (sorted((relative(p) for p in value), key=str)
+                        if isinstance(value, list) else relative(value))
 
     record = {
         "run_id": run_id,
@@ -272,6 +337,7 @@ def do_run(args: argparse.Namespace) -> None:
         "code_dirty": bool(git("status", "--porcelain", "--", "scripts").strip()),
         "system": args.system,
         "params": params,
+        "reads": reads,
         "suite": {"name": doc["suite"], "content_hash": doc["content_hash"], "n_queries": len(query_ids)},
         "labels": label_provenance(),
         "k_values": list(K_VALUES),
