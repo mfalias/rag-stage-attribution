@@ -99,6 +99,25 @@ def tokenize(text: str) -> list[str]:
 # --- inputs -----------------------------------------------------------------
 
 
+class DuplicateQueryIds(SystemExit):
+    """The query file repeats query ids. A SystemExit, so every caller that relies on the
+    exit still exits. The message carries the count only, never an id, a path or a line
+    number, because the query file holds withheld rows."""
+
+    def __init__(self, count: int) -> None:
+        super().__init__(f"duplicate query ids in the query file: {count}")
+        self.count = count
+
+
+class MissingDocumentVectors(SystemExit):
+    """The embedding store has no vectors for some corpus documents. A SystemExit, as the
+    exit it replaces. The message carries the count only, never a document id."""
+
+    def __init__(self, count: int) -> None:
+        super().__init__(f"documents with no stored vectors: {count}")
+        self.count = count
+
+
 def load_manifest() -> dict:
     if not MANIFEST_PATH.exists():
         sys.exit(f"manifest not found: {MANIFEST_PATH}")
@@ -120,6 +139,7 @@ def load_queries(path: Path) -> list[dict]:
         )
     queries: list[dict] = []
     seen: set[str] = set()
+    duplicated: set[str] = set()
     for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
         line = line.strip()
         if not line or line.startswith("//"):
@@ -133,9 +153,12 @@ def load_queries(path: Path) -> list[dict]:
                 sys.exit(f"{path}:{lineno}: missing or empty '{field}'")
         qid = str(record["query_id"]).strip()
         if qid in seen:
-            sys.exit(f"{path}:{lineno}: duplicate query_id '{qid}'")
+            duplicated.add(qid)
+            continue
         seen.add(qid)
         queries.append({"query_id": qid, "query": str(record["query"]).strip()})
+    if duplicated:
+        raise DuplicateQueryIds(len(duplicated))
     if not queries:
         sys.exit(f"{path}: no queries found")
     return queries
@@ -295,7 +318,7 @@ def score_corpus_dense(
     rows_for_doc = store.rows_for_doc()
     absent = [d for d in doc_ids if d not in rows_for_doc]
     if absent:
-        sys.exit(f"no stored vectors for {len(absent)} documents, e.g. {absent[:3]}")
+        raise MissingDocumentVectors(len(absent))
 
     # One flat row block, plus the document each row belongs to. Scoring every
     # chunk at once keeps this a single matrix multiply; the reduction is then a
