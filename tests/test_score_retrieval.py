@@ -16,8 +16,13 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import re
+import shutil
 import socket
 import sys
+import tempfile
+import traceback
 from fractions import Fraction
 from pathlib import Path
 
@@ -25,6 +30,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import score_retrieval as sr  # noqa: E402
+# Imported after score_retrieval, so its network guard is in place first.
+import numpy as np  # noqa: E402
+import pool_candidates as pc  # noqa: E402
 
 LABELS = {
     ("q1", "d1"): 2, ("q1", "d2"): 1, ("q1", "d3"): 0, ("q1", "d4"): 2,
@@ -174,3 +182,259 @@ def test_run_refuses_while_a_key_is_reachable(monkeypatch):
     args = type("A", (), {"holdout": False, "run_id": "x", "system": "bm25"})
     with pytest.raises(SystemExit, match="refusing to start"):
         sr.do_run(args)
+
+
+# --- the rank() pair: each in-process read named in the record, no non-dev text out ---
+#
+# decisions/portfolio.md in the vault: the 2026-10-05 in-process-read entry and its
+# annotation on rank()'s third read. Every fixture below is made up: the holdout row, its
+# text and the holdout-only document are sentinels, not real data. Each test makes its
+# own named temporary directory and removes it, and do_run runs with every path it reads
+# patched into a made-up repository root inside that directory.
+
+# The audit pattern of tests/test_embed_corpus.py: every open and listing raises an
+# event; with `deny` set a match is blocked as well as recorded; paths are compared
+# by realpath, so direct, "..", relative and symlinked forms all match.
+_AUDIT: dict = {"active": False, "root": None, "touched": [], "deny": False}
+
+
+def _audit(event: str, args: tuple) -> None:
+    if not _AUDIT["active"] or event not in ("open", "os.listdir", "os.scandir", "glob.glob"):
+        return
+    target = args[0] if args else None
+    if isinstance(target, (str, bytes, os.PathLike)):
+        path = os.path.realpath(os.fsdecode(target))
+        root = os.path.realpath(_AUDIT["root"])
+        if path == root or path.startswith(root + os.sep):
+            _AUDIT["touched"].append(path)
+            if _AUDIT["deny"]:
+                raise PermissionError(f"audit hook denied {event} on {path}")
+
+
+sys.addaudithook(_audit)
+
+REAL_ROOT = sr.ROOT  # taken before any test patches sr.ROOT
+DEV_IDS = ["dq-01", "dq-02"]
+SENTINEL_ID = "zz-holdout-sentinel-77"
+SENTINEL_TEXT = "PLUM-HOLDOUT-SENTINEL question text"
+HOLDOUT_DOC = "zz-holdout-only-doc-55"
+
+# The holdout-only document shares terms with both dev queries, so BM25 ranks it for
+# each, and dense ranks every document. It is judged only for the holdout row.
+CORPUS = {
+    "doc-river": "river flood levels rose along the river bank",
+    "doc-grain": "grain export tariffs on grain shipments",
+    "doc-other": "a note about the weather and nothing else",
+    HOLDOUT_DOC: "river flood grain export",
+}
+FIXTURE_LABELS = {
+    ("dq-01", "doc-river"): 2,
+    ("dq-02", "doc-grain"): 2, ("dq-02", "doc-other"): 0,
+    (SENTINEL_ID, HOLDOUT_DOC): 2,
+}
+# File order differs from DEV_IDS, and the holdout row sits between the dev rows.
+QUERY_ROWS = [
+    {"query_id": "dq-02", "query": "grain export tariffs"},
+    {"query_id": SENTINEL_ID, "query": SENTINEL_TEXT},
+    {"query_id": "dq-01", "query": "river flood levels"},
+]
+DOC_VECTORS = {
+    "doc-river": [1.0, 0.0], "doc-grain": [0.0, 1.0],
+    "doc-other": [-1.0, -1.0], HOLDOUT_DOC: [0.7, 0.7],
+}
+QUERY_VECTORS = {"dq-01": [1.0, 0.0], "dq-02": [0.0, 1.0], SENTINEL_ID: [0.6, 0.8]}
+
+
+class FakeStore:
+    """Only the attributes score_corpus_dense uses, one chunk per document. It holds a
+    query vector for the holdout row too."""
+
+    aggregation = "max"
+
+    def __init__(self, doc_ids: list[str]) -> None:
+        self._doc_ids = list(doc_ids)
+        self.matrix = np.asarray([DOC_VECTORS[d] for d in self._doc_ids], dtype=np.float32)
+        self.query_ids = sorted(QUERY_VECTORS)
+        self.query_matrix = np.asarray([QUERY_VECTORS[q] for q in self.query_ids],
+                                       dtype=np.float32)
+
+    def rows_for_doc(self) -> dict[str, list[int]]:
+        return {d: [i] for i, d in enumerate(self._doc_ids)}
+
+
+def _write_queries(path: Path, rows: list[dict]) -> None:
+    with path.open("w", encoding="utf-8") as fh:
+        for row in rows:
+            print(json.dumps(row), file=fh)
+
+
+@pytest.fixture
+def named_tmp(request):
+    """A temporary directory named for the test, made here and removed here."""
+    name = re.sub(r"[^A-Za-z0-9_.-]", "_", request.node.name)
+    path = Path(tempfile.mkdtemp(prefix=f"test_score_retrieval-{name}-"))
+    try:
+        yield path
+    finally:
+        shutil.rmtree(path)
+
+
+@pytest.fixture
+def fake_repo(named_tmp, monkeypatch):
+    """A made-up repository root holding every file a run reads, with each path that
+    score_retrieval, pool_candidates and embeddings read patched into it. The store is
+    held in a dict, so a test can swap it before the run."""
+    root = named_tmp / "repo"
+    (root / "suites").mkdir(parents=True)
+    (root / "manifests").mkdir()
+    (root / "data" / "corpus").mkdir(parents=True)
+    _write_queries(root / "suites" / "queries.jsonl", QUERY_ROWS)
+    for doc_id, text in CORPUS.items():
+        (root / "data" / "corpus" / f"{doc_id}.txt").write_text(text, encoding="utf-8")
+    (root / "manifests" / "corpus-manifest.json").write_text(
+        json.dumps({"documents": [{"id": d} for d in sorted(CORPUS)]}), encoding="utf-8")
+    (root / "manifests" / "embedding-manifest.json").write_text(
+        json.dumps({"embedding_model": "fixture-2d", "embedding_matrix_sha256": "0" * 64}),
+        encoding="utf-8")
+    store = {"value": FakeStore(sorted(CORPUS))}
+
+    monkeypatch.setattr(sr, "ROOT", root)
+    monkeypatch.setattr(sr, "RUNS", root / "runs")
+    monkeypatch.setattr(sr, "reachable_keys", lambda: [])
+    monkeypatch.setattr(sr, "git", lambda *args: "")
+    monkeypatch.setattr(sr, "suite", lambda holdout: {
+        "suite": "dev", "content_hash": "fixture", "query_ids": list(DEV_IDS)})
+    monkeypatch.setattr(sr.label_overrides, "load", lambda: dict(FIXTURE_LABELS))
+    monkeypatch.setattr(sr, "label_provenance",
+                        lambda: {"frozen_sha256": "f", "overrides_sha256": "o"})
+    monkeypatch.setattr(pc, "REPO_ROOT", root)
+    monkeypatch.setattr(pc, "QUERIES_PATH", root / "suites" / "queries.jsonl")
+    monkeypatch.setattr(pc, "MANIFEST_PATH", root / "manifests" / "corpus-manifest.json")
+    monkeypatch.setattr(pc, "CORPUS_DIR", root / "data" / "corpus")
+    monkeypatch.setattr(pc.embeddings, "REPO_ROOT", root)
+    monkeypatch.setattr(pc.embeddings, "EMBEDDING_MANIFEST",
+                        root / "manifests" / "embedding-manifest.json")
+    monkeypatch.setattr(pc.embeddings.EmbeddingStore, "read",
+                        staticmethod(lambda path: store["value"]))
+    return {"root": root, "store": store}
+
+
+def _hook_fires_on_a_stand_in(directory: Path) -> None:
+    """The hook is shown to fire first, on a stand-in, so an empty record after a run is
+    not a hook that never ran: the check in tests/test_embed_corpus.py."""
+    stand_in = directory / "stand-in"
+    stand_in.mkdir()
+    _AUDIT.update(active=True, root=stand_in, touched=[], deny=False)
+    try:
+        (stand_in / "probe.txt").write_text("x")
+    finally:
+        _AUDIT["active"] = False
+    assert _AUDIT["touched"], "the audit hook did not record an open"
+
+
+def _run(named_tmp: Path, system: str, run_id: str) -> str:
+    """do_run on the made-up repository, with the hook recording every open or listing
+    under the real one. It returns run.json's text. A refusal propagates, and the caller
+    then checks _AUDIT["touched"] itself."""
+    _hook_fires_on_a_stand_in(named_tmp)
+    args = type("A", (), {"holdout": False, "run_id": run_id, "system": system})
+    _AUDIT.update(active=True, root=REAL_ROOT, touched=[], deny=False)
+    try:
+        sr.do_run(args)
+    finally:
+        _AUDIT["active"] = False
+    assert _AUDIT["touched"] == []
+    return (sr.RUNS / run_id / "run.json").read_text(encoding="utf-8")
+
+
+def _holds_no_non_dev_text(*texts: str) -> None:
+    for text in texts:
+        assert SENTINEL_ID not in text and "PLUM-HOLDOUT-SENTINEL" not in text
+        assert HOLDOUT_DOC not in text
+
+
+def _ids(rankings: dict) -> dict[str, list[str]]:
+    return {q: [d for d, _ in rows] for q, rows in rankings.items()}
+
+
+@pytest.mark.parametrize("system,expected", [
+    ("bm25", {"queries_file": "suites/queries.jsonl",
+              "corpus_manifest": "manifests/corpus-manifest.json",
+              "corpus_texts": "data/corpus"}),
+    ("dense", {"queries_file": "suites/queries.jsonl",
+               "corpus_manifest": "manifests/corpus-manifest.json",
+               "embedding_manifest": "manifests/embedding-manifest.json"}),
+], ids=["bm25", "dense"])
+def test_run_record_names_ranks_in_process_reads(named_tmp, fake_repo, system, expected):
+    record = json.loads(_run(named_tmp, system, f"fixture-{system}-reads"))
+    assert record["reads"] == expected
+
+
+@pytest.mark.parametrize("system", ["bm25", "dense"])
+def test_rank_output_holds_no_non_dev_text(named_tmp, fake_repo, capsys, system):
+    text = _run(named_tmp, system, f"fixture-{system}-text")
+    printed = capsys.readouterr()
+    _holds_no_non_dev_text(text, printed.out, printed.err)
+    assert sorted(json.loads(text)["rankings"]) == DEV_IDS
+
+
+@pytest.mark.parametrize("system", ["bm25", "dense"])
+def test_redaction_leaves_the_metrics_unchanged(named_tmp, fake_repo, capsys, system):
+    """The record's rankings against the same ranking unredacted, computed here with the
+    scorer rank() calls. Redaction replaces each holdout-only document with one fixed
+    placeholder at the same position, keeps every score, and changes no metric."""
+    run_id = f"fixture-{system}-metrics"
+    record = json.loads(_run(named_tmp, system, run_id))
+    queries = [row for row in QUERY_ROWS if row["query_id"] in DEV_IDS]
+    doc_ids = sorted(CORPUS)
+    if system == "bm25":
+        scored = pc.score_corpus(queries, doc_ids)
+    else:
+        scored = pc.score_corpus_dense(queries, doc_ids, fake_repo["store"]["value"])
+    full = {q: [[d, s] for s, d in scored[q][:sr.K_MAX]] for q in sorted(scored)}
+    kept = record["rankings"]
+    assert sorted(kept) == sorted(full) == DEV_IDS
+    assert all(len(kept[q]) == len(full[q]) for q in full)
+    assert all(kept[q][i][1] == full[q][i][1] for q in full for i in range(len(full[q])))
+    holdout_positions = [(q, i) for q in full for i, (d, _) in enumerate(full[q])
+                         if d == HOLDOUT_DOC]
+    moved = [(q, i) for q in full for i in range(len(full[q]))
+             if kept[q][i][0] != full[q][i][0]]
+    assert moved, "no position was redacted"
+    assert moved == holdout_positions
+    placeholders = {kept[q][i][0] for q, i in moved}
+    assert len(placeholders) == 1
+    assert not placeholders & ({d for _, d in FIXTURE_LABELS} | set(CORPUS))
+    on_kept = json.loads(json.dumps(sr.score(_ids(kept), FIXTURE_LABELS, DEV_IDS)))
+    on_full = json.loads(json.dumps(sr.score(_ids(full), FIXTURE_LABELS, DEV_IDS)))
+    assert on_kept == on_full == record["metrics"]
+    sr.do_recompute(type("A", (), {"run_id": run_id}))
+    assert "identical  OK" in capsys.readouterr().out
+
+
+def test_rank_refuses_a_duplicated_query_id_without_showing_it(named_tmp, fake_repo, capsys):
+    _write_queries(fake_repo["root"] / "suites" / "queries.jsonl",
+                   QUERY_ROWS + [{"query_id": SENTINEL_ID, "query": "again"}])
+    with pytest.raises(SystemExit,
+                       match="^rank refused: duplicate query ids in the query file: 1$") as exc:
+        _run(named_tmp, "bm25", "fixture-duplicate")
+    assert _AUDIT["touched"] == []
+    printed = capsys.readouterr()
+    trace = "".join(traceback.format_exception(type(exc.value), exc.value,
+                                               exc.value.__traceback__))
+    _holds_no_non_dev_text(str(exc.value), printed.out, printed.err, trace)
+    assert not (sr.RUNS / "fixture-duplicate").exists()
+
+
+def test_rank_refuses_documents_absent_from_the_store_without_showing_them(
+        named_tmp, fake_repo, capsys):
+    fake_repo["store"]["value"] = FakeStore([d for d in sorted(CORPUS) if d != HOLDOUT_DOC])
+    with pytest.raises(SystemExit,
+                       match="^rank refused: documents with no stored vectors: 1$") as exc:
+        _run(named_tmp, "dense", "fixture-absent")
+    assert _AUDIT["touched"] == []
+    printed = capsys.readouterr()
+    trace = "".join(traceback.format_exception(type(exc.value), exc.value,
+                                               exc.value.__traceback__))
+    _holds_no_non_dev_text(str(exc.value), printed.out, printed.err, trace)
+    assert not (sr.RUNS / "fixture-absent").exists()
