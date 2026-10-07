@@ -357,17 +357,40 @@ def _ids(rankings: dict) -> dict[str, list[str]]:
     return {q: [d for d, _ in rows] for q, rows in rankings.items()}
 
 
-@pytest.mark.parametrize("system,expected", [
-    ("bm25", {"queries_file": "suites/queries.jsonl",
-              "corpus_manifest": "manifests/corpus-manifest.json",
-              "corpus_texts": "data/corpus"}),
-    ("dense", {"queries_file": "suites/queries.jsonl",
-               "corpus_manifest": "manifests/corpus-manifest.json",
-               "embedding_manifest": "manifests/embedding-manifest.json"}),
+@pytest.mark.parametrize("system,added", [
+    ("bm25", {"corpus_texts": "data/corpus"}),
+    ("dense", {"embedding_manifest": "manifests/embedding-manifest.json",
+               "embedding_matrices": ["data/embeddings/fixture-2d.docs.f32",
+                                      "data/embeddings/fixture-2d.queries.f32"]}),
 ], ids=["bm25", "dense"])
-def test_run_record_names_ranks_in_process_reads(named_tmp, fake_repo, system, expected):
-    record = json.loads(_run(named_tmp, system, f"fixture-{system}-reads"))
-    assert record["reads"] == expected
+def test_run_record_names_ranks_in_process_reads(named_tmp, fake_repo, monkeypatch, system,
+                                                 added):
+    """The record's reads field names every file the run read (MF's rulings of
+    2026-10-07): the reads below on every dev run, plus each system's own. The label files
+    and the suite file are patched into the made-up root, as the other reads are; load(),
+    label_provenance() and suite() are stubbed, so none of them is opened. The two matrix
+    paths are the ones the fixture's embedding manifest names, as a sorted list."""
+    root = fake_repo["root"]
+    monkeypatch.setattr(sr.freeze_suites, "DEV_OUT", root / "suites" / "dev.json")
+    monkeypatch.setattr(sr.freeze_suites, "LABELS_OUT",
+                        root / "labels" / "relevance-labels.jsonl")
+    monkeypatch.setattr(sr.label_overrides, "OVERRIDES",
+                        root / "labels" / "label-corrections-post-freeze.jsonl")
+    if system == "dense":
+        (root / "manifests" / "embedding-manifest.json").write_text(json.dumps({
+            "embedding_model": "fixture-2d", "embedding_matrix_sha256": "0" * 64,
+            "matrix_path": "data/embeddings/fixture-2d.docs.f32",
+            "query_matrix_path": "data/embeddings/fixture-2d.queries.f32",
+        }), encoding="utf-8")
+    expected = {"queries_file": "suites/queries.jsonl",
+                "corpus_manifest": "manifests/corpus-manifest.json",
+                "relevance_labels": "labels/relevance-labels.jsonl",
+                "label_overrides": "labels/label-corrections-post-freeze.jsonl",
+                "suite_file": "suites/dev.json", **added}
+    reads = json.loads(_run(named_tmp, system, f"fixture-{system}-reads"))["reads"]
+    assert "env_file" not in reads and "holdout_log" not in reads
+    assert set(reads) == set(expected)
+    assert reads == expected
 
 
 @pytest.mark.parametrize("system", ["bm25", "dense"])
