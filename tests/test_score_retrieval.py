@@ -438,3 +438,43 @@ def test_rank_refuses_documents_absent_from_the_store_without_showing_them(
                                                exc.value.__traceback__))
     _holds_no_non_dev_text(str(exc.value), printed.out, printed.err, trace)
     assert not (sr.RUNS / "fixture-absent").exists()
+
+
+def test_rank_refusal_counts_every_duplicated_query_id(named_tmp, fake_repo, capsys):
+    """Two holdout ids, each written twice, so a fixed 1 cannot pass: the count is real.
+    Two ids each written twice is 2 whether duplicates are counted by id or by extra row."""
+    second_id = "zz-holdout-sentinel-78"
+    rows = QUERY_ROWS + [
+        {"query_id": SENTINEL_ID, "query": "again"},
+        {"query_id": second_id, "query": "PLUM-HOLDOUT-SENTINEL second question"},
+        {"query_id": second_id, "query": "PLUM-HOLDOUT-SENTINEL second question again"},
+    ]
+    _write_queries(fake_repo["root"] / "suites" / "queries.jsonl", rows)
+    with pytest.raises(SystemExit,
+                       match="^rank refused: duplicate query ids in the query file: 2$") as exc:
+        _run(named_tmp, "bm25", "fixture-duplicates-2")
+    assert _AUDIT["touched"] == []
+    printed = capsys.readouterr()
+    trace = "".join(traceback.format_exception(type(exc.value), exc.value,
+                                               exc.value.__traceback__))
+    texts = (str(exc.value), printed.out, printed.err, trace)
+    _holds_no_non_dev_text(*texts)
+    assert not any(second_id in text for text in texts)
+    assert not (sr.RUNS / "fixture-duplicates-2").exists()
+
+
+def test_rank_refusal_counts_every_absent_document(named_tmp, fake_repo, capsys):
+    """Two documents with no stored vectors, so a fixed 1 cannot pass: the count is real."""
+    absent = (HOLDOUT_DOC, "doc-other")
+    fake_repo["store"]["value"] = FakeStore([d for d in sorted(CORPUS) if d not in absent])
+    with pytest.raises(SystemExit,
+                       match="^rank refused: documents with no stored vectors: 2$") as exc:
+        _run(named_tmp, "dense", "fixture-absent-2")
+    assert _AUDIT["touched"] == []
+    printed = capsys.readouterr()
+    trace = "".join(traceback.format_exception(type(exc.value), exc.value,
+                                               exc.value.__traceback__))
+    texts = (str(exc.value), printed.out, printed.err, trace)
+    _holds_no_non_dev_text(*texts)
+    assert not any("doc-other" in text for text in texts)
+    assert not (sr.RUNS / "fixture-absent-2").exists()
