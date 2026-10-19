@@ -14,7 +14,7 @@
 # backed out; that is what this file exists to prevent recurring.
 #
 #   python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt
-#   .venv/bin/python scripts/embed_corpus.py run
+#   .venv/bin/python scripts/embed_corpus.py run --queries <dev-only query file> --out-dir <new directory>
 
 numpy==2.3.5
 tokenizers==0.23.1

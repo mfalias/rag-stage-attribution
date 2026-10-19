@@ -2,6 +2,7 @@
 """Embed the corpus and the queries, and pin both with a hash.
 
     embed_corpus.py run      embed and write the matrix + manifest
+                             needs --queries <dev-only query file> --out-dir <new directory>
     embed_corpus.py verify   re-read the stored matrix and check its digest
 
 `--mock` uses the offline deterministic embedder. It exists so the whole
@@ -264,6 +265,12 @@ def do_run(args: argparse.Namespace) -> int:
             f"--queries {args.queries} is suites/queries.jsonl, the full query file, "
             "holdout included; pass a dev-only file."
         )
+    # A third, by MF's ruling of 2026-10-19: a run's matrices never land beside stage 1's.
+    if Path(args.out_dir).resolve() == embeddings.EMBEDDING_DIR.resolve():
+        raise SystemExit(
+            "--out-dir resolves to the stage 1 embedding directory; a run never writes its "
+            "matrices there. Pass a new --out-dir."
+        )
 
     state = _new_state()
     if args.run_id is None:
@@ -370,7 +377,7 @@ def _run(args: argparse.Namespace, state: dict) -> int:
         query_ids=[q["query_id"] for q in queries],
         query_matrix=query_matrix,
     )
-    directory = Path(args.out_dir) if args.out_dir else embeddings.EMBEDDING_DIR
+    directory = Path(args.out_dir)
     manifest_path = Path(args.out_manifest) if args.out_manifest else embeddings.EMBEDDING_MANIFEST
     path = store.write(directory=directory, manifest=manifest_path)
     state["manifest_path"] = manifest_path
@@ -442,7 +449,7 @@ def main() -> int:
     run.add_argument("--overlap", type=float, default=embeddings.CHUNK_OVERLAP_FRACTION)
     run.add_argument("--queries", required=True, help="a dev-only query file, never suites/queries.jsonl")
     run.add_argument("--corpus", default=None)
-    run.add_argument("--out-dir", default=None)
+    run.add_argument("--out-dir", required=True, help="a new directory, never data/embeddings")
     run.add_argument("--out-manifest", default=None)
     run.add_argument("--run-id", default=None,
                      help="write the embed record to docs/stage2/<run-id>/embed.json")

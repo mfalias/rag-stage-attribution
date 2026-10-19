@@ -86,7 +86,7 @@ first. The matrix is gitignored; `manifests/embedding-manifest.json` is the
 committed record, the same arrangement the corpus uses.
 
 ```
-.venv/bin/python scripts/embed_corpus.py run     # embed the corpus and the queries
+.venv/bin/python scripts/embed_corpus.py run --queries <dev-only query file> --out-dir <new directory>     # embed the corpus and the query file you pass
 .venv/bin/python scripts/embed_corpus.py verify  # re-derive the digest off the bytes on disk
 ```
 
