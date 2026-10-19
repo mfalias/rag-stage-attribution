@@ -12,7 +12,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -341,6 +344,7 @@ def test_run_refuses_the_full_query_file(refusing_run, monkeypatch):
         for form in forms:
             with pytest.raises(SystemExit, match="suites/queries.jsonl"):
                 refusing_run("--queries", form, "--corpus", str(refusing_run.corpus),
+                             "--out-dir", str(refusing_run.tmp / "out"),
                              "--out-manifest", str(refusing_run.tmp / "out" / "manifest.json"))
     finally:
         _AUDIT.update(active=False, deny=False)
@@ -376,6 +380,7 @@ def _record(base: Path, run_id: str) -> dict:
 
 def _refused(refusing_run, *extra: str) -> None:
     refusing_run("--queries", str(refusing_run.queries), "--corpus", str(refusing_run.corpus),
+                 "--out-dir", str(refusing_run.tmp / "out"),
                  "--out-manifest", str(refusing_run.tmp / "out" / "manifest.json"), *extra)
 
 
@@ -485,6 +490,7 @@ def test_a_guard_refusal_writes_no_record(refusing_run, record_dir):
         _refused(refusing_run, "--run-id", "r7")
     with pytest.raises(SystemExit, match="suites/queries.jsonl"):
         refusing_run("--queries", str(ec.QUERIES_PATH), "--corpus", str(refusing_run.corpus),
+                     "--out-dir", str(refusing_run.tmp / "fresh"),
                      "--out-manifest", str(refusing_run.tmp / "fresh" / "manifest.json"),
                      "--run-id", "r8")
     assert not record_dir.exists()
@@ -556,3 +562,152 @@ def test_reads_inside_the_repo_carry_a_repo_relative_path_and_outside_reads_the_
     rec = _record(record_dir, "r13")
     assert rec["reads"]["queries_file"] == "data/stage2/dev-queries.jsonl"
     assert rec["reads"]["corpus_texts"] is None
+
+
+# The --out-dir guard (MF's ruling of 2026-10-19): --out-dir is required, and a directory that
+# resolves to EMBEDDING_DIR is refused, so a run's matrices never land beside stage 1's.
+OUTDIR_SENTINEL_ID = "zz-outdir-sentinel-41"
+OUTDIR_SENTINEL_TEXT = "PLUM-OUTDIR-SENTINEL question text"
+OUTDIR_REFUSAL = "resolves to the stage 1 embedding directory"
+DOC_ID_SHAPE = "[0-9]{4}-[0-9]{5}"
+
+
+@pytest.fixture
+def outdir_run(monkeypatch):
+    """A runner for the --out-dir tests, on its own named temporary directory.
+
+    Built on monkeypatch only, not tmp_path and not the fixtures above. Every step past the
+    guards raises `Reached`, as in `refusing_run`. `EMBEDDING_DIR` is left alone here; each
+    test patches it to the stand-in or leaves it real. The directory is removed at teardown
+    and checked to be gone.
+    """
+    base = Path(tempfile.mkdtemp(prefix="test-embed-outdir-"))
+    try:
+        repo = base / "repo"
+        stand_in = repo / "data" / "embeddings"
+        stand_in.mkdir(parents=True)
+        queries = base / "queries.jsonl"
+        queries.write_text(json.dumps({"query_id": OUTDIR_SENTINEL_ID,
+                                       "query": OUTDIR_SENTINEL_TEXT}) + "\n")
+        corpus = base / "corpus"
+        corpus.mkdir()
+
+        def reached(name):
+            def _raise(*args, **kwargs):
+                raise Reached(name)
+            return _raise
+
+        for name in ("load_manifest", "load_queries", "_embedder", "_tokenizer",
+                     "embed_within_ceiling"):
+            monkeypatch.setattr(ec, name, reached(name))
+        monkeypatch.setattr(emb.VoyageEmbedder, "from_env", reached("from_env"))
+        monkeypatch.setattr(ec, "STAGE2_RECORD_DIR", base / "stage2")
+        monkeypatch.chdir(repo)
+
+        def run(*args: str) -> None:
+            monkeypatch.setattr(sys, "argv", ["embed_corpus.py", "run", *args])
+            ec.main()
+
+        run.base, run.repo, run.stand_in = base, repo, stand_in
+        run.args = ("--queries", str(queries), "--corpus", str(corpus),
+                    "--out-manifest", str(base / "out" / "manifest.json"))
+        yield run
+    finally:
+        monkeypatch.undo()  # restore the working directory before removing what it points into
+        shutil.rmtree(base)
+    assert not base.exists()
+
+
+def _deny_self_check(root: Path) -> None:
+    """Deny mode blocks and records an open under `root`, so an empty record later is not a
+    hook that missed."""
+    _AUDIT.update(active=True, root=root, touched=[], deny=True)
+    try:
+        with pytest.raises(PermissionError):
+            open(root / "probe.f32", "wb").close()
+    finally:
+        _AUDIT.update(active=False, deny=False)
+    assert _AUDIT["touched"], "the audit hook did not record an open"
+
+
+def test_run_requires_out_dir(outdir_run, capsys):
+    before = _files(outdir_run.base)
+    with pytest.raises(SystemExit) as exc:
+        outdir_run(*outdir_run.args)
+    assert exc.value.code == 2
+    assert "the following arguments are required: --out-dir" in capsys.readouterr().err
+    assert not (outdir_run.base / "stage2").exists()
+    assert _files(outdir_run.base) == before
+
+
+@pytest.mark.parametrize("form", ["relative", "trailing slash", "absolute", "dot-dot", "symlink"])
+def test_run_refuses_the_embedding_dir_in_every_path_form(outdir_run, monkeypatch, form):
+    stand_in = outdir_run.stand_in
+    monkeypatch.setattr(ec.embeddings, "EMBEDDING_DIR", stand_in)
+    link = outdir_run.base / "embeddings-link"
+    os.symlink(str(stand_in), link)
+    paths = {"relative": "data/embeddings", "trailing slash": "data/embeddings/",
+             "absolute": str(stand_in),
+             "dot-dot": os.path.join("data", "..", "data", "embeddings"),
+             "symlink": str(link)}
+    _deny_self_check(stand_in)
+    before = _files(outdir_run.base)
+    _AUDIT.update(active=True, root=stand_in, touched=[], deny=True)
+    try:
+        with pytest.raises(SystemExit, match=OUTDIR_REFUSAL):
+            outdir_run(*outdir_run.args, "--out-dir", paths[form])
+    finally:
+        _AUDIT.update(active=False, deny=False)
+    assert _AUDIT["touched"] == []
+    assert _files(outdir_run.base) == before
+
+
+def test_run_refuses_the_real_embedding_dir_as_a_path_only(outdir_run, monkeypatch):
+    _deny_self_check(outdir_run.stand_in)
+    real = ec.embeddings.EMBEDDING_DIR  # data/embeddings, used only as a path string
+    link = outdir_run.base / "real-embeddings-link"
+    os.symlink(str(real), link)  # creating a symlink reads nothing
+    monkeypatch.chdir(emb.REPO_ROOT / "scripts")
+    forms = [str(real), os.path.join("..", "data", "embeddings"),
+             str(emb.REPO_ROOT / "scripts" / ".." / "data" / "embeddings"), str(link)]
+    _AUDIT.update(active=True, root=real, touched=[], deny=True)
+    try:
+        for form in forms:
+            with pytest.raises(SystemExit, match=OUTDIR_REFUSAL):
+                outdir_run(*outdir_run.args, "--out-dir", form)
+    finally:
+        _AUDIT.update(active=False, deny=False)
+    assert _AUDIT["touched"] == []
+    assert not (outdir_run.base / "stage2").exists()
+    assert not (outdir_run.base / "out").exists()
+
+
+def test_an_out_dir_refusal_writes_no_record(outdir_run, monkeypatch):
+    monkeypatch.setattr(ec.embeddings, "EMBEDDING_DIR", outdir_run.stand_in)
+    with pytest.raises(SystemExit, match=OUTDIR_REFUSAL):
+        outdir_run(*outdir_run.args, "--out-dir", "data/embeddings", "--run-id", "r-out")
+    assert not (outdir_run.base / "stage2").exists()
+
+
+def test_the_out_dir_refusal_names_no_id_and_no_path(outdir_run, monkeypatch, capsys):
+    monkeypatch.setattr(ec.embeddings, "EMBEDDING_DIR", outdir_run.stand_in)
+    with pytest.raises(SystemExit, match=OUTDIR_REFUSAL) as exc:
+        outdir_run(*outdir_run.args, "--out-dir", str(outdir_run.stand_in), "--run-id", "r-noid")
+    printed = capsys.readouterr()
+    for text in (str(exc.value), printed.out, printed.err):
+        assert OUTDIR_SENTINEL_ID not in text and "PLUM-OUTDIR-SENTINEL" not in text
+        assert "r-noid" not in text
+        assert str(outdir_run.base) not in text
+        assert os.path.realpath(outdir_run.base) not in text
+        assert not re.search(DOC_ID_SHAPE, text)
+
+
+def test_a_data_directory_that_is_not_the_embedding_dir_passes_the_out_dir_check(
+        outdir_run, monkeypatch):
+    monkeypatch.setattr(ec.embeddings, "EMBEDDING_DIR", outdir_run.stand_in)
+    before = _files(outdir_run.base)
+    with pytest.raises(Reached, match="load_manifest"):
+        outdir_run(*outdir_run.args, "--out-dir", "data/stage2/embeddings")
+    assert not (outdir_run.base / "stage2").exists()
+    assert not (outdir_run.repo / "data" / "stage2").exists()
+    assert _files(outdir_run.base) == before
