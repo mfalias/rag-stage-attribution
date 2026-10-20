@@ -2,7 +2,7 @@
 """Stage 2 rebuild: step records, the matrix check, and the comparison subcommands.
 
     stage2_rebuild.py dev-queries        the dev rows of the query file, and a record
-    stage2_rebuild.py compare-manifest   not built yet
+    stage2_rebuild.py compare-manifest   the new manifest against the stored, and a record
     stage2_rebuild.py compare-rankings   not built yet
 
 Stage 2 is the Now #2 corpus re-embedding. Its design is the 2026-10-05 entry in the
@@ -17,11 +17,14 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
+
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -202,6 +205,180 @@ def do_dev_queries(args: argparse.Namespace) -> int:
     return 0
 
 
+# compare-manifest. Design: the 2026-10-05 stage 2 entry and its 2026-10-20 annotations
+# (the dev subset; the checks and the record; the arguments, exit status and record
+# details).
+REQUIRED_KEYS = ("chunks", "query_ids", "matrix_path", "embedding_matrix_sha256",
+                 "embedding_dimension", "chunking")
+# The four fields that carry vector bytes (2026-09-29): present on both sides, never
+# compared across them.
+EXEMPT_KEYS = ("embedding_matrix_sha256", "embedding_query_matrix_sha256", "matrix_path",
+               "query_matrix_path")
+# Checked by their own rules, not as bytes.
+CARVED_KEYS = ("query_ids", "chunks")
+COSINE_FIELDS = ("rows", "zero_norm_rows", "below_0_999", "below_0_9999", "min", "p1", "p5",
+                 "p50")
+COSINE_SKIPPED = ("the chunk plans differ, so the rows do not align; the revisit condition "
+                  "of the 2026-10-01 entry applies")
+
+
+class _Refusal(Exception):
+    """A compare-manifest refusal after the claim. Its text is the recorded outcome, and it
+    names no id and no path."""
+
+
+def _canonical(value) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
+
+
+def _load_manifest(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise _Refusal("refused: manifest unreadable") from None
+    if not isinstance(data, dict):
+        raise _Refusal("refused: manifest unreadable")
+    return data
+
+
+def _set_counts(old: list, new: list) -> dict:
+    """Matched, missing and extra as counts, with the order flag set only when the sets
+    are equal."""
+    a, b = set(old), set(new)
+    return {"matched": len(a & b), "missing": len(a - b), "extra": len(b - a),
+            "order_same": list(old) == list(new) if a == b else None}
+
+
+def _check_matrix_side(manifest: dict) -> tuple[list, np.ndarray, dict]:
+    """check_matrix for size, then the bound digest recomputed over this side's chunk keys
+    and compared with this side's embedding_matrix_sha256 only."""
+    chunks = [embeddings.ChunkRef.from_dict(c) for c in manifest["chunks"]]
+    dimension = manifest["embedding_dimension"]
+    path = embeddings.REPO_ROOT / manifest["matrix_path"]  # absolute paths absorb the root
+    try:
+        report = check_matrix(path, rows=len(chunks), dimension=dimension)
+    except SystemExit:
+        raise _Refusal("refused: matrix size") from None
+    matrix = np.frombuffer(path.read_bytes(), dtype=embeddings.DTYPE).reshape(
+        len(chunks), dimension)
+    if embeddings.matrix_sha256(matrix, [c.key for c in chunks]) \
+            != manifest["embedding_matrix_sha256"]:
+        raise _Refusal("refused: bound digest")
+    return chunks, matrix, report
+
+
+def _cosine(old: np.ndarray, new: np.ndarray) -> dict:
+    """Row i against row i. A row with zero norm on either side is counted in
+    zero_norm_rows and left out of rows and every statistic. Percentiles are nearest-rank:
+    the value at rank ceil(p / 100 * n) of the n sorted cosines."""
+    a, b = old.astype(np.float64), new.astype(np.float64)
+    norm_a, norm_b = np.linalg.norm(a, axis=1), np.linalg.norm(b, axis=1)
+    keep = (norm_a > 0.0) & (norm_b > 0.0)
+    values = np.sort((a[keep] * b[keep]).sum(axis=1) / (norm_a[keep] * norm_b[keep]))
+    n = len(values)
+
+    def rank(p: int) -> float | None:
+        return float(values[max(1, math.ceil(p / 100 * n)) - 1]) if n else None
+
+    return {"rows": n, "zero_norm_rows": int((~keep).sum()),
+            "below_0_999": int((values < 0.999).sum()),
+            "below_0_9999": int((values < 0.9999).sum()),
+            "min": float(values[0]) if n else None,
+            "p1": rank(1), "p5": rank(5), "p50": rank(50), "skipped": None}
+
+
+def do_compare_manifest(args: argparse.Namespace) -> int:
+    """Compare the new embedding manifest with the stored one, and write one record.
+
+    Both manifests hold withheld values: chunk document ids, and holdout query ids on the
+    stored side. Only key names, counts, hashes and the outcome are printed or recorded. A
+    refusal after the claim records its outcome and names no id and no path. A completed
+    run exits 0 whatever its verdict.
+    """
+    claim = claim_step_record(args.run_id, "compare-manifest")
+    reads: dict = {}
+    record = {"outcome": None, "exception_type": None, "reads": reads, "checks_run": [],
+              "matrices": None, "keys": None, "fields": None, "chunking": None,
+              "query_ids": None, "chunk_plan": None, "cosine": None, "identical": None}
+    try:
+        stored_path, new_path = Path(args.stored), Path(args.new)
+        reads["stored_manifest"] = repo_relative(stored_path)
+        stored = _load_manifest(stored_path)
+        reads["new_manifest"] = repo_relative(new_path)
+        new = _load_manifest(new_path)
+
+        record["keys"] = {"only_in_stored": sorted(set(stored) - set(new)),
+                          "only_in_new": sorted(set(new) - set(stored))}
+        if any(key not in stored or key not in new for key in REQUIRED_KEYS):
+            raise _Refusal("refused: missing key")
+
+        # Matrix reads are named by label with a null path: a matrix filename can hold a
+        # string the document-id pattern in check_record matches.
+        sides: dict = {}
+        record["matrices"] = {}
+        for side, manifest in (("stored", stored), ("new", new)):
+            reads[f"{side}_doc_matrix"] = None
+            sides[side] = _check_matrix_side(manifest)
+            record["matrices"][side] = sides[side][2]
+        record["checks_run"] += ["size", "bound_digest"]
+        for side, manifest in (("stored", stored), ("new", new)):
+            if embeddings.chunk_plan_sha256(sides[side][0]) \
+                    != manifest["chunking"]["chunk_plan_sha256"]:
+                raise _Refusal("refused: plan digest")
+        record["checks_run"].append("plan_digest")
+
+        dev_path = Path(args.dev)
+        reads["dev_suite"] = repo_relative(dev_path)
+        dev_ids = set(json.loads(dev_path.read_text(encoding="utf-8"))["query_ids"])
+        record["query_ids"] = _set_counts([q for q in stored["query_ids"] if q in dev_ids],
+                                          new["query_ids"])
+
+        digest_equal = (stored["chunking"]["chunk_plan_sha256"]
+                        == new["chunking"]["chunk_plan_sha256"])
+        record["chunk_plan"] = {"digest_equal": digest_equal, **(
+            dict.fromkeys(("matched", "missing", "extra", "order_same")) if digest_equal
+            else _set_counts([c.key for c in sides["stored"][0]],
+                             [c.key for c in sides["new"][0]]))}
+
+        compared = sorted((set(stored) & set(new)) - set(EXEMPT_KEYS) - set(CARVED_KEYS)
+                          - {"chunking"})
+        record["fields"] = {key: "equal" if _canonical(stored[key]) == _canonical(new[key])
+                            else "differs" for key in compared}
+        old_sub, new_sub = stored["chunking"], new["chunking"]
+        record["chunking"] = {
+            key: "equal" if key in old_sub and key in new_sub
+            and _canonical(old_sub[key]) == _canonical(new_sub[key]) else "differs"
+            for key in sorted(set(old_sub) | set(new_sub))}
+
+        record["cosine"] = (_cosine(sides["stored"][1], sides["new"][1]) if digest_equal
+                            else {**dict.fromkeys(COSINE_FIELDS), "skipped": COSINE_SKIPPED})
+        record["identical"] = (record["keys"] == {"only_in_stored": [], "only_in_new": []}
+                               and "differs" not in record["fields"].values()
+                               and "differs" not in record["chunking"].values()
+                               and record["query_ids"]["missing"] == 0
+                               and record["query_ids"]["extra"] == 0
+                               and digest_equal)
+        record["outcome"] = "completed"
+    except _Refusal as exc:
+        record["outcome"] = str(exc)
+        raise SystemExit(f"compare-manifest {exc}") from None
+    except BaseException as exc:
+        if record["outcome"] is None:
+            record["outcome"], record["exception_type"] = "failed", type(exc).__name__
+        raise
+    finally:
+        fill_step_record(claim, record)
+    counts = record["query_ids"]
+    print(f"compare-manifest: identical={record['identical']} "
+          f"keys_one_side={sum(len(v) for v in record['keys'].values())} "
+          f"fields_differ={list(record['fields'].values()).count('differs')} "
+          f"chunking_differ={list(record['chunking'].values()).count('differs')} "
+          f"query_ids matched={counts['matched']} missing={counts['missing']} "
+          f"extra={counts['extra']} plan_digest_equal={record['chunk_plan']['digest_equal']} "
+          f"cosine_rows={record['cosine']['rows']}")
+    return 0
+
+
 def _not_built(args: argparse.Namespace) -> int:
     raise SystemExit(
         f"{args.command} is not built yet. Its tests and its logic land in their own commits "
@@ -216,8 +393,12 @@ def main(argv: list[str]) -> int:
     for option in ("--run-id", "--queries", "--dev", "--out"):
         dev.add_argument(option, required=True)
     dev.set_defaults(func=do_dev_queries)
-    for name in ("compare-manifest", "compare-rankings"):
-        sub.add_parser(name).set_defaults(func=_not_built)
+    compare = sub.add_parser("compare-manifest",
+                             help="compare the new embedding manifest with the stored one")
+    for option in ("--run-id", "--stored", "--new", "--dev"):
+        compare.add_argument(option, required=True)
+    compare.set_defaults(func=do_compare_manifest)
+    sub.add_parser("compare-rankings").set_defaults(func=_not_built)
     args = p.parse_args(argv)
     return args.func(args)
 
