@@ -146,13 +146,6 @@ def test_the_cli_refuses_no_subcommand(sr, capsys):
         assert "usage:" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("name", ["compare-rankings"])
-def test_a_subcommand_not_built_yet_exits_non_zero(sr, name):
-    with pytest.raises(SystemExit, match=f"^{name} is not built yet") as exc:
-        sr.main([name])
-    assert exc.value.code not in (0, None)
-
-
 def test_stage2_rebuild_defines_no_record_dir_of_its_own(sr):
     """The script reads embed_corpus.STAGE2_RECORD_DIR at call time and defines none of its
     own, so the two record bases cannot drift. This test does not use the record_dir

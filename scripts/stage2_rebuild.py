@@ -3,7 +3,7 @@
 
     stage2_rebuild.py dev-queries        the dev rows of the query file, and a record
     stage2_rebuild.py compare-manifest   the new manifest against the stored, and a record
-    stage2_rebuild.py compare-rankings   not built yet
+    stage2_rebuild.py compare-rankings   the new dev rankings against the baseline, and a record
 
 Stage 2 is the Now #2 corpus re-embedding. Its design is the 2026-10-05 entry in the
 vault's decisions/portfolio.md and the annotations under it. Each step writes one record
@@ -221,10 +221,18 @@ COSINE_FIELDS = ("rows", "zero_norm_rows", "below_0_999", "below_0_9999", "min",
 COSINE_SKIPPED = ("the chunk plans differ, so the rows do not align; the revisit condition "
                   "of the 2026-10-01 entry applies")
 
+# compare-rankings (2026-10-21 annotation): the pinned pre-fix baseline, the marker a
+# post-fix dev run leaves in its rankings, the query-matrix keys, and the depths compared.
+BASELINE_RUN = "runs/2026-09-23-dense-dev/run.json"
+REDACTED = "[redacted: holdout-only]"
+QUERY_MATRIX_KEYS = ("query_matrix_path", "embedding_query_matrix_sha256")
+RANKINGS_K = (5, 10)
+RANKINGS_DEPTH = max(RANKINGS_K)
+
 
 class _Refusal(Exception):
-    """A compare-manifest refusal after the claim. Its text is the recorded outcome, and it
-    names no id and no path."""
+    """A compare-manifest or compare-rankings refusal after the claim. Its text is the
+    recorded outcome, and it names no id and no path."""
 
 
 def _canonical(value) -> bytes:
@@ -379,11 +387,187 @@ def do_compare_manifest(args: argparse.Namespace) -> int:
     return 0
 
 
-def _not_built(args: argparse.Namespace) -> int:
-    raise SystemExit(
-        f"{args.command} is not built yet. Its tests and its logic land in their own commits "
-        "before it runs."
-    )
+def _is_pair(pair) -> bool:
+    return (isinstance(pair, list) and len(pair) == 2 and isinstance(pair[0], str)
+            and isinstance(pair[1], (int, float)) and not isinstance(pair[1], bool))
+
+
+def _every_string(value):
+    """Every string in a parsed JSON value, dict keys included."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield key
+            yield from _every_string(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _every_string(item)
+    elif isinstance(value, str):
+        yield value
+
+
+def _load_baseline(path: Path) -> tuple[bytes, dict]:
+    """The baseline run record's bytes and its parse. Only `rankings` is required: a dict
+    of [doc, score] pair lists at least RANKINGS_DEPTH deep. The 2026-09-23 record has no
+    reads field, so none is asked for."""
+    try:
+        data = path.read_bytes()
+        baseline = json.loads(data)
+    except (OSError, ValueError):
+        raise _Refusal("refused: baseline unreadable") from None
+    rankings = baseline.get("rankings") if isinstance(baseline, dict) else None
+    if not isinstance(rankings, dict) or not all(
+            isinstance(rows, list) and len(rows) >= RANKINGS_DEPTH
+            and all(map(_is_pair, rows)) for rows in rankings.values()):
+        raise _Refusal("refused: baseline unreadable")
+    return data, baseline
+
+
+def _rankings_cell(new: dict, old: dict, name: str, k: int) -> dict:
+    """One grade at one k: the scored and excluded counts, the number of scored queries
+    whose recall, nDCG and judged at k are all exactly equal, and the number whose hit at
+    k changed. Both sides are scored against the same labels and queries, so their scored
+    sets must agree."""
+    side, other = new["thresholds"][name], old["thresholds"][name]
+    if side["scored"] != other["scored"]:
+        raise RuntimeError("the two sides scored different queries")
+    metrics = (f"recall@{k}_{name}", f"ndcg@{k}", f"judged@{k}")
+    hit = f"hit@{k}_{name}"
+    a, b = new["per_query"], old["per_query"]
+    return {"scored": side["n_scored"], "excluded": side["n_excluded"],
+            "metrics_equal": sum(all(a[q][m] == b[q][m] for m in metrics)
+                                 for q in side["scored"]),
+            "hit_changed": sum(a[q][hit] != b[q][hit] for q in side["scored"])}
+
+
+def do_compare_rankings(args: argparse.Namespace) -> int:
+    """Rank the dev queries on the new store, compare the result with the pinned
+    baseline run, and write one record.
+
+    The baseline, the store and the labels hold withheld values: document ids, and
+    holdout queries in the labels. The new rankings stay in memory, and only counts,
+    names, hashes and the outcome are printed or recorded. A refusal after the claim
+    records its outcome and names no id and no path. A completed run exits 0 whatever
+    it finds.
+    """
+    check_run_id(args.run_id)
+    pinned = embeddings.REPO_ROOT / BASELINE_RUN  # looked up now, so tests can patch both
+    if Path(args.baseline).resolve() != pinned.resolve():
+        raise SystemExit("compare-rankings refused: baseline path")
+    claim = claim_step_record(args.run_id, "compare-rankings")
+    reads: dict = {}
+    record = {"outcome": None, "exception_type": None, "reads": reads,
+              "checks_run": ["baseline_path"], "gate": None, "baseline": None,
+              "matrices": None, "query_ids": None, "primary": None, "secondary": None,
+              "document_vectors_missing": None, "network_attempts": None}
+    try:
+        import freeze_suites
+        import label_overrides
+        import score_retrieval  # installs its network guard for the rest of the process
+
+        gate_path = embed_corpus.STAGE2_RECORD_DIR / args.run_id / "compare-manifest.json"
+        reads["compare_manifest_record"] = repo_relative(gate_path)
+        if not gate_path.is_file():
+            raise _Refusal("refused: no compare-manifest record")
+        try:
+            gate = json.loads(gate_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise _Refusal("refused: compare-manifest not completed") from None
+        if not isinstance(gate, dict) or gate.get("outcome") != "completed":
+            raise _Refusal("refused: compare-manifest not completed")
+        record["gate"] = {"outcome": "completed", "identical": gate.get("identical")}
+        record["checks_run"].append("gate")
+
+        # The pinned path is read and recorded: the given one resolves to the same file.
+        reads["baseline_run"] = BASELINE_RUN
+        baseline_bytes, baseline = _load_baseline(pinned)
+        record["baseline"] = {"sha256": hashlib.sha256(baseline_bytes).hexdigest()}
+        if REDACTED in _every_string(baseline):
+            raise _Refusal("refused: baseline redacted")
+        record["checks_run"].append("marker")
+
+        new_path = Path(args.new)
+        reads["new_manifest"] = repo_relative(new_path)
+        new = _load_manifest(new_path)
+        if any(key not in new for key in REQUIRED_KEYS) \
+                or any(new.get(key) in (None, "") for key in QUERY_MATRIX_KEYS):
+            raise _Refusal("refused: missing key")
+        reads["new_doc_matrix"] = None
+        chunks, _, doc_report = _check_matrix_side(new)
+        record["checks_run"] += ["size", "bound_digest"]
+        reads["new_query_matrix"] = None
+        query_ids, dimension = list(new["query_ids"]), new["embedding_dimension"]
+        query_path = embeddings.REPO_ROOT / new["query_matrix_path"]
+        try:
+            query_report = check_matrix(query_path, rows=len(query_ids),
+                                        dimension=dimension)
+        except SystemExit:
+            raise _Refusal("refused: query matrix size") from None
+        record["matrices"] = {"new_doc": doc_report, "new_query": query_report}
+        record["checks_run"].append("query_size")
+        if embeddings.chunk_plan_sha256(chunks) != new["chunking"]["chunk_plan_sha256"]:
+            raise _Refusal("refused: plan digest")
+        record["checks_run"].append("plan_digest")
+        query_matrix = np.frombuffer(query_path.read_bytes(), dtype=embeddings.DTYPE)
+        if embeddings.matrix_sha256(query_matrix.reshape(len(query_ids), dimension),
+                                    query_ids) != new["embedding_query_matrix_sha256"]:
+            raise _Refusal("refused: query bound digest")
+        record["checks_run"].append("query_bound_digest")
+        store = embeddings.EmbeddingStore.read(new_path, root=embeddings.REPO_ROOT)
+        record["checks_run"].append("store_read")
+
+        dev_path = Path(args.dev)
+        reads["dev_suite"] = repo_relative(dev_path)
+        dev_ids = set(json.loads(dev_path.read_text(encoding="utf-8"))["query_ids"])
+        dev = sorted(dev_ids)
+        record["query_ids"] = {"baseline": _set_counts(dev, sorted(baseline["rankings"])),
+                               "store": _set_counts(dev, sorted(store.query_ids or []))}
+        if any(counts["missing"] for counts in record["query_ids"].values()):
+            raise _Refusal("refused: query set")
+        record["checks_run"].append("query_set")
+
+        reads["relevance_labels"] = repo_relative(freeze_suites.LABELS_OUT)
+        reads["label_overrides"] = repo_relative(label_overrides.OVERRIDES)
+        try:
+            labels = {pair: grade for pair, grade in label_overrides.load().items()
+                      if pair[0] in dev_ids}
+        except SystemExit:
+            raise _Refusal("refused: labels") from None
+        try:
+            ranked = pool_candidates.score_corpus_dense(
+                [{"query_id": q} for q in dev], store.doc_ids, store)
+        except pool_candidates.MissingDocumentVectors as exc:
+            record["document_vectors_missing"] = exc.count
+            raise _Refusal("refused: document vectors") from None
+        except SystemExit:
+            raise _Refusal("refused: query vectors") from None
+        new_ids = {q: [d for _, d in ranked[q][:RANKINGS_DEPTH]] for q in dev}
+        old_ids = {q: [pair[0] for pair in baseline["rankings"][q][:RANKINGS_DEPTH]]
+                   for q in dev}
+        new_scores = score_retrieval.score(new_ids, labels, dev)
+        old_scores = score_retrieval.score(old_ids, labels, dev)
+
+        record["primary"] = {"queries": len(dev)}
+        for k in RANKINGS_K:
+            record["primary"][f"k{k}"] = sum(new_ids[q][:k] == old_ids[q][:k] for q in dev)
+        record["secondary"] = {name: {f"k{k}": _rankings_cell(new_scores, old_scores, name, k)
+                                      for k in RANKINGS_K}
+                               for name in score_retrieval.THRESHOLDS}
+        record["network_attempts"] = score_retrieval.NETWORK_ATTEMPTS
+        record["outcome"] = "completed"
+    except _Refusal as exc:
+        record["outcome"] = str(exc)
+        raise SystemExit(f"compare-rankings {exc}") from None
+    except BaseException as exc:
+        if record["outcome"] is None:
+            record["outcome"], record["exception_type"] = "failed", type(exc).__name__
+        raise
+    finally:
+        fill_step_record(claim, record)
+    primary = record["primary"]
+    print(f"compare-rankings: queries={primary['queries']} k5_identical={primary['k5']} "
+          f"k10_identical={primary['k10']} manifest_identical={record['gate']['identical']} "
+          f"network_attempts={record['network_attempts']}")
+    return 0
 
 
 def main(argv: list[str]) -> int:
@@ -398,7 +582,11 @@ def main(argv: list[str]) -> int:
     for option in ("--run-id", "--stored", "--new", "--dev"):
         compare.add_argument(option, required=True)
     compare.set_defaults(func=do_compare_manifest)
-    sub.add_parser("compare-rankings").set_defaults(func=_not_built)
+    rankings = sub.add_parser("compare-rankings",
+                              help="compare the new dev rankings with the baseline run")
+    for option in ("--run-id", "--baseline", "--new", "--dev"):
+        rankings.add_argument(option, required=True)
+    rankings.set_defaults(func=do_compare_rankings)
     args = p.parse_args(argv)
     return args.func(args)
 
