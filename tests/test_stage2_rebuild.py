@@ -779,3 +779,521 @@ def test_compare_manifest_never_opens_the_real_suites_or_manifests(sr, cm):
         finally:
             _AUDIT.update(active=False, deny=False)
         assert _AUDIT["touched"] == []
+
+
+# ---------------------------------------------------------------------------------------
+# compare-rankings. Design: the 2026-10-05 stage 2 entry, its three 2026-10-20 annotations
+# and the 2026-10-21 annotation on compare-rankings' dev subset, gate and baseline guard.
+# Each test works in a named temporary directory that the `rk` fixture makes and removes,
+# never tmp_path. Vectors come from MockEmbedder only, the new store from
+# EmbeddingStore.write, the baseline, the gate record and suites/dev.json from temporary
+# files, and the labels from a patched label_overrides.load. No test opens the real runs/,
+# suites/, labels/, manifests/ or judging/. Every synthetic id starts "zz-rk-", so one
+# substring check covers query ids and document ids alike.
+
+RK_DEV = ["zz-rk-q-1", "zz-rk-q-2", "zz-rk-q-3"]
+RK_NON_DEV = "zz-rk-q-nondev"
+RK_DOCS = [f"zz-rk-doc-{i:02d}" for i in range(12)]
+RK_PLAN = [(d, 0, 0, 10) for d in RK_DOCS]
+RK_BASELINE = "runs/rk-baseline/run.json"
+RK_MARKER = "[redacted: holdout-only]"
+RK_REQUIRED = ("chunks", "query_ids", "matrix_path", "embedding_matrix_sha256",
+               "embedding_dimension", "chunking", "query_matrix_path",
+               "embedding_query_matrix_sha256")
+RK_CHECKS = ["baseline_path", "gate", "marker", "size", "bound_digest", "query_size",
+             "plan_digest", "query_bound_digest", "store_read", "query_set"]
+
+
+def _rk_gate(rk, run_id: str = "r1", outcome: str = "completed", identical=True) -> None:
+    path = rk["records"] / run_id / "compare-manifest.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"step": "compare-manifest", "run_id": run_id,
+                                "outcome": outcome, "identical": identical}))
+
+
+def _rk_baseline(rk) -> None:
+    """The new rankings' top 10 as [doc, score] pairs, plus one non-dev row, and no reads
+    field, as the 2026-09-23 record has none."""
+    rankings = {q: [[d, s] for s, d in rk["ranked"][q][:10]] for q in RK_DEV}
+    rankings[RK_NON_DEV] = [[d, 0.0] for d in RK_DOCS[:10]]
+    rk["baseline"].parent.mkdir(parents=True)
+    rk["baseline"].write_text(json.dumps({
+        "run_id": "rk-baseline", "system": "dense", "suite": {"name": "dev"},
+        "k_values": [10, 5], "metrics": {"thresholds": {}, "per_query": {}},
+        "rankings": rankings}, indent=2) + "\n")
+
+
+@pytest.fixture
+def rk(sr, monkeypatch):
+    """A named temporary repo root holding the new store, suites/dev.json, a completed
+    compare-manifest record and a baseline equal to the new rankings, with REPO_ROOT, the
+    record base, BASELINE_RUN and label_overrides.load patched. q-1 has a grade-2 label,
+    q-2 a grade-1 label and q-3 none; the non-dev query has one. mkdtemp made the root, so
+    it is removed afterwards."""
+    import label_overrides
+    import pool_candidates
+    root = Path(tempfile.mkdtemp(prefix="test-compare-rankings-"))
+    try:
+        monkeypatch.setattr(emb, "REPO_ROOT", root)
+        monkeypatch.setattr(ec, "STAGE2_RECORD_DIR", root / "docs" / "stage2")
+        monkeypatch.setattr(sr, "BASELINE_RUN", RK_BASELINE, raising=False)
+        dev = root / "suites" / "dev.json"
+        dev.parent.mkdir(parents=True)
+        dev.write_text(json.dumps({"query_ids": RK_DEV}))
+        new = _build(root / "data" / "stage2" / "rk-new", RK_DEV, plan=RK_PLAN)
+        store = emb.EmbeddingStore.read(new, root=root)
+        ranked = pool_candidates.score_corpus_dense(
+            [{"query_id": q} for q in RK_DEV], store.doc_ids, store)
+        order = {q: [d for _, d in ranked[q]] for q in RK_DEV}
+        labels = {(RK_DEV[0], order[RK_DEV[0]][0]): 2, (RK_DEV[1], order[RK_DEV[1]][0]): 1,
+                  (RK_NON_DEV, RK_DOCS[0]): 2}
+        monkeypatch.setattr(label_overrides, "load", lambda: dict(labels))
+        rk = {"root": root, "dev": dev, "new": new, "records": root / "docs" / "stage2",
+              "baseline": root / RK_BASELINE, "ranked": ranked, "order": order}
+        _rk_gate(rk)
+        _rk_baseline(rk)
+        yield rk
+    finally:
+        shutil.rmtree(root)
+
+
+def _rk(sr, rk, run_id: str = "r1", baseline=None) -> int:
+    return sr.main(["compare-rankings", "--run-id", run_id,
+                    "--baseline", str(baseline or rk["baseline"]),
+                    "--new", str(rk["new"]), "--dev", str(rk["dev"])])
+
+
+def _rk_record(rk, run_id: str = "r1") -> dict:
+    return json.loads((rk["records"] / run_id / "compare-rankings.json").read_text())
+
+
+def _rk_refused(sr, rk, outcome: str) -> dict:
+    with pytest.raises(SystemExit, match=f"^compare-rankings {outcome}"):
+        _rk(sr, rk)
+    record = _rk_record(rk)
+    assert record["outcome"] == outcome and record["exception_type"] is None
+    assert record["primary"] is None and record["secondary"] is None
+    return record
+
+
+def _rk_cell(scored: int, excluded: int, equal: int, changed: int) -> dict:
+    return {"scored": scored, "excluded": excluded, "metrics_equal": equal,
+            "hit_changed": changed}
+
+
+def _rk_tree(root: Path) -> set[str]:
+    return {str(p.relative_to(root)) for p in root.rglob("*")}
+
+
+def test_compare_rankings_pins_the_2026_09_23_baseline(sr):
+    assert sr.BASELINE_RUN == "runs/2026-09-23-dense-dev/run.json"
+
+
+@pytest.mark.parametrize("dropped", ["--run-id", "--baseline", "--new", "--dev"])
+def test_compare_rankings_options_are_all_required(sr, rk, capsys, dropped):
+    argv = ["compare-rankings", "--run-id", "r1", "--baseline", str(rk["baseline"]),
+            "--new", str(rk["new"]), "--dev", str(rk["dev"])]
+    i = argv.index(dropped)
+    del argv[i:i + 2]
+    with pytest.raises(SystemExit) as exc:
+        sr.main(argv)
+    assert exc.value.code == 2
+    assert "required" in capsys.readouterr().err
+    assert not (rk["records"] / "r1" / "compare-rankings.json").exists()
+
+
+def test_compare_rankings_a_refused_run_id_writes_no_record(sr, rk):
+    """The compare-manifest form and match. The gate record already sits under the record
+    base, so the check is that nothing under the root changes."""
+    before = _rk_tree(rk["root"])
+    with pytest.raises(SystemExit, match="^run id refused"):
+        _rk(sr, rk, run_id="../c1")
+    assert _rk_tree(rk["root"]) == before
+
+
+@pytest.mark.parametrize("case", ["elsewhere", "missing", "unreadable"])
+def test_compare_rankings_path_bar_refuses_before_the_claim(sr, rk, case):
+    """A missing or unreadable path gets the bar's message, not an unreadable-baseline
+    one, so the file was never opened; no record is claimed and nothing changes."""
+    other = rk["root"] / "runs" / "rk-other" / "run.json"
+    if case != "missing":
+        other.parent.mkdir(parents=True)
+        other.write_bytes(rk["baseline"].read_bytes())
+    before = _files(rk["root"])
+    if case == "unreadable":
+        other.chmod(0)
+    try:
+        with pytest.raises(SystemExit, match="^compare-rankings refused: baseline path$"):
+            _rk(sr, rk, baseline=other)
+    finally:
+        if case == "unreadable":
+            other.chmod(0o644)
+    assert _files(rk["root"]) == before
+
+
+@pytest.mark.parametrize("form", ["relative", "dotdot", "symlink"])
+def test_compare_rankings_path_bar_accepts_any_path_resolving_to_the_pin(sr, rk, form):
+    """Symlinks are not refused (not ruled): a link resolving to the pinned file passes, and
+    the marker check stays the backstop. The record names the pinned path."""
+    import os
+    if form == "relative":
+        given = Path(os.path.relpath(rk["baseline"]))
+    elif form == "dotdot":
+        given = rk["root"] / "runs" / "rk-baseline" / ".." / "rk-baseline" / "run.json"
+    else:
+        given = rk["root"] / "links" / "run.json"
+        given.parent.mkdir()
+        given.symlink_to(rk["baseline"])
+    assert _rk(sr, rk, baseline=given) == 0
+    assert _rk_record(rk)["reads"]["baseline_run"] == RK_BASELINE
+
+
+@pytest.mark.parametrize("case,outcome", [
+    ("missing", "refused: no compare-manifest record"),
+    ("other_run", "refused: no compare-manifest record"),
+    ("empty", "refused: compare-manifest not completed"),
+    ("unparseable", "refused: compare-manifest not completed"),
+    ("refused", "refused: compare-manifest not completed")])
+def test_compare_rankings_gate_needs_a_completed_manifest_record(sr, rk, case, outcome):
+    gate = rk["records"] / "r1" / "compare-manifest.json"
+    if case == "missing":
+        gate.unlink()
+    elif case == "other_run":
+        other = rk["records"] / "r0" / "compare-manifest.json"
+        other.parent.mkdir()
+        gate.rename(other)
+    elif case == "empty":
+        gate.write_text("")
+    elif case == "unparseable":
+        gate.write_text("{")
+    else:
+        _rk_gate(rk, outcome="refused: plan digest", identical=None)
+    _rk_refused(sr, rk, outcome)
+
+
+def test_compare_rankings_gate_records_a_false_manifest_verdict_and_runs(sr, rk):
+    _rk_gate(rk, identical=False)
+    assert _rk(sr, rk) == 0
+    r = _rk_record(rk)
+    assert r["outcome"] == "completed"
+    assert r["gate"] == {"outcome": "completed", "identical": False}
+
+
+RK_UNREADABLE = {
+    "rankings_missing": lambda b: b.pop("rankings"),
+    "rankings_not_a_dict": lambda b: b.update(rankings=[]),
+    "pair_reversed": lambda b: b["rankings"][RK_DEV[0]][0].reverse(),
+    "pair_too_long": lambda b: b["rankings"][RK_DEV[0]][0].append(0),
+    "depth_nine": lambda b: b["rankings"][RK_DEV[0]].pop(),
+}
+
+
+@pytest.mark.parametrize("case", ["not_json", "absent"] + sorted(RK_UNREADABLE))
+def test_compare_rankings_malformed_baseline_is_unreadable(sr, rk, case):
+    if case == "not_json":
+        rk["baseline"].write_text("{")
+    elif case == "absent":
+        rk["baseline"].unlink()
+    else:
+        _edit(rk["baseline"], RK_UNREADABLE[case])
+    _rk_refused(sr, rk, "refused: baseline unreadable")
+
+
+@pytest.mark.parametrize("where", ["rankings", "metrics", "top_level"])
+def test_compare_rankings_redaction_marker_anywhere_refuses(sr, rk, where):
+    def change(b):
+        if where == "rankings":
+            b["rankings"][RK_DEV[1]][4][0] = RK_MARKER
+        elif where == "metrics":
+            b["metrics"]["per_query"] = {"x": {"note": [RK_MARKER]}}
+        else:
+            b["suite"] = RK_MARKER
+    _edit(rk["baseline"], change)
+    r = _rk_refused(sr, rk, "refused: baseline redacted")
+    assert RK_MARKER not in json.dumps(r)
+
+
+@pytest.mark.parametrize("case", ["not_json", "not_an_object", "absent"])
+def test_compare_rankings_unreadable_new_manifest_refuses(sr, rk, case):
+    if case == "absent":
+        rk["new"].unlink()
+    else:
+        rk["new"].write_text("{" if case == "not_json" else "[]")
+    _rk_refused(sr, rk, "refused: manifest unreadable")
+
+
+@pytest.mark.parametrize("key", RK_REQUIRED)
+def test_compare_rankings_an_absent_required_key_refuses(sr, rk, key):
+    _edit(rk["new"], lambda m: m.pop(key))
+    _rk_refused(sr, rk, "refused: missing key")
+
+
+@pytest.mark.parametrize("key", ["query_matrix_path", "embedding_query_matrix_sha256"])
+@pytest.mark.parametrize("value", [None, ""])
+def test_compare_rankings_null_query_matrix_fields_are_missing_keys(sr, rk, key, value):
+    _edit(rk["new"], lambda m: m.update({key: value}))
+    _rk_refused(sr, rk, "refused: missing key")
+
+
+@pytest.mark.parametrize("case,error", [("absent", FileNotFoundError),
+                                        ("not_json", json.JSONDecodeError),
+                                        ("no_query_ids", KeyError)])
+def test_compare_rankings_a_bad_dev_file_records_failed_and_reraises(sr, rk, case, error):
+    """As compare-manifest: the dev file read is not wrapped, so each case records failed
+    with its type name and re-raises."""
+    if case == "absent":
+        rk["dev"].unlink()
+    elif case == "not_json":
+        rk["dev"].write_text("{")
+    else:
+        rk["dev"].write_text(json.dumps({"ids": RK_DEV}))
+    with pytest.raises(error):
+        _rk(sr, rk)
+    r = _rk_record(rk)
+    assert r["outcome"] == "failed" and r["exception_type"] == error.__name__
+
+
+def test_compare_rankings_completed_record(sr, rk):
+    """The baseline equals the new rankings, carries one non-dev row and no reads field.
+    The label paths lie outside the patched REPO_ROOT, so their reads carry no path."""
+    baseline_bytes = rk["baseline"].read_bytes()
+    assert "reads" not in json.loads(baseline_bytes)
+    assert _rk(sr, rk) == 0
+    r = _rk_record(rk)
+    assert r["outcome"] == "completed" and r["exception_type"] is None
+    assert r["gate"] == {"outcome": "completed", "identical": True}
+    assert r["baseline"] == {"sha256": hashlib.sha256(baseline_bytes).hexdigest()}
+    assert r["network_attempts"] == 0
+    assert r["document_vectors_missing"] is None
+    assert r["reads"] == {
+        "compare_manifest_record": "docs/stage2/r1/compare-manifest.json",
+        "baseline_run": RK_BASELINE,
+        "new_manifest": "data/stage2/rk-new/embedding-manifest.json",
+        "new_doc_matrix": None, "new_query_matrix": None, "dev_suite": "suites/dev.json",
+        "relevance_labels": None, "label_overrides": None}
+    assert r["checks_run"] == RK_CHECKS
+    manifest = json.loads(rk["new"].read_text())
+    assert r["matrices"] == {
+        "new_doc": sr.check_matrix(rk["root"] / manifest["matrix_path"],
+                                   rows=len(RK_PLAN), dimension=DIM),
+        "new_query": sr.check_matrix(rk["root"] / manifest["query_matrix_path"],
+                                     rows=len(RK_DEV), dimension=DIM)}
+    assert r["query_ids"] == {
+        "baseline": {"matched": 3, "missing": 0, "extra": 1, "order_same": None},
+        "store": {"matched": 3, "missing": 0, "extra": 0, "order_same": True}}
+    assert r["primary"] == {"queries": 3, "k5": 3, "k10": 3}
+    assert r["secondary"] == {"grade2": {k: _rk_cell(1, 2, 1, 0) for k in ("k5", "k10")},
+                              "grade1": {k: _rk_cell(2, 1, 2, 0) for k in ("k5", "k10")}}
+
+
+def test_compare_rankings_label_reads_carry_repo_relative_paths(sr, rk, monkeypatch):
+    """With both label files inside the patched root, each read carries its path. load
+    is patched, so neither file is opened."""
+    import freeze_suites
+    import label_overrides
+    monkeypatch.setattr(freeze_suites, "LABELS_OUT", rk["root"] / "labels" / "rk-labels.jsonl")
+    monkeypatch.setattr(label_overrides, "OVERRIDES",
+                        rk["root"] / "labels" / "rk-overrides.jsonl")
+    assert _rk(sr, rk) == 0
+    reads = _rk_record(rk)["reads"]
+    assert reads["relevance_labels"] == "labels/rk-labels.jsonl"
+    assert reads["label_overrides"] == "labels/rk-overrides.jsonl"
+
+
+@pytest.mark.parametrize("case,k5,k10", [
+    ("rescored", 3, 3), ("swap_top5", 2, 2), ("swap_6_to_10", 3, 2)])
+def test_compare_rankings_primary_counts_ordered_top_k_ids(sr, rk, case, k5, k10):
+    """Scores are ignored; only the order of the ids counts. q-3 has no labels, so the
+    swaps leave the secondary counts alone."""
+    def change(b):
+        rows = b["rankings"][RK_DEV[2]]
+        if case == "rescored":
+            for q in RK_DEV:
+                for pair in b["rankings"][q]:
+                    pair[1] += 0.5
+        elif case == "swap_top5":
+            rows[0], rows[1] = rows[1], rows[0]
+        else:
+            rows[6], rows[7] = rows[7], rows[6]
+    _edit(rk["baseline"], change)
+    assert _rk(sr, rk) == 0
+    assert _rk_record(rk)["primary"] == {"queries": 3, "k5": k5, "k10": k10}
+
+
+RK_SECONDARY = {  # (grade2 equal, grade2 changed), (grade1 equal, grade1 changed)
+    "identical": ((1, 0), (2, 0)),
+    "swap_q1": ((0, 0), (1, 0)),
+    "drop_q2": ((1, 0), (1, 1)),
+}
+
+
+@pytest.mark.parametrize("case", sorted(RK_SECONDARY))
+def test_compare_rankings_secondary_counts_by_grade_and_k(sr, rk, case):
+    """swap_q1 moves q-1's grade-2 document from rank 1 to 2: nDCG differs, hit does not.
+    drop_q2 replaces q-2's grade-1 document with the new rank-11 one: hit@k changes at
+    grade 1 only, since q-2 is excluded at grade 2. Scored and excluded are computed from
+    the labels, so both sides share them."""
+    def change(b):
+        if case == "swap_q1":
+            rows = b["rankings"][RK_DEV[0]]
+            rows[0], rows[1] = rows[1], rows[0]
+        elif case == "drop_q2":
+            b["rankings"][RK_DEV[1]][0] = [rk["order"][RK_DEV[1]][10], 0.0]
+    _edit(rk["baseline"], change)
+    assert _rk(sr, rk) == 0
+    (g2_equal, g2_changed), (g1_equal, g1_changed) = RK_SECONDARY[case]
+    assert _rk_record(rk)["secondary"] == {
+        "grade2": {k: _rk_cell(1, 2, g2_equal, g2_changed) for k in ("k5", "k10")},
+        "grade1": {k: _rk_cell(2, 1, g1_equal, g1_changed) for k in ("k5", "k10")}}
+
+
+def test_compare_rankings_non_dev_labels_never_reach_score(sr, rk, monkeypatch):
+    import score_retrieval
+    seen = []
+    original = score_retrieval.score
+
+    def spy(rankings, labels, query_ids):
+        seen.append(({q for q, _ in labels}, set(query_ids), set(rankings)))
+        return original(rankings, labels, query_ids)
+
+    monkeypatch.setattr(score_retrieval, "score", spy)
+    assert _rk(sr, rk) == 0
+    assert len(seen) == 2
+    for label_queries, query_ids, ranked in seen:
+        assert label_queries <= set(RK_DEV)
+        assert query_ids == set(RK_DEV) and ranked == set(RK_DEV)
+
+
+@pytest.mark.parametrize("case", ["labels", "query vectors", "document vectors"])
+def test_compare_rankings_wrapped_exits_record_counts_and_no_id(sr, rk, monkeypatch, capsys,
+                                                                case):
+    """The original message names ids and is dropped. The record keeps the counts filled
+    before the exit, and the missing-document count when that is the exit.
+    MissingDocumentVectors is a SystemExit, so it must not fall into query vectors."""
+    import label_overrides
+    import pool_candidates
+
+    def exits(*_args, **_kwargs):
+        raise SystemExit(f"leak {RK_NON_DEV} {RK_DOCS[0]}")
+
+    def missing(*_args, **_kwargs):
+        raise pool_candidates.MissingDocumentVectors(2)
+
+    if case == "labels":
+        monkeypatch.setattr(label_overrides, "load", exits)
+    else:
+        monkeypatch.setattr(pool_candidates, "score_corpus_dense",
+                            exits if case == "query vectors" else missing)
+    with pytest.raises(SystemExit) as exc:
+        _rk(sr, rk)
+    assert exc.value.code == f"compare-rankings refused: {case}"
+    r = _rk_record(rk)
+    assert r["outcome"] == f"refused: {case}" and r["exception_type"] is None
+    assert r["query_ids"]["baseline"]["matched"] == 3
+    assert r["query_ids"]["store"]["matched"] == 3
+    assert r["document_vectors_missing"] == (2 if case == "document vectors" else None)
+    out = capsys.readouterr()
+    for text in (json.dumps(r), out.out, out.err, str(exc.value.code)):
+        assert "zz-rk-" not in text and "leak" not in text
+
+
+@pytest.mark.parametrize("side", ["baseline", "store"])
+def test_compare_rankings_a_dev_id_missing_from_either_side_refuses(sr, rk, side):
+    if side == "baseline":
+        _edit(rk["baseline"], lambda b: b["rankings"].pop(RK_DEV[2]))
+    else:
+        where = rk["new"].parent
+        shutil.rmtree(where)
+        rk["new"] = _build(where, RK_DEV[:2], plan=RK_PLAN)
+    r = _rk_refused(sr, rk, "refused: query set")
+    assert r["query_ids"][side] == {"matched": 2, "missing": 1,
+                                    "extra": 1 if side == "baseline" else 0,
+                                    "order_same": None}
+
+
+RK_DIGESTS = {
+    "bound digest": lambda m: m.update(embedding_matrix_sha256="0" * 64),
+    "plan digest": lambda m: m["chunking"].update(chunk_plan_sha256="0" * 64),
+    "query bound digest": lambda m: m.update(embedding_query_matrix_sha256="0" * 64),
+}
+
+
+@pytest.mark.parametrize("outcome", sorted(RK_DIGESTS))
+def test_compare_rankings_digest_mismatches_refuse_before_read(sr, rk, monkeypatch, outcome):
+    calls = []
+    monkeypatch.setattr(emb.EmbeddingStore, "read",
+                        classmethod(lambda cls, *a, **k: calls.append((a, k))))
+    _edit(rk["new"], RK_DIGESTS[outcome])
+    _rk_refused(sr, rk, f"refused: {outcome}")
+    assert calls == []
+
+
+@pytest.mark.parametrize("key,outcome", [("matrix_path", "refused: matrix size"),
+                                         ("query_matrix_path", "refused: query matrix size")])
+def test_compare_rankings_matrix_size_refusals(sr, rk, key, outcome):
+    path = rk["root"] / json.loads(rk["new"].read_text())[key]
+    path.write_bytes(path.read_bytes()[:-4])
+    _rk_refused(sr, rk, outcome)
+
+
+def test_compare_rankings_reads_the_new_store_not_the_default(sr, rk, monkeypatch):
+    calls = []
+    original = emb.EmbeddingStore.read
+
+    def spy(cls, *args, **kwargs):
+        calls.append(dict(zip(("manifest", "root"), args), **kwargs))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(emb.EmbeddingStore, "read", classmethod(spy))
+    assert _rk(sr, rk) == 0
+    assert len(calls) == 1
+    assert Path(calls[0]["manifest"]) == rk["new"]
+    assert Path(calls[0]["root"]) == rk["root"]
+
+
+def test_compare_rankings_output_and_record_hold_no_ids(sr, rk, capsys):
+    assert _rk(sr, rk) == 0
+    out = capsys.readouterr()
+    for text in (json.dumps(_rk_record(rk)), out.out, out.err):
+        assert "zz-rk-" not in text and RK_MARKER not in text
+
+
+def test_compare_rankings_record_is_never_overwritten(sr, rk):
+    assert _rk(sr, rk) == 0
+    path = rk["records"] / "r1" / "compare-rankings.json"
+    before = path.read_bytes()
+    with pytest.raises(SystemExit, match="already exists; a record is never overwritten"):
+        _rk(sr, rk)
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("key", ["matrix_path", "query_matrix_path"])
+def test_compare_rankings_missing_matrix_file_records_failed_and_reraises(sr, rk, key):
+    (rk["root"] / json.loads(rk["new"].read_text())[key]).unlink()
+    with pytest.raises(FileNotFoundError):
+        _rk(sr, rk)
+    r = _rk_record(rk)
+    assert r["outcome"] == "failed" and r["exception_type"] == "FileNotFoundError"
+
+
+def test_compare_rankings_writes_nothing_but_its_record(sr, rk):
+    before = _files(rk["root"])
+    assert _rk(sr, rk) == 0
+    after = _files(rk["root"])
+    assert set(after) - set(before) == {"docs/stage2/r1/compare-rankings.json"}
+    assert {k: after[k] for k in before} == before
+
+
+def test_compare_rankings_never_opens_the_real_runs_suites_labels_manifests_or_judging(sr, rk):
+    """Import-time reads by score_retrieval, freeze_suites and label_overrides are outside
+    what this test covers."""
+    import score_retrieval  # noqa: F401
+    for i, name in enumerate(("runs", "suites", "labels", "manifests", "judging")):
+        run_id = f"r{i + 2}"
+        _rk_gate(rk, run_id=run_id)
+        _AUDIT.update(active=True, root=REAL_ROOT / name, touched=[], deny=True)
+        try:
+            assert _rk(sr, rk, run_id=run_id) == 0
+        finally:
+            _AUDIT.update(active=False, deny=False)
+        assert _AUDIT["touched"] == []
