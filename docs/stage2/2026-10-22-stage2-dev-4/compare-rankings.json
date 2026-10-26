@@ -1,0 +1,98 @@
+{
+  "baseline": {
+    "sha256": "da1dc22cd6713ff079690442c92fa5c699b708303fb968af5be971cf399c7b8d"
+  },
+  "checks_run": [
+    "baseline_path",
+    "gate",
+    "marker",
+    "size",
+    "bound_digest",
+    "query_size",
+    "plan_digest",
+    "query_bound_digest",
+    "store_read",
+    "query_set"
+  ],
+  "document_vectors_missing": null,
+  "exception_type": null,
+  "gate": {
+    "identical": true,
+    "outcome": "completed"
+  },
+  "matrices": {
+    "new_doc": {
+      "sha256": "8c1053e5847cc3d8d57a43860410fbff78e9413a38968fed3a92500eed61f972",
+      "size_bytes": 29683712,
+      "size_ok": true
+    },
+    "new_query": {
+      "sha256": "23f5db7b7d79241b862e849f118a71930b2bbeba086af35349dd2108875fe350",
+      "size_bytes": 143360,
+      "size_ok": true
+    }
+  },
+  "network_attempts": 0,
+  "outcome": "completed",
+  "primary": {
+    "k10": 21,
+    "k5": 29,
+    "queries": 35
+  },
+  "query_ids": {
+    "baseline": {
+      "extra": 0,
+      "matched": 35,
+      "missing": 0,
+      "order_same": true
+    },
+    "store": {
+      "extra": 0,
+      "matched": 35,
+      "missing": 0,
+      "order_same": true
+    }
+  },
+  "reads": {
+    "baseline_run": "runs/2026-09-23-dense-dev/run.json",
+    "compare_manifest_record": "docs/stage2/2026-10-22-stage2-dev-4/compare-manifest.json",
+    "dev_suite": "suites/dev.json",
+    "label_overrides": "labels/label-corrections-post-freeze.jsonl",
+    "new_doc_matrix": null,
+    "new_manifest": "data/stage2/embedding-manifest.json",
+    "new_query_matrix": null,
+    "relevance_labels": "labels/relevance-labels.jsonl"
+  },
+  "run_id": "2026-10-22-stage2-dev-4",
+  "secondary": {
+    "grade1": {
+      "k10": {
+        "excluded": 1,
+        "hit_changed": 0,
+        "metrics_equal": 28,
+        "scored": 34
+      },
+      "k5": {
+        "excluded": 1,
+        "hit_changed": 0,
+        "metrics_equal": 32,
+        "scored": 34
+      }
+    },
+    "grade2": {
+      "k10": {
+        "excluded": 16,
+        "hit_changed": 0,
+        "metrics_equal": 16,
+        "scored": 19
+      },
+      "k5": {
+        "excluded": 16,
+        "hit_changed": 0,
+        "metrics_equal": 18,
+        "scored": 19
+      }
+    }
+  },
+  "step": "compare-rankings"
+}

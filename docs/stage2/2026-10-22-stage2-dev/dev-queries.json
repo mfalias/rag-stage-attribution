@@ -1,0 +1,20 @@
+{
+  "dev_ids": 35,
+  "exception_type": null,
+  "missing": 0,
+  "outcome": "completed",
+  "output": {
+    "path": "data/stage2/dev-queries.jsonl",
+    "rows": 35,
+    "sha256": "0a4adf0f396cdefccb16dc5b140a818016e79ee79fc1f5f8c8fc3852849e6ec2"
+  },
+  "reads": {
+    "dev_suite": "suites/dev.json",
+    "queries_file": "suites/queries.jsonl"
+  },
+  "rows_dropped": 15,
+  "rows_kept": 35,
+  "rows_read": 50,
+  "run_id": "2026-10-22-stage2-dev",
+  "step": "dev-queries"
+}

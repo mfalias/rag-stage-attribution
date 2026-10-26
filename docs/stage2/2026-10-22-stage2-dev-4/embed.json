@@ -1,0 +1,31 @@
+{
+  "billed_tokens": 33330505,
+  "checks_run": [
+    "file_sha256",
+    "size_rows_x_dim_x_4"
+  ],
+  "exception_type": null,
+  "matrices": {
+    "documents": {
+      "sha256": "8c1053e5847cc3d8d57a43860410fbff78e9413a38968fed3a92500eed61f972",
+      "size_bytes": 29683712,
+      "size_ok": true
+    },
+    "queries": {
+      "sha256": "23f5db7b7d79241b862e849f118a71930b2bbeba086af35349dd2108875fe350",
+      "size_bytes": 143360,
+      "size_ok": true
+    }
+  },
+  "outcome": "completed",
+  "planned_tokens": 33340425,
+  "reads": {
+    "corpus_manifest": "manifests/corpus-manifest.json",
+    "corpus_texts": null,
+    "queries_file": "data/stage2/dev-queries.jsonl"
+  },
+  "requests_planned": 39,
+  "requests_sent": 39,
+  "run_id": "2026-10-22-stage2-dev-4",
+  "step": "embed"
+}

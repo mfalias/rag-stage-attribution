@@ -1,0 +1,79 @@
+{
+  "checks_run": [
+    "size",
+    "bound_digest",
+    "plan_digest"
+  ],
+  "chunk_plan": {
+    "digest_equal": true,
+    "extra": null,
+    "matched": null,
+    "missing": null,
+    "order_same": null
+  },
+  "chunking": {
+    "aggregation": "equal",
+    "boundary": "equal",
+    "chunk_plan_sha256": "equal",
+    "max_tokens": "equal",
+    "n_chunks": "equal",
+    "n_documents": "equal",
+    "overlap_fraction": "equal"
+  },
+  "cosine": {
+    "below_0_999": 0,
+    "below_0_9999": 0,
+    "min": 0.9999999999999998,
+    "p1": 0.9999999999999998,
+    "p5": 0.9999999999999998,
+    "p50": 1.0,
+    "rows": 7247,
+    "skipped": null,
+    "zero_norm_rows": 0
+  },
+  "exception_type": null,
+  "fields": {
+    "corpus_sha256": "equal",
+    "doc_ids_sha256": "equal",
+    "embedding_dimension": "equal",
+    "embedding_model": "equal",
+    "embedding_version": "equal",
+    "n_documents": "equal",
+    "n_rows": "equal",
+    "schema": "equal",
+    "similarity": "equal"
+  },
+  "identical": true,
+  "keys": {
+    "only_in_new": [],
+    "only_in_stored": []
+  },
+  "matrices": {
+    "new": {
+      "sha256": "8c1053e5847cc3d8d57a43860410fbff78e9413a38968fed3a92500eed61f972",
+      "size_bytes": 29683712,
+      "size_ok": true
+    },
+    "stored": {
+      "sha256": "8c1053e5847cc3d8d57a43860410fbff78e9413a38968fed3a92500eed61f972",
+      "size_bytes": 29683712,
+      "size_ok": true
+    }
+  },
+  "outcome": "completed",
+  "query_ids": {
+    "extra": 0,
+    "matched": 35,
+    "missing": 0,
+    "order_same": true
+  },
+  "reads": {
+    "dev_suite": "suites/dev.json",
+    "new_doc_matrix": null,
+    "new_manifest": "data/stage2/embedding-manifest.json",
+    "stored_doc_matrix": null,
+    "stored_manifest": "manifests/embedding-manifest.json"
+  },
+  "run_id": "2026-10-22-stage2-dev-4",
+  "step": "compare-manifest"
+}
