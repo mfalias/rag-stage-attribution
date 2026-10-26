@@ -1,0 +1,744 @@
+{
+  "run_id": "2026-10-01-attribution-dev",
+  "spec": "docs/attribution-spec.md §5, MF's rulings of 2026-09-25",
+  "created_utc": "2026-10-01T07:34:58+00:00",
+  "code_commit": "742352275df68300e516ad0db7dd7a6e4a61c500",
+  "inputs": {
+    "generation_runs": {
+      "2026-09-30-gen-bm25-k5-dev": "10ba8df0254542112351b673fdeb605edf95b969d993dc664f6cdaa66e254077",
+      "2026-09-30-gen-bm25-k10-dev": "9b7f4c4a00e895a2b6f2ac19fd139b9d95469ebb18f5851090fa539af4595730"
+    },
+    "selections_sha256": "ddf6b3c28603242feba1146c3f1fe91be00a1b5c7b5ceba4d41a8cc77987d38e",
+    "pass1": "judging/pass1/bm25-dev-judged.csv",
+    "pass1_sha256": "c0198a7a2a6cd3bd5472a6ee68d8f262f2c78518232b2b5d550d01b815e9cb40",
+    "seed_file": "judging/seed-bm25-dev.json",
+    "seed": 20260930,
+    "labels": {
+      "frozen_sha256": "617924d733ad9f9bde540fbdb778d13cc1537c554a8343d491993b98cf0e10a2",
+      "overrides_sha256": "f6f658b8fd6bf3cba9a56758dfba248b3fef4671f38af2ddfe9caf5841a91e4e"
+    },
+    "answering_passage_segments_sha256": "f874652aaa8800388633e68ab4c178f059bf7c1022b54311e85e10acf5462563",
+    "answering_passage_corrections_sha256": "8f01f6154e1585fce0f9206d4f50a26f2cc3ca6b8e5341792b9210e39b864a4f",
+    "unscoreable": [
+      [
+        "q033",
+        "2024-00476"
+      ],
+      [
+        "q035",
+        "2024-02805"
+      ]
+    ]
+  },
+  "counts": {
+    "bm25 k=10": {
+      "answers": 35,
+      "correct": 11,
+      "correct_not_checkable": 0,
+      "generation_failure": 4,
+      "retrieval_miss": 4,
+      "retrieval_miss_by_sub_reason": {
+        "retrieved_window_missed": 2,
+        "not_in_top_k": 2
+      },
+      "residual": 16,
+      "abstained_attributed": 1
+    },
+    "bm25 k=5": {
+      "answers": 35,
+      "correct": 11,
+      "correct_not_checkable": 0,
+      "generation_failure": 4,
+      "retrieval_miss": 4,
+      "retrieval_miss_by_sub_reason": {
+        "retrieved_window_missed": 1,
+        "not_in_top_k": 3
+      },
+      "residual": 16,
+      "abstained_attributed": 3
+    }
+  },
+  "counts_without_truncated": {
+    "bm25 k=10": {
+      "answers": 30,
+      "correct": 6,
+      "correct_not_checkable": 0,
+      "generation_failure": 4,
+      "retrieval_miss": 4,
+      "retrieval_miss_by_sub_reason": {
+        "retrieved_window_missed": 2,
+        "not_in_top_k": 2
+      },
+      "residual": 16,
+      "abstained_attributed": 1
+    },
+    "bm25 k=5": {
+      "answers": 30,
+      "correct": 6,
+      "correct_not_checkable": 0,
+      "generation_failure": 4,
+      "retrieval_miss": 4,
+      "retrieval_miss_by_sub_reason": {
+        "retrieved_window_missed": 1,
+        "not_in_top_k": 3
+      },
+      "residual": 16,
+      "abstained_attributed": 3
+    }
+  },
+  "truncated_by_configuration": {
+    "bm25 k=10": 5,
+    "bm25 k=5": 5
+  },
+  "results": [
+    {
+      "query_id": "q001",
+      "configuration": "bm25 k=5",
+      "row_id": "r038",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": false
+    },
+    {
+      "query_id": "q001",
+      "configuration": "bm25 k=10",
+      "row_id": "r053",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": false
+    },
+    {
+      "query_id": "q002",
+      "configuration": "bm25 k=5",
+      "row_id": "r064",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": true
+    },
+    {
+      "query_id": "q002",
+      "configuration": "bm25 k=10",
+      "row_id": "r063",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": true
+    },
+    {
+      "query_id": "q005",
+      "configuration": "bm25 k=5",
+      "row_id": "r045",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": true
+    },
+    {
+      "query_id": "q005",
+      "configuration": "bm25 k=10",
+      "row_id": "r050",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": true
+    },
+    {
+      "query_id": "q006",
+      "configuration": "bm25 k=5",
+      "row_id": "r033",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": false
+    },
+    {
+      "query_id": "q006",
+      "configuration": "bm25 k=10",
+      "row_id": "r014",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": false
+    },
+    {
+      "query_id": "q008",
+      "configuration": "bm25 k=5",
+      "row_id": "r025",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": true
+    },
+    {
+      "query_id": "q008",
+      "configuration": "bm25 k=10",
+      "row_id": "r011",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": true
+    },
+    {
+      "query_id": "q009",
+      "configuration": "bm25 k=5",
+      "row_id": "r013",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": true
+    },
+    {
+      "query_id": "q009",
+      "configuration": "bm25 k=10",
+      "row_id": "r049",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": true
+    },
+    {
+      "query_id": "q010",
+      "configuration": "bm25 k=5",
+      "row_id": "r032",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": true
+    },
+    {
+      "query_id": "q010",
+      "configuration": "bm25 k=10",
+      "row_id": "r022",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": false
+    },
+    {
+      "query_id": "q011",
+      "configuration": "bm25 k=5",
+      "row_id": "r006",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": true
+    },
+    {
+      "query_id": "q011",
+      "configuration": "bm25 k=10",
+      "row_id": "r039",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": true
+    },
+    {
+      "query_id": "q012",
+      "configuration": "bm25 k=5",
+      "row_id": "r021",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": false
+    },
+    {
+      "query_id": "q012",
+      "configuration": "bm25 k=10",
+      "row_id": "r059",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": false
+    },
+    {
+      "query_id": "q013",
+      "configuration": "bm25 k=5",
+      "row_id": "r009",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": true
+    },
+    {
+      "query_id": "q013",
+      "configuration": "bm25 k=10",
+      "row_id": "r029",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": true
+    },
+    {
+      "query_id": "q014",
+      "configuration": "bm25 k=5",
+      "row_id": "r043",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": true
+    },
+    {
+      "query_id": "q014",
+      "configuration": "bm25 k=10",
+      "row_id": "r005",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": true
+    },
+    {
+      "query_id": "q015",
+      "configuration": "bm25 k=5",
+      "row_id": "r046",
+      "truncated": false,
+      "outcome": "retrieval_miss",
+      "sub_reason": "not_in_top_k",
+      "retrieved_answering_docs": [],
+      "abstained": true
+    },
+    {
+      "query_id": "q015",
+      "configuration": "bm25 k=10",
+      "row_id": "r031",
+      "truncated": false,
+      "outcome": "retrieval_miss",
+      "sub_reason": "not_in_top_k",
+      "retrieved_answering_docs": [],
+      "abstained": true
+    },
+    {
+      "query_id": "q016",
+      "configuration": "bm25 k=5",
+      "row_id": "r044",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": true
+    },
+    {
+      "query_id": "q016",
+      "configuration": "bm25 k=10",
+      "row_id": "r041",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": true
+    },
+    {
+      "query_id": "q017",
+      "configuration": "bm25 k=5",
+      "row_id": "r008",
+      "truncated": true,
+      "outcome": "not_attributed",
+      "checkable": true
+    },
+    {
+      "query_id": "q017",
+      "configuration": "bm25 k=10",
+      "row_id": "r054",
+      "truncated": true,
+      "outcome": "not_attributed",
+      "checkable": true
+    },
+    {
+      "query_id": "q020",
+      "configuration": "bm25 k=5",
+      "row_id": "r068",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": true
+    },
+    {
+      "query_id": "q020",
+      "configuration": "bm25 k=10",
+      "row_id": "r058",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": true
+    },
+    {
+      "query_id": "q023",
+      "configuration": "bm25 k=5",
+      "row_id": "r027",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": true
+    },
+    {
+      "query_id": "q023",
+      "configuration": "bm25 k=10",
+      "row_id": "r051",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": true
+    },
+    {
+      "query_id": "q025",
+      "configuration": "bm25 k=5",
+      "row_id": "r037",
+      "truncated": false,
+      "outcome": "retrieval_miss",
+      "sub_reason": "not_in_top_k",
+      "retrieved_answering_docs": [],
+      "abstained": false
+    },
+    {
+      "query_id": "q025",
+      "configuration": "bm25 k=10",
+      "row_id": "r002",
+      "truncated": false,
+      "outcome": "retrieval_miss",
+      "sub_reason": "retrieved_window_missed",
+      "retrieved_answering_docs": [
+        "2024-06464"
+      ],
+      "abstained": false
+    },
+    {
+      "query_id": "q026",
+      "configuration": "bm25 k=5",
+      "row_id": "r047",
+      "truncated": false,
+      "outcome": "not_attributed",
+      "checkable": true
+    },
+    {
+      "query_id": "q026",
+      "configuration": "bm25 k=10",
+      "row_id": "r028",
+      "truncated": false,
+      "outcome": "not_attributed",
+      "checkable": true
+    },
+    {
+      "query_id": "q027",
+      "configuration": "bm25 k=5",
+      "row_id": "r062",
+      "truncated": false,
+      "outcome": "not_attributed",
+      "checkable": true
+    },
+    {
+      "query_id": "q027",
+      "configuration": "bm25 k=10",
+      "row_id": "r055",
+      "truncated": true,
+      "outcome": "not_attributed",
+      "checkable": true
+    },
+    {
+      "query_id": "q028",
+      "configuration": "bm25 k=5",
+      "row_id": "r012",
+      "truncated": false,
+      "outcome": "generation_failure",
+      "present_in": [
+        "2024-00517",
+        "2024-06001"
+      ],
+      "abstained": false
+    },
+    {
+      "query_id": "q028",
+      "configuration": "bm25 k=10",
+      "row_id": "r067",
+      "truncated": false,
+      "outcome": "generation_failure",
+      "present_in": [
+        "2024-00517",
+        "2024-06001"
+      ],
+      "abstained": false
+    },
+    {
+      "query_id": "q029",
+      "configuration": "bm25 k=5",
+      "row_id": "r018",
+      "truncated": false,
+      "outcome": "generation_failure",
+      "present_in": [
+        "2024-02893"
+      ],
+      "abstained": false
+    },
+    {
+      "query_id": "q029",
+      "configuration": "bm25 k=10",
+      "row_id": "r019",
+      "truncated": false,
+      "outcome": "generation_failure",
+      "present_in": [
+        "2024-01312",
+        "2024-02893",
+        "2024-03-21-PRESDOCU-0105"
+      ],
+      "abstained": false
+    },
+    {
+      "query_id": "q030",
+      "configuration": "bm25 k=5",
+      "row_id": "r001",
+      "truncated": true,
+      "outcome": "not_attributed",
+      "checkable": true
+    },
+    {
+      "query_id": "q030",
+      "configuration": "bm25 k=10",
+      "row_id": "r030",
+      "truncated": true,
+      "outcome": "not_attributed",
+      "checkable": true
+    },
+    {
+      "query_id": "q031",
+      "configuration": "bm25 k=5",
+      "row_id": "r042",
+      "truncated": false,
+      "outcome": "retrieval_miss",
+      "sub_reason": "retrieved_window_missed",
+      "retrieved_answering_docs": [
+        "2023-28498",
+        "2024-05870"
+      ],
+      "abstained": true
+    },
+    {
+      "query_id": "q031",
+      "configuration": "bm25 k=10",
+      "row_id": "r061",
+      "truncated": false,
+      "outcome": "generation_failure",
+      "present_in": [
+        "2024-06408"
+      ],
+      "abstained": false
+    },
+    {
+      "query_id": "q033",
+      "configuration": "bm25 k=5",
+      "row_id": "r010",
+      "truncated": true,
+      "outcome": "not_attributed",
+      "checkable": true
+    },
+    {
+      "query_id": "q033",
+      "configuration": "bm25 k=10",
+      "row_id": "r004",
+      "truncated": true,
+      "outcome": "not_attributed",
+      "checkable": true
+    },
+    {
+      "query_id": "q034",
+      "configuration": "bm25 k=5",
+      "row_id": "r060",
+      "truncated": false,
+      "outcome": "generation_failure",
+      "present_in": [
+        "2024-02324"
+      ],
+      "abstained": false
+    },
+    {
+      "query_id": "q034",
+      "configuration": "bm25 k=10",
+      "row_id": "r026",
+      "truncated": false,
+      "outcome": "generation_failure",
+      "present_in": [
+        "2024-02324",
+        "2024-05554"
+      ],
+      "abstained": false
+    },
+    {
+      "query_id": "q035",
+      "configuration": "bm25 k=5",
+      "row_id": "r016",
+      "truncated": true,
+      "outcome": "not_attributed",
+      "checkable": true
+    },
+    {
+      "query_id": "q035",
+      "configuration": "bm25 k=10",
+      "row_id": "r069",
+      "truncated": true,
+      "outcome": "not_attributed",
+      "checkable": true
+    },
+    {
+      "query_id": "q036",
+      "configuration": "bm25 k=5",
+      "row_id": "r017",
+      "truncated": false,
+      "outcome": "not_attributed",
+      "checkable": true
+    },
+    {
+      "query_id": "q036",
+      "configuration": "bm25 k=10",
+      "row_id": "r065",
+      "truncated": false,
+      "outcome": "not_attributed",
+      "checkable": true
+    },
+    {
+      "query_id": "q038",
+      "configuration": "bm25 k=5",
+      "row_id": "r015",
+      "truncated": false,
+      "outcome": "retrieval_miss",
+      "sub_reason": "not_in_top_k",
+      "retrieved_answering_docs": [],
+      "abstained": true
+    },
+    {
+      "query_id": "q038",
+      "configuration": "bm25 k=10",
+      "row_id": "r057",
+      "truncated": false,
+      "outcome": "retrieval_miss",
+      "sub_reason": "not_in_top_k",
+      "retrieved_answering_docs": [],
+      "abstained": false
+    },
+    {
+      "query_id": "q039",
+      "configuration": "bm25 k=5",
+      "row_id": "r024",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": true
+    },
+    {
+      "query_id": "q039",
+      "configuration": "bm25 k=10",
+      "row_id": "r020",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": false
+    },
+    {
+      "query_id": "q040",
+      "configuration": "bm25 k=5",
+      "row_id": "r036",
+      "truncated": false,
+      "outcome": "not_attributed",
+      "checkable": true
+    },
+    {
+      "query_id": "q040",
+      "configuration": "bm25 k=10",
+      "row_id": "r070",
+      "truncated": false,
+      "outcome": "retrieval_miss",
+      "sub_reason": "retrieved_window_missed",
+      "retrieved_answering_docs": [
+        "2024-05770"
+      ],
+      "abstained": false
+    },
+    {
+      "query_id": "q041",
+      "configuration": "bm25 k=5",
+      "row_id": "r007",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": false
+    },
+    {
+      "query_id": "q041",
+      "configuration": "bm25 k=10",
+      "row_id": "r034",
+      "truncated": false,
+      "outcome": "residual",
+      "reason": "no grade-2 row with a usable passage",
+      "abstained": true
+    },
+    {
+      "query_id": "q042",
+      "configuration": "bm25 k=5",
+      "row_id": "r003",
+      "truncated": true,
+      "outcome": "not_attributed",
+      "checkable": true
+    },
+    {
+      "query_id": "q042",
+      "configuration": "bm25 k=10",
+      "row_id": "r052",
+      "truncated": false,
+      "outcome": "not_attributed",
+      "checkable": true
+    },
+    {
+      "query_id": "q043",
+      "configuration": "bm25 k=5",
+      "row_id": "r066",
+      "truncated": false,
+      "outcome": "generation_failure",
+      "present_in": [
+        "2024-02472"
+      ],
+      "abstained": false
+    },
+    {
+      "query_id": "q043",
+      "configuration": "bm25 k=10",
+      "row_id": "r023",
+      "truncated": false,
+      "outcome": "not_attributed",
+      "checkable": true
+    },
+    {
+      "query_id": "q046",
+      "configuration": "bm25 k=5",
+      "row_id": "r048",
+      "truncated": false,
+      "outcome": "not_attributed",
+      "checkable": true
+    },
+    {
+      "query_id": "q046",
+      "configuration": "bm25 k=10",
+      "row_id": "r035",
+      "truncated": false,
+      "outcome": "not_attributed",
+      "checkable": true
+    },
+    {
+      "query_id": "q048",
+      "configuration": "bm25 k=5",
+      "row_id": "r040",
+      "truncated": false,
+      "outcome": "not_attributed",
+      "checkable": true
+    },
+    {
+      "query_id": "q048",
+      "configuration": "bm25 k=10",
+      "row_id": "r056",
+      "truncated": false,
+      "outcome": "not_attributed",
+      "checkable": true
+    }
+  ],
+  "cost": {
+    "model_calls": 0,
+    "network_attempts": 0,
+    "spend_usd": 0.0
+  }
+}
