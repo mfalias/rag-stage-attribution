@@ -1,0 +1,73 @@
+{
+  "counts": {
+    "bm25": {
+      "5": {
+        "dev_queries": 35,
+        "topk_positions": 175,
+        "positions_holdout_only": 0,
+        "queries_with_any": 0,
+        "queries_shorter_than_k": 0
+      },
+      "10": {
+        "dev_queries": 35,
+        "topk_positions": 350,
+        "positions_holdout_only": 0,
+        "queries_with_any": 0,
+        "queries_shorter_than_k": 0
+      }
+    },
+    "dense": {
+      "5": {
+        "dev_queries": 35,
+        "topk_positions": 175,
+        "positions_holdout_only": 0,
+        "queries_with_any": 0,
+        "queries_shorter_than_k": 0
+      },
+      "10": {
+        "dev_queries": 35,
+        "topk_positions": 350,
+        "positions_holdout_only": 0,
+        "queries_with_any": 0,
+        "queries_shorter_than_k": 0
+      }
+    }
+  },
+  "k_values": [
+    5,
+    10
+  ],
+  "ranking_runs": {
+    "bm25": {
+      "run_id": "2026-09-23-bm25-dev",
+      "sha256": "a08640e1bb0b713e4092c85829ae8715383c17a442c95fbef84c56456b0e43af"
+    },
+    "dense": {
+      "run_id": "2026-09-23-dense-dev",
+      "sha256": "da1dc22cd6713ff079690442c92fa5c699b708303fb968af5be971cf399c7b8d"
+    }
+  },
+  "suite_content_hash": "3c76167a6ec9f9665d184d9fbfaeac1e0997ac96e0eda18fe1bd6f3497869d54",
+  "labels": {
+    "frozen_sha256": "617924d733ad9f9bde540fbdb778d13cc1537c554a8343d491993b98cf0e10a2",
+    "overrides_sha256": "f6f658b8fd6bf3cba9a56758dfba248b3fef4671f38af2ddfe9caf5841a91e4e"
+  },
+  "reads": {
+    "env_file": ".env",
+    "suite_file": "suites/dev.json",
+    "relevance_labels": "labels/relevance-labels.jsonl",
+    "label_overrides": "labels/label-corrections-post-freeze.jsonl",
+    "ranking_runs": {
+      "bm25": "runs/2026-09-23-bm25-dev/run.json",
+      "dense": "runs/2026-09-23-dense-dev/run.json"
+    }
+  },
+  "cost": {
+    "model_calls": 0,
+    "network_attempts": 0,
+    "spend_usd": 0.0
+  },
+  "created_utc": "2026-11-03T07:26:54+00:00",
+  "code_commit": "1826c3d528a4b60f6faf1303beafcf7c3c23f15a",
+  "code_dirty": false
+}
