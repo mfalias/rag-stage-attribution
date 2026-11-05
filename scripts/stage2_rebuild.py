@@ -439,6 +439,23 @@ def _rankings_cell(new: dict, old: dict, name: str, k: int) -> dict:
             "hit_changed": sum(a[q][hit] != b[q][hit] for q in side["scored"])}
 
 
+def _check_query_size(query_path: Path, query_ids: list, dimension: int) -> dict:
+    """Return the query matrix's size report; a size mismatch refuses."""
+    try:
+        return check_matrix(query_path, rows=len(query_ids), dimension=dimension)
+    except SystemExit:
+        raise _Refusal("refused: query matrix size") from None
+
+
+def _check_query_digest(query_path: Path, query_ids: list, dimension: int,
+                        manifest: dict) -> None:
+    """Recompute the query matrix's bound digest over every row; a mismatch refuses."""
+    query_matrix = np.frombuffer(query_path.read_bytes(), dtype=embeddings.DTYPE)
+    if embeddings.matrix_sha256(query_matrix.reshape(len(query_ids), dimension),
+                                query_ids) != manifest["embedding_query_matrix_sha256"]:
+        raise _Refusal("refused: query bound digest")
+
+
 def do_compare_rankings(args: argparse.Namespace) -> int:
     """Rank the dev queries on the new store, compare the result with the pinned
     baseline run, and write one record.
@@ -497,20 +514,13 @@ def do_compare_rankings(args: argparse.Namespace) -> int:
         reads["new_query_matrix"] = None
         query_ids, dimension = list(new["query_ids"]), new["embedding_dimension"]
         query_path = embeddings.REPO_ROOT / new["query_matrix_path"]
-        try:
-            query_report = check_matrix(query_path, rows=len(query_ids),
-                                        dimension=dimension)
-        except SystemExit:
-            raise _Refusal("refused: query matrix size") from None
+        query_report = _check_query_size(query_path, query_ids, dimension)
         record["matrices"] = {"new_doc": doc_report, "new_query": query_report}
         record["checks_run"].append("query_size")
         if embeddings.chunk_plan_sha256(chunks) != new["chunking"]["chunk_plan_sha256"]:
             raise _Refusal("refused: plan digest")
         record["checks_run"].append("plan_digest")
-        query_matrix = np.frombuffer(query_path.read_bytes(), dtype=embeddings.DTYPE)
-        if embeddings.matrix_sha256(query_matrix.reshape(len(query_ids), dimension),
-                                    query_ids) != new["embedding_query_matrix_sha256"]:
-            raise _Refusal("refused: query bound digest")
+        _check_query_digest(query_path, query_ids, dimension, new)
         record["checks_run"].append("query_bound_digest")
         store = embeddings.EmbeddingStore.read(new_path, root=embeddings.REPO_ROOT)
         record["checks_run"].append("store_read")
