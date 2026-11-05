@@ -4,6 +4,7 @@
     stage2_rebuild.py dev-queries        the dev rows of the query file, and a record
     stage2_rebuild.py compare-manifest   the new manifest against the stored, and a record
     stage2_rebuild.py compare-rankings   the new dev rankings against the baseline, and a record
+    stage2_rebuild.py compare-queries    the dev rows of the two query matrices, and a record
 
 Stage 2 is the Now #2 corpus re-embedding. Its design is the 2026-10-05 entry in the
 vault's decisions/portfolio.md and the annotations under it. Each step writes one record
@@ -33,7 +34,8 @@ import embeddings  # noqa: E402
 import pool_candidates  # noqa: E402
 from attribute import check_run_id  # noqa: E402
 
-STEPS = ("embed", "dev-queries", "compare-manifest", "compare-rankings")
+STEPS = ("embed", "dev-queries", "compare-manifest", "compare-rankings",
+         "compare-queries")
 
 # The corpus's document-id shape. A record holds counts, names, hashes and the outcome,
 # never a document id.
@@ -229,9 +231,14 @@ QUERY_MATRIX_KEYS = ("query_matrix_path", "embedding_query_matrix_sha256")
 RANKINGS_K = (5, 10)
 RANKINGS_DEPTH = max(RANKINGS_K)
 
+# compare-queries (decisions/portfolio.md, 2026-11-05): the dimension is a code constant,
+# never taken from a filename, and these are the keys each side must hold.
+QUERY_DIMENSION = 1024
+QUERY_REQUIRED_KEYS = ("query_ids", "embedding_dimension") + QUERY_MATRIX_KEYS
+
 
 class _Refusal(Exception):
-    """A compare-manifest or compare-rankings refusal after the claim. Its text is the
+    """A compare step's refusal after the claim. Its text is the
     recorded outcome, and it names no id and no path."""
 
 
@@ -580,6 +587,91 @@ def do_compare_rankings(args: argparse.Namespace) -> int:
     return 0
 
 
+def do_compare_queries(args: argparse.Namespace) -> int:
+    """Compare the dev rows of the stored and new query matrices, and write one record.
+
+    Both sides are checked whole, because the bound digest covers every row: the stored
+    manifest's query ids and every stored row pass through memory, and only dev rows are
+    compared. Nothing about a non-dev entry is counted, printed or recorded, so the stored
+    side's size_bytes is dropped. The document side is not read. A refusal after the
+    claim records its outcome and names no id and no path. A completed run exits 0
+    whatever it finds.
+    """
+    claim = claim_step_record(args.run_id, "compare-queries")
+    reads: dict = {}
+    record = {"outcome": None, "exception_type": None, "reads": reads, "checks_run": [],
+              "matrices": None, "query_ids": None, "bytewise_identical": None,
+              "max_abs_diff": None, "cosine": None, "identical": None}
+    try:
+        stored_path, new_path = Path(args.stored), Path(args.new)
+        reads["stored_manifest"] = repo_relative(stored_path)
+        stored = _load_manifest(stored_path)
+        reads["new_manifest"] = repo_relative(new_path)
+        new = _load_manifest(new_path)
+        sides = (("stored", stored), ("new", new))
+        if any(key not in stored or key not in new for key in QUERY_REQUIRED_KEYS):
+            raise _Refusal("refused: missing key")
+        record["checks_run"].append("required_keys")
+        if any(manifest["embedding_dimension"] != QUERY_DIMENSION for _, manifest in sides):
+            raise _Refusal("refused: embedding dimension")
+        record["checks_run"].append("dimension")
+        if any(len(set(manifest["query_ids"])) != len(manifest["query_ids"])
+               for _, manifest in sides):
+            raise _Refusal("refused: duplicate id")
+        record["checks_run"].append("duplicate_ids")
+
+        # Matrix reads are named by label with a null path, as for the document matrices.
+        matrices: dict = {}
+        record["matrices"] = {}
+        for side, manifest in sides:
+            reads[f"{side}_query_matrix"] = None
+            query_ids = list(manifest["query_ids"])
+            path = embeddings.REPO_ROOT / manifest["query_matrix_path"]
+            report = _check_query_size(path, query_ids, QUERY_DIMENSION)
+            if side == "stored":  # the non-dev row count could be derived from the size
+                report = {key: value for key, value in report.items() if key != "size_bytes"}
+            record["matrices"][f"{side}_query"] = report
+            record["checks_run"].append(f"{side}_query_size")
+            _check_query_digest(path, query_ids, QUERY_DIMENSION, manifest)
+            record["checks_run"].append(f"{side}_query_bound_digest")
+            matrices[side] = np.frombuffer(path.read_bytes(), dtype=embeddings.DTYPE).reshape(
+                len(query_ids), QUERY_DIMENSION)
+
+        dev_path = Path(args.dev)
+        reads["dev_suite"] = repo_relative(dev_path)
+        dev_ids = set(json.loads(dev_path.read_text(encoding="utf-8"))["query_ids"])
+        rows = {side: {q: i for i, q in enumerate(manifest["query_ids"]) if q in dev_ids}
+                for side, manifest in sides}
+        matched = sorted(set(rows["stored"]) & set(rows["new"]))
+        record["query_ids"] = {"dev": len(dev_ids), "matched": len(matched),
+                               "missing_stored": len(dev_ids - set(rows["stored"])),
+                               "missing_new": len(dev_ids - set(rows["new"]))}
+        old = matrices["stored"][[rows["stored"][q] for q in matched]]
+        fresh = matrices["new"][[rows["new"][q] for q in matched]]
+        record["cosine"] = _cosine(old, fresh)
+        if matched:
+            record["bytewise_identical"] = old.tobytes() == fresh.tobytes()
+            record["max_abs_diff"] = float(np.abs(old.astype(np.float64)
+                                                  - fresh.astype(np.float64)).max())
+        counts = record["query_ids"]
+        record["identical"] = (counts["missing_stored"] == 0 and counts["missing_new"] == 0
+                               and record["bytewise_identical"] is True)
+        record["outcome"] = "completed"
+    except _Refusal as exc:
+        record["outcome"] = str(exc)
+        raise SystemExit(f"compare-queries {exc}") from None
+    except BaseException as exc:
+        if record["outcome"] is None:
+            record["outcome"], record["exception_type"] = "failed", type(exc).__name__
+        raise
+    finally:
+        fill_step_record(claim, record)
+    print(f"compare-queries: dev={counts['dev']} matched={counts['matched']} "
+          f"bytewise_identical={record['bytewise_identical']} identical={record['identical']} "
+          f"cosine_rows={record['cosine']['rows']} max_abs_diff={record['max_abs_diff']}")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = p.add_subparsers(dest="command", required=True)
@@ -597,6 +689,11 @@ def main(argv: list[str]) -> int:
     for option in ("--run-id", "--baseline", "--new", "--dev"):
         rankings.add_argument(option, required=True)
     rankings.set_defaults(func=do_compare_rankings)
+    queries = sub.add_parser("compare-queries",
+                             help="compare the dev rows of the stored and new query matrices")
+    for option in ("--run-id", "--stored", "--new", "--dev"):
+        queries.add_argument(option, required=True)
+    queries.set_defaults(func=do_compare_queries)
     args = p.parse_args(argv)
     return args.func(args)
 
