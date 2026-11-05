@@ -79,8 +79,9 @@ def test_a_step_record_is_never_overwritten(sr, record_dir, tmp_path):
     assert _files(tmp_path) == before
 
 
-def test_only_the_four_steps_are_accepted(sr, record_dir):
-    assert sr.STEPS == ("embed", "dev-queries", "compare-manifest", "compare-rankings")
+def test_only_the_five_steps_are_accepted(sr, record_dir):
+    assert sr.STEPS == ("embed", "dev-queries", "compare-manifest", "compare-rankings",
+                        "compare-queries")
     for step in ("rank", "embed.json", "../embed", ""):
         with pytest.raises(SystemExit, match="^step refused"):
             sr.claim_step_record("r2", step)
@@ -1290,3 +1291,329 @@ def test_compare_rankings_never_opens_the_real_runs_suites_labels_manifests_or_j
         finally:
             _AUDIT.update(active=False, deny=False)
         assert _AUDIT["touched"] == []
+
+
+# compare-queries (decisions/portfolio.md, 2026-11-05). Dimension 1024; synthetic ids.
+CQ_DIM = 1024
+CQ_DEV = ["zz-cq-dev-1", "zz-cq-dev-2", "zz-cq-dev-3"]
+CQ_NON_DEV = [f"zz-cq-hold-{i}" for i in range(1, 8)]
+CQ_COSINE_FIELDS = {"rows", "zero_norm_rows", "below_0_999", "below_0_9999",
+                    "min", "p1", "p5", "p50", "skipped"}
+
+
+def _cq_row(query_id: str, salt: str = "") -> np.ndarray:
+    seed = int.from_bytes(hashlib.sha256((salt + query_id).encode()).digest()[:8], "big")
+    row = np.random.default_rng(seed).standard_normal(CQ_DIM)
+    return (row / np.linalg.norm(row)).astype(emb.DTYPE)
+
+
+def _cq_build(where: Path, rows: dict) -> Path:
+    """Write one side with EmbeddingStore.write at dimension 1024, its query rows as given."""
+    embedder = emb.MockEmbedder(dimension=CQ_DIM)
+    ids = list(rows)
+    store = emb.EmbeddingStore(
+        chunks=[emb.ChunkRef(*p) for p in PLAN],
+        matrix=embedder.embed([emb.ChunkRef(*p).key for p in PLAN]),
+        model=embedder.name, dimension=CQ_DIM, version=embedder.version,
+        corpus_sha256="c" * 64, query_ids=ids,
+        query_matrix=np.stack([rows[q] for q in ids]))
+    manifest = where / "embedding-manifest.json"
+    store.write(directory=where / "matrices", manifest=manifest)
+    return manifest
+
+
+@pytest.fixture
+def cq(sr, monkeypatch):
+    """A named temporary repo root holding both sides and suites/dev.json. The stored side
+    has ten rows, the dev rows among seven non-dev rows; the new side has the dev rows
+    alone, with equal vectors. mkdtemp made the root, so it is removed afterwards."""
+    root = Path(tempfile.mkdtemp(prefix="test-compare-queries-"))
+    try:
+        monkeypatch.setattr(emb, "REPO_ROOT", root)
+        monkeypatch.setattr(ec, "STAGE2_RECORD_DIR", root / "docs" / "stage2")
+        dev = root / "suites" / "dev.json"
+        dev.parent.mkdir(parents=True)
+        dev.write_text(json.dumps({"query_ids": CQ_DEV}))
+        stored_rows = {q: _cq_row(q) for q in CQ_NON_DEV[:4] + CQ_DEV + CQ_NON_DEV[4:]}
+        new_rows = {q: _cq_row(q) for q in CQ_DEV}
+        yield {"root": root, "dev": dev, "records": root / "docs" / "stage2",
+               "stored_rows": stored_rows, "new_rows": new_rows,
+               "stored": _cq_build(root / "manifests", stored_rows),
+               "new": _cq_build(root / "data" / "stage2" / "new", new_rows)}
+    finally:
+        shutil.rmtree(root)
+
+
+def _cq(sr, cq, run_id: str = "q1") -> int:
+    return sr.main(["compare-queries", "--run-id", run_id, "--stored", str(cq["stored"]),
+                    "--new", str(cq["new"]), "--dev", str(cq["dev"])])
+
+
+def _cq_record(cq, run_id: str = "q1") -> dict:
+    return json.loads((cq["records"] / run_id / "compare-queries.json").read_text())
+
+
+def _cq_refused(sr, cq, outcome: str) -> dict:
+    with pytest.raises(SystemExit, match=f"^compare-queries {outcome}"):
+        _cq(sr, cq)
+    record = _cq_record(cq)
+    assert record["outcome"] == outcome and record["exception_type"] is None
+    assert record["cosine"] is None and record["bytewise_identical"] is None
+    assert record["identical"] is None
+    return record
+
+
+def _cq_rebuild(cq, side: str, rows: dict) -> None:
+    where = cq[side].parent
+    shutil.rmtree(where)
+    cq[side] = _cq_build(where, rows)
+
+
+def _cq_file(cq, side: str, key: str = "query_matrix_path") -> Path:
+    return cq["root"] / json.loads(cq[side].read_text())[key]
+
+
+def _cq_ints(value) -> list:
+    if isinstance(value, dict):
+        return [n for v in value.values() for n in _cq_ints(v)]
+    if isinstance(value, list):
+        return [n for v in value for n in _cq_ints(v)]
+    return [value] if isinstance(value, int) and not isinstance(value, bool) else []
+
+
+@pytest.mark.parametrize("missing", ["--run-id", "--stored", "--new", "--dev"])
+def test_compare_queries_options_are_all_required(sr, cq, capsys, missing):
+    given = {"--run-id": "q1", "--stored": str(cq["stored"]), "--new": str(cq["new"]),
+             "--dev": str(cq["dev"])}
+    argv = ["compare-queries"] + [x for k, v in given.items() if k != missing for x in (k, v)]
+    with pytest.raises(SystemExit):
+        sr.main(argv)
+    assert f"the following arguments are required: {missing}" in capsys.readouterr().err
+
+
+def test_compare_queries_a_refused_run_id_writes_no_record(sr, cq):
+    with pytest.raises(SystemExit, match="^run id refused"):
+        _cq(sr, cq, run_id="../q1")
+    assert not cq["records"].exists()
+
+
+def test_compare_queries_record_names_its_reads(sr, cq):
+    assert _cq(sr, cq) == 0
+    assert _cq_record(cq)["reads"] == {
+        "dev_suite": "suites/dev.json",
+        "stored_manifest": "manifests/embedding-manifest.json",
+        "new_manifest": "data/stage2/new/embedding-manifest.json",
+        "stored_query_matrix": None, "new_query_matrix": None}
+
+
+def test_compare_queries_completed_record_on_equal_rows(sr, cq):
+    assert _cq(sr, cq) == 0
+    r = _cq_record(cq)
+    assert r["outcome"] == "completed" and r["exception_type"] is None
+    assert r["query_ids"] == {"dev": 3, "matched": 3, "missing_stored": 0, "missing_new": 0}
+    assert r["bytewise_identical"] is True and r["max_abs_diff"] == 0.0
+    assert r["identical"] is True
+    assert set(r["cosine"]) == CQ_COSINE_FIELDS
+    assert r["cosine"]["rows"] == 3 and r["cosine"]["zero_norm_rows"] == 0
+    assert r["cosine"]["below_0_999"] == 0 and r["cosine"]["below_0_9999"] == 0
+    assert r["cosine"]["min"] >= 0.9999
+    assert r["cosine"]["skipped"] is None
+
+
+def test_compare_queries_checks_run_in_the_entry_order(sr, cq):
+    assert _cq(sr, cq) == 0
+    assert _cq_record(cq)["checks_run"] == [
+        "required_keys", "dimension", "duplicate_ids",
+        "stored_query_size", "stored_query_bound_digest",
+        "new_query_size", "new_query_bound_digest"]
+
+
+@pytest.mark.parametrize("side", ["stored", "new"])
+@pytest.mark.parametrize("key", ["query_ids", "embedding_dimension", "query_matrix_path",
+                                 "embedding_query_matrix_sha256"])
+def test_compare_queries_an_absent_required_key_refuses(sr, cq, side, key):
+    _edit(cq[side], lambda data: data.pop(key))
+    _cq_refused(sr, cq, "refused: missing key")
+
+
+@pytest.mark.parametrize("side", ["stored", "new"])
+def test_compare_queries_a_dimension_other_than_1024_refuses(sr, cq, side):
+    _edit(cq[side], lambda data: data.update(embedding_dimension=512))
+    _cq_refused(sr, cq, "refused: embedding dimension")
+
+
+@pytest.mark.parametrize("side,query_id", [("stored", CQ_DEV[0]), ("stored", CQ_NON_DEV[0]),
+                                           ("new", CQ_DEV[0])])
+def test_compare_queries_a_duplicate_id_refuses(sr, cq, side, query_id):
+    _edit(cq[side], lambda data: data["query_ids"].append(query_id))
+    _cq_refused(sr, cq, "refused: duplicate id")
+
+
+@pytest.mark.parametrize("side", ["stored", "new"])
+def test_compare_queries_matrix_size_refusals(sr, cq, side):
+    path = _cq_file(cq, side)
+    path.write_bytes(path.read_bytes()[:-4])
+    _cq_refused(sr, cq, "refused: query matrix size")
+
+
+@pytest.mark.parametrize("side", ["stored", "new"])
+def test_compare_queries_digest_mismatch_refuses(sr, cq, side):
+    _edit(cq[side], lambda data: data.update(embedding_query_matrix_sha256="0" * 64))
+    _cq_refused(sr, cq, "refused: query bound digest")
+
+
+def test_compare_queries_the_stored_side_is_checked_first(sr, cq):
+    _edit(cq["stored"], lambda data: data.update(embedding_query_matrix_sha256="0" * 64))
+    path = _cq_file(cq, "new")
+    path.write_bytes(path.read_bytes()[:-4])
+    record = _cq_refused(sr, cq, "refused: query bound digest")
+    assert "new_query_size" not in record["checks_run"]
+
+
+@pytest.mark.parametrize("side", ["stored", "new"])
+def test_compare_queries_an_unreadable_manifest_refuses(sr, cq, side):
+    cq[side].write_text("{not json")
+    _cq_refused(sr, cq, "refused: manifest unreadable")
+
+
+def test_compare_queries_stored_file_sha256_is_recorded_not_compared(sr, cq):
+    assert _cq(sr, cq) == 0
+    stored = hashlib.sha256(_cq_file(cq, "stored").read_bytes()).hexdigest()
+    new = hashlib.sha256(_cq_file(cq, "new").read_bytes()).hexdigest()
+    r = _cq_record(cq)
+    assert stored != new and r["outcome"] == "completed"
+    assert r["matrices"]["stored_query"]["sha256"] == stored
+
+
+def test_compare_queries_bound_digests_are_not_compared(sr, cq):
+    stored = json.loads(cq["stored"].read_text())["embedding_query_matrix_sha256"]
+    new = json.loads(cq["new"].read_text())["embedding_query_matrix_sha256"]
+    assert stored != new
+    assert _cq(sr, cq) == 0 and _cq_record(cq)["bytewise_identical"] is True
+
+
+def test_compare_queries_records_no_stored_size_or_non_dev_count(sr, cq):
+    assert _cq(sr, cq) == 0
+    r = _cq_record(cq)
+    assert "size_bytes" not in r["matrices"]["stored_query"]
+    seen = set(_cq_ints(r))
+    assert sum(n in seen for n in (7, 10, 10 * CQ_DIM * 4)) == 0
+
+
+def test_compare_queries_does_not_call_embedding_store_read(sr, cq, monkeypatch):
+    def boom(*args, **kwargs):
+        raise AssertionError("EmbeddingStore.read was called")
+    monkeypatch.setattr(emb.EmbeddingStore, "read", boom)
+    assert _cq(sr, cq) == 0
+
+
+def test_compare_queries_rows_are_matched_by_id_not_position(sr, cq):
+    _cq_rebuild(cq, "new", dict(reversed(list(cq["new_rows"].items()))))
+    assert _cq(sr, cq) == 0
+    r = _cq_record(cq)
+    assert r["bytewise_identical"] is True and r["cosine"]["rows"] == 3
+
+
+def test_compare_queries_a_changed_row_reports_cosine_and_max_abs_diff(sr, cq):
+    rows = dict(cq["new_rows"])
+    u = rows[CQ_DEV[0]].astype(np.float64)
+    w = _cq_row(CQ_DEV[0], "other").astype(np.float64)
+    rows[CQ_DEV[0]] = _turned(u / np.linalg.norm(u), w / np.linalg.norm(w), 0.9995).astype(emb.DTYPE)
+    _cq_rebuild(cq, "new", rows)
+    assert _cq(sr, cq) == 0
+    r = _cq_record(cq)
+    expected = np.abs(rows[CQ_DEV[0]].astype(np.float64)
+                      - cq["stored_rows"][CQ_DEV[0]].astype(np.float64)).max()
+    assert r["bytewise_identical"] is False
+    assert r["identical"] is False
+    assert r["max_abs_diff"] == pytest.approx(float(expected), abs=1e-6)
+    assert r["cosine"]["below_0_9999"] == 1 and r["cosine"]["below_0_999"] == 0
+    assert r["cosine"]["min"] == pytest.approx(0.9995, abs=1e-5)
+
+
+def test_compare_queries_a_zero_norm_row_is_counted_apart(sr, cq):
+    rows = dict(cq["new_rows"])
+    rows[CQ_DEV[1]] = np.zeros(CQ_DIM, dtype=emb.DTYPE)
+    _cq_rebuild(cq, "new", rows)
+    assert _cq(sr, cq) == 0
+    cosine = _cq_record(cq)["cosine"]
+    assert cosine["zero_norm_rows"] == 1 and cosine["rows"] == 2
+
+
+@pytest.mark.parametrize("side", ["stored", "new"])
+def test_compare_queries_a_missing_dev_id_is_counted_and_the_run_completes(sr, cq, side):
+    _cq_rebuild(cq, side, {q: v for q, v in cq[side + "_rows"].items() if q != CQ_DEV[2]})
+    assert _cq(sr, cq) == 0
+    r = _cq_record(cq)
+    assert r["outcome"] == "completed" and r["identical"] is False
+    assert r["bytewise_identical"] is True
+    assert r["query_ids"]["matched"] == 2 and r["query_ids"]["missing_" + side] == 1
+    assert r["cosine"]["rows"] == 2
+
+
+def test_compare_queries_no_matched_dev_id_completes(sr, cq):
+    _cq_rebuild(cq, "stored", {q: v for q, v in cq["stored_rows"].items() if q in CQ_NON_DEV})
+    assert _cq(sr, cq) == 0
+    r = _cq_record(cq)
+    assert r["outcome"] == "completed" and r["identical"] is False
+    assert r["query_ids"] == {"dev": 3, "matched": 0, "missing_stored": 3, "missing_new": 0}
+    c = r["cosine"]
+    assert set(c) == CQ_COSINE_FIELDS
+    assert (c["rows"], c["zero_norm_rows"], c["below_0_999"], c["below_0_9999"]) == (0, 0, 0, 0)
+    assert all(c[k] is None for k in ("min", "p1", "p5", "p50", "skipped"))
+    assert r["max_abs_diff"] is None
+    assert r["bytewise_identical"] is None
+
+
+def test_compare_queries_a_record_is_never_overwritten(sr, cq):
+    assert _cq(sr, cq) == 0
+    with pytest.raises(SystemExit, match="already exists; a record is never overwritten"):
+        _cq(sr, cq)
+
+
+def test_compare_queries_the_document_side_is_not_read(sr, cq):
+    _cq_file(cq, "stored", "matrix_path").unlink()
+    _cq_file(cq, "new", "matrix_path").unlink()
+    assert _cq(sr, cq) == 0
+
+
+def test_compare_queries_output_and_record_hold_no_ids(sr, cq, capsys):
+    assert _cq(sr, cq) == 0
+    captured = capsys.readouterr()
+    text = captured.out + captured.err + json.dumps(_cq_record(cq))
+    assert sum(q in text for q in CQ_DEV + CQ_NON_DEV) == 0
+
+
+def test_compare_queries_writes_nothing_but_its_record(sr, cq):
+    before = _rk_tree(cq["root"])
+    assert _cq(sr, cq) == 0
+    assert _rk_tree(cq["root"]) - before == {
+        "docs", "docs/stage2", "docs/stage2/q1", "docs/stage2/q1/compare-queries.json"}
+    assert before <= _rk_tree(cq["root"])
+
+
+@pytest.mark.parametrize("name", ["runs", "suites", "labels", "manifests", "judging", "data"])
+def test_compare_queries_never_opens_the_real_withheld_paths(sr, cq, name):
+    _AUDIT.update(active=True, root=REAL_ROOT / name, touched=[], deny=True)
+    try:
+        assert _cq(sr, cq) == 0
+    finally:
+        _AUDIT.update(active=False, deny=False)
+    assert len(_AUDIT["touched"]) == 0
+
+
+def test_compare_queries_a_bad_dev_file_records_failed_and_reraises(sr, cq):
+    cq["dev"].write_text("not json")
+    with pytest.raises(ValueError):
+        _cq(sr, cq)
+    r = _cq_record(cq)
+    assert r["outcome"] == "failed" and r["exception_type"] == "JSONDecodeError"
+
+
+@pytest.mark.parametrize("side", ["stored", "new"])
+def test_compare_queries_a_missing_matrix_records_failed_and_reraises(sr, cq, side):
+    _cq_file(cq, side).unlink()
+    with pytest.raises(FileNotFoundError):
+        _cq(sr, cq)
+    r = _cq_record(cq)
+    assert r["outcome"] == "failed" and r["exception_type"] == "FileNotFoundError"
