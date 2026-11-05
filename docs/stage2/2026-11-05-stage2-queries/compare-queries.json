@@ -1,0 +1,53 @@
+{
+  "bytewise_identical": false,
+  "checks_run": [
+    "required_keys",
+    "dimension",
+    "duplicate_ids",
+    "stored_query_size",
+    "stored_query_bound_digest",
+    "new_query_size",
+    "new_query_bound_digest"
+  ],
+  "cosine": {
+    "below_0_999": 0,
+    "below_0_9999": 1,
+    "min": 0.9998739103599696,
+    "p1": 0.9998739103599696,
+    "p5": 0.9999258426747986,
+    "p50": 0.9999473003156485,
+    "rows": 35,
+    "skipped": null,
+    "zero_norm_rows": 0
+  },
+  "exception_type": null,
+  "identical": false,
+  "matrices": {
+    "new_query": {
+      "sha256": "23f5db7b7d79241b862e849f118a71930b2bbeba086af35349dd2108875fe350",
+      "size_bytes": 143360,
+      "size_ok": true
+    },
+    "stored_query": {
+      "sha256": "329f081bff436e258cbf3f7598a55be2472563b7e021a1bd74dec1bba61cbdc2",
+      "size_ok": true
+    }
+  },
+  "max_abs_diff": 0.001531701534986496,
+  "outcome": "completed",
+  "query_ids": {
+    "dev": 35,
+    "matched": 35,
+    "missing_new": 0,
+    "missing_stored": 0
+  },
+  "reads": {
+    "dev_suite": "suites/dev.json",
+    "new_manifest": "data/stage2/embedding-manifest.json",
+    "new_query_matrix": null,
+    "stored_manifest": "manifests/embedding-manifest.json",
+    "stored_query_matrix": null
+  },
+  "run_id": "2026-11-05-stage2-queries",
+  "step": "compare-queries"
+}
