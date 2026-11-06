@@ -1113,3 +1113,88 @@ def test_local_tokenizer_lifts_truncation_on_a_real_file(named_tmp: Path) -> Non
     tok = emb.LocalVoyageTokenizer(link)
     assert tok.count(text) == 3
     assert tok.tokenizer_sha256 == hashlib.sha256(raw).hexdigest()
+
+
+# Refusals use fixed messages that name no path (the rulings of 2026-11-04). The
+# sentinels sit in the fixture so a leak can be counted without printing it.
+_PATH_SENTINEL = "zz-path-sentinel"
+_BYTE_SENTINEL = "zz-byte-sentinel"
+_NO_FILE_MESSAGE = (
+    "tokenizer file not found: no file at the given path; refusing rather than fetching."
+)
+_DANGLING_MESSAGE = (
+    "tokenizer file not found: the path is a dangling symlink; refusing rather than fetching."
+)
+_UNDECODABLE_MESSAGE = "tokenizer file is not valid UTF-8; refusing to load it."
+
+
+def _chain_text(raised: BaseException) -> str:
+    """The text and args of an exception and of all it chains to, for counting only."""
+    parts: list[str] = []
+    seen: set[int] = set()
+    pending: list[BaseException | None] = [raised]
+    while pending:
+        current = pending.pop()
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        parts.append(f"{current} {current.args!r}")
+        pending += [current.__cause__, current.__context__]
+    return " ".join(parts)
+
+
+@pytest.mark.parametrize(
+    "case,expected",
+    [
+        ("no_file", _NO_FILE_MESSAGE),
+        ("dangling_symlink", _DANGLING_MESSAGE),
+        ("directory_symlink", _NO_FILE_MESSAGE),
+    ],
+    ids=["no_file", "dangling_symlink", "directory_symlink"],
+)
+def test_local_tokenizer_refusals_name_no_path(
+    named_tmp: Path, monkeypatch, case: str, expected: str
+) -> None:
+    """The message, and everything chained to it, holds no part of the path."""
+    _fake_tokenizers(monkeypatch)
+    link, blob = _cached_file(named_tmp / _PATH_SENTINEL)
+    target = named_tmp / _PATH_SENTINEL / "absent.json"
+    if case == "dangling_symlink":
+        blob.unlink()
+        target = link
+    if case == "directory_symlink":
+        folder = named_tmp / _PATH_SENTINEL / "a-folder"
+        folder.mkdir()
+        target = named_tmp / _PATH_SENTINEL / "link-to-folder"
+        target.symlink_to(folder)
+    with pytest.raises(FileNotFoundError) as caught:
+        emb.LocalVoyageTokenizer(target)
+    path_hits = _chain_text(caught.value).count(_PATH_SENTINEL)
+    message_is_fixed = str(caught.value) == expected
+    assert path_hits == 0, "a refusal named part of the path"
+    assert message_is_fixed, "a refusal message is not the fixed text"
+
+
+def test_local_tokenizer_refuses_undecodable_bytes_with_a_fixed_message(
+    named_tmp: Path, monkeypatch
+) -> None:
+    """A plain ValueError with a fixed message, nothing chained, and no loader run.
+    The decode error holds the file's bytes, so it must not stay reachable."""
+    calls = _fake_tokenizers(monkeypatch)
+    raw = b'{"' + _BYTE_SENTINEL.encode("ascii") + b'": "' + bytes([0xFF]) + b'"}'
+    link, _ = _cached_file(named_tmp / _PATH_SENTINEL, raw)
+    with pytest.raises(ValueError) as caught:
+        emb.LocalVoyageTokenizer(link)
+    is_plain = type(caught.value) is ValueError
+    message_is_fixed = str(caught.value) == _UNDECODABLE_MESSAGE
+    chain = _chain_text(caught.value)
+    path_hits = chain.count(_PATH_SENTINEL)
+    byte_hits = chain.count(_BYTE_SENTINEL)
+    chained = sum(item is not None for item in (caught.value.__cause__, caught.value.__context__))
+    loader_calls = sum(len(made) for made in calls.values())
+    assert is_plain, "undecodable bytes did not raise a plain ValueError"
+    assert message_is_fixed, "the undecodable-bytes message is not the fixed text"
+    assert path_hits == 0, "the refusal named part of the path"
+    assert byte_hits == 0, "the refusal carried file content"
+    assert chained == 0, "the refusal carries a chained exception"
+    assert loader_calls == 0, "a loader ran on undecodable bytes"
