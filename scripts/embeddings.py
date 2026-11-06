@@ -320,19 +320,33 @@ class LocalVoyageTokenizer(VoyageTokenizer):
     """
 
     def __init__(self, path: Path | str, model: str = VOYAGE_MODEL) -> None:
-        resolved = Path(path).resolve()
+        given = Path(path)
+        resolved = given.resolve()
+        # Refusals use fixed messages that name no path.
         if not resolved.is_file():
+            if given.is_symlink() and not resolved.exists():
+                raise FileNotFoundError(
+                    "tokenizer file not found: the path is a dangling symlink; "
+                    "refusing rather than fetching."
+                )
             raise FileNotFoundError(
-                f"tokenizer file not found: {resolved}\n"
-                "Refusing rather than fetching: this class never reaches the network."
+                "tokenizer file not found: no file at the given path; "
+                "refusing rather than fetching."
             )
         from tokenizers import Tokenizer as HFTokenizer  # type: ignore
 
         raw = resolved.read_bytes()
+        # `from_str` takes text. A strict decode keeps every byte or fails.
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            text = None
+        if text is None:
+            # Raised outside the handler, so no __context__ keeps the file's bytes.
+            raise ValueError("tokenizer file is not valid UTF-8; refusing to load it.")
         self.name = model
         self.tokenizer_sha256 = hashlib.sha256(raw).hexdigest()
-        # `from_str` takes text. A strict decode keeps every byte or raises.
-        self._tok = HFTokenizer.from_str(raw.decode("utf-8"))
+        self._tok = HFTokenizer.from_str(text)
         self._tok.no_truncation()
 
 
