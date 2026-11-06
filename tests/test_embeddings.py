@@ -12,9 +12,16 @@ to carry BM25 provenance. Both are checks that have been observed to fail.
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import json
+import os
+import re
+import shutil
 import subprocess
 import sys
+import tempfile
+import types
 from pathlib import Path
 
 import numpy as np
@@ -881,3 +888,228 @@ def test_the_client_refuses_a_request_whose_size_it_was_not_told(monkeypatch) ->
         client.embed(["a"], kind="document")
     with pytest.raises(ValueError, match="2 entries for 1 texts"):
         client.embed(["a"], kind="document", token_counts=[1, 2])
+
+
+# --- the local tokenizer: a file on disk, never a fetch ----------------------
+#
+# Every fixture here is made up. No test reads the real tokenizer cache. Most of
+# these tests put a stand-in `tokenizers` module in sys.modules, so the calls can
+# be counted; the last test uses the real package on a tiny file built in the test.
+
+# Two bytes of UTF-8 in the fixture, so a decode with the wrong codec shows up.
+_TOKENIZER_BYTES = b'{"fixture": "caf' + bytes([0xC3, 0xA9]) + b'"}'
+
+
+@pytest.fixture
+def named_tmp(request):
+    """A temporary directory named for the test, made here and removed here."""
+    name = re.sub(r"[^A-Za-z0-9_.-]", "_", request.node.name)
+    path = Path(tempfile.mkdtemp(prefix=f"test_embeddings-{name}-"))
+    try:
+        yield path
+    finally:
+        shutil.rmtree(path)
+
+
+class _FakeLoaded:
+    """What a stand-in loader returns. It counts `no_truncation` and nothing else."""
+
+    def __init__(self) -> None:
+        self.no_truncation_calls = 0
+
+    def no_truncation(self) -> None:
+        self.no_truncation_calls += 1
+
+
+def _fake_tokenizers(monkeypatch) -> dict[str, list]:
+    """Put a stand-in `tokenizers` in sys.modules and return its record of calls."""
+    calls: dict[str, list] = {"from_str": [], "from_file": [], "from_pretrained": []}
+
+    def loader(name: str) -> staticmethod:
+        def load(argument: object) -> _FakeLoaded:
+            calls[name].append(argument)
+            return _FakeLoaded()
+
+        return staticmethod(load)
+
+    fake = types.ModuleType("tokenizers")
+    fake.Tokenizer = type("Tokenizer", (), {name: loader(name) for name in calls})
+    monkeypatch.setitem(sys.modules, "tokenizers", fake)
+    return calls
+
+
+def _cached_file(directory: Path, raw: bytes = _TOKENIZER_BYTES) -> tuple[Path, Path]:
+    """The cache's layout: a blob, and a snapshot entry that is a symlink to it."""
+    blob = directory / "blobs" / "blob-1"
+    link = directory / "snapshots" / "rev-1" / "tokenizer.json"
+    blob.parent.mkdir(parents=True)
+    link.parent.mkdir(parents=True)
+    blob.write_bytes(raw)
+    link.symlink_to(blob)
+    return link, blob
+
+
+@pytest.mark.parametrize("case", ["no_file", "dangling_symlink"])
+def test_local_tokenizer_refuses_an_absent_file_and_loads_nothing(
+    named_tmp: Path, monkeypatch, case: str
+) -> None:
+    """Refused before any loader runs, so nothing can fetch."""
+    calls = _fake_tokenizers(monkeypatch)
+    link, blob = _cached_file(named_tmp)
+    target = named_tmp / "absent.json"
+    if case == "dangling_symlink":
+        blob.unlink()
+        target = link
+    with pytest.raises(FileNotFoundError, match="tokenizer file not found"):
+        emb.LocalVoyageTokenizer(target)
+    loader_calls = sum(len(made) for made in calls.values())
+    assert loader_calls == 0, "a loader ran on an absent file"
+
+
+def test_local_tokenizer_records_the_sha256_of_the_file(named_tmp: Path, monkeypatch) -> None:
+    _fake_tokenizers(monkeypatch)
+    first, _ = _cached_file(named_tmp / "one")
+    second, _ = _cached_file(named_tmp / "two", _TOKENIZER_BYTES + b" ")
+    recorded = emb.LocalVoyageTokenizer(first).tokenizer_sha256
+    assert recorded == hashlib.sha256(_TOKENIZER_BYTES).hexdigest()
+    digests_differ = emb.LocalVoyageTokenizer(second).tokenizer_sha256 != recorded
+    assert digests_differ, "two different files recorded one digest"
+
+
+def test_local_tokenizer_loads_with_from_str_on_the_hashed_bytes(
+    named_tmp: Path, monkeypatch
+) -> None:
+    calls = _fake_tokenizers(monkeypatch)
+    link, _ = _cached_file(named_tmp)
+    tok = emb.LocalVoyageTokenizer(link)
+    from_str_calls = len(calls["from_str"])
+    assert from_str_calls == 1, "from_str was not called once"
+    from_file_calls = len(calls["from_file"])
+    assert from_file_calls == 0, "from_file was called"
+    from_pretrained_calls = len(calls["from_pretrained"])
+    assert from_pretrained_calls == 0, "from_pretrained was called"
+    text = calls["from_str"][0]
+    assert isinstance(text, str)
+    assert text.encode("utf-8") == _TOKENIZER_BYTES
+    assert hashlib.sha256(text.encode("utf-8")).hexdigest() == tok.tokenizer_sha256
+
+
+def test_local_tokenizer_overrides_only_init() -> None:
+    cls = emb.LocalVoyageTokenizer
+    assert issubclass(cls, emb.VoyageTokenizer)
+    own = {
+        name for name, value in vars(cls).items()
+        if callable(value) or isinstance(value, (property, classmethod))
+    }
+    assert own == {"__init__"}
+    assert cls.count is emb.VoyageTokenizer.count
+    assert cls.slice is emb.VoyageTokenizer.slice
+
+
+# The audit pattern of tests/test_score_retrieval.py: installed once, and off unless
+# a test turns it on. It records every path, not the paths under one root, because
+# the claim here is that nothing outside one file is touched; it has no deny mode,
+# and it also counts socket events.
+# Python's hook cannot see what the `tokenizers` package does in its compiled code.
+_AUDIT: dict = {"active": False, "touched": [], "network": 0}
+
+
+def _audit(event: str, args: tuple) -> None:
+    if not _AUDIT["active"]:
+        return
+    if event in ("socket.connect", "socket.getaddrinfo"):
+        _AUDIT["network"] += 1
+    elif event in ("open", "os.listdir", "os.scandir", "glob.glob"):
+        target = args[0] if args else None
+        if isinstance(target, (str, bytes, os.PathLike)):
+            _AUDIT["touched"].append(os.path.realpath(os.fsdecode(target)))
+
+
+sys.addaudithook(_audit)
+
+
+@contextlib.contextmanager
+def _watched():
+    _AUDIT.update(active=True, touched=[], network=0)
+    try:
+        yield
+    finally:
+        _AUDIT["active"] = False
+
+
+def _hook_fires_on_a_stand_in(directory: Path) -> None:
+    """The hook is shown to fire first, so an empty record is not a hook that never
+    ran. The socket branch is driven by calling the hook directly: raising the real
+    event could reach the network guard in score_retrieval if both are loaded."""
+    stand_in = directory / "stand-in"
+    stand_in.mkdir()
+    with _watched():
+        (stand_in / "probe.txt").write_text("x")
+        _audit("socket.connect", ())
+    opens_seen = len(_AUDIT["touched"])
+    assert opens_seen > 0, "the audit hook did not record an open"
+    socket_events = _AUDIT["network"]
+    assert socket_events == 1, "the audit hook did not count a socket event"
+
+
+def test_local_tokenizer_opens_only_the_named_file(named_tmp: Path, monkeypatch) -> None:
+    """One open, of the resolved file, and no socket event, on both paths through
+    `__init__`. Exactly one open is also what shows no second Python-level read
+    between the hash and the load. Failures report counts only."""
+    _fake_tokenizers(monkeypatch)
+    link, blob = _cached_file(named_tmp)
+    _hook_fires_on_a_stand_in(named_tmp)
+    emb.LocalVoyageTokenizer(link)  # any lazy import lands here, outside the watch
+
+    with _watched():
+        emb.LocalVoyageTokenizer(link)
+    expected = os.path.realpath(blob)
+    outside = [path for path in _AUDIT["touched"] if path != expected]
+    n_outside = len(outside)
+    assert n_outside == 0, f"{n_outside} path(s) touched outside the named file"
+    n_named = _AUDIT["touched"].count(expected)
+    assert n_named == 1, "the named file was not opened once"
+    sockets_on_build = _AUDIT["network"]
+    assert sockets_on_build == 0, "a socket event during construction"
+
+    with pytest.raises(FileNotFoundError):
+        with _watched():
+            emb.LocalVoyageTokenizer(named_tmp / "absent.json")
+    touched_on_refusal = len(_AUDIT["touched"])
+    assert touched_on_refusal == 0, "a refused file still touched a path"
+    sockets_on_refusal = _AUDIT["network"]
+    assert sockets_on_refusal == 0, "a socket event during a refusal"
+
+
+def test_local_tokenizer_keeps_the_parents_setup(named_tmp: Path, monkeypatch) -> None:
+    """The parent's `__init__` is not called, so what it sets up is repeated here."""
+    _fake_tokenizers(monkeypatch)
+    link, _ = _cached_file(named_tmp)
+    tok = emb.LocalVoyageTokenizer(link, model="fixture-model")
+    assert tok.name == "fixture-model"
+    assert tok._tok.no_truncation_calls == 1
+    default_name = emb.LocalVoyageTokenizer(link).name
+    assert default_name == emb.VOYAGE_MODEL, "the default model was not used"
+
+
+def test_local_tokenizer_lifts_truncation_on_a_real_file(named_tmp: Path) -> None:
+    """The real package on a tiny file saved with truncation on. The control shows
+    the file really truncates, so a full count proves `no_truncation` took effect."""
+    hf = pytest.importorskip("tokenizers")
+    from tokenizers.models import WordLevel
+    from tokenizers.pre_tokenizers import Whitespace
+
+    real = hf.Tokenizer(WordLevel({"[UNK]": 0, "alpha": 1, "bravo": 2}, unk_token="[UNK]"))
+    real.pre_tokenizer = Whitespace()
+    real.enable_truncation(max_length=2)
+    raw = real.to_str().encode("utf-8")
+    link, _ = _cached_file(named_tmp, raw)
+    text = "alpha bravo alpha"
+
+    control = hf.Tokenizer.from_str(raw.decode("utf-8"))
+    control_count = len(control.encode(text).ids)
+    assert control_count == 2, "the fixture file does not truncate"
+
+    tok = emb.LocalVoyageTokenizer(link)
+    assert tok.count(text) == 3
+    assert tok.tokenizer_sha256 == hashlib.sha256(raw).hexdigest()
