@@ -307,6 +307,35 @@ class VoyageTokenizer(Tokenizer):
         return self._tok.decode(self._tok.encode(text).ids[start:end])
 
 
+class LocalVoyageTokenizer(VoyageTokenizer):
+    """`VoyageTokenizer` loaded from a file already on disk, never from the Hub.
+
+    The parent's `from_pretrained` can fetch, so this class never calls the
+    parent's `__init__`. An absent file is refused before anything is loaded.
+    The file is read once: the bytes hashed are the bytes loaded, so
+    `tokenizer_sha256` describes the tokenizer actually in use.
+
+    `path` may be a symlink, as the Hub cache's snapshot entries are; it is
+    resolved first and the target is read.
+    """
+
+    def __init__(self, path: Path | str, model: str = VOYAGE_MODEL) -> None:
+        resolved = Path(path).resolve()
+        if not resolved.is_file():
+            raise FileNotFoundError(
+                f"tokenizer file not found: {resolved}\n"
+                "Refusing rather than fetching: this class never reaches the network."
+            )
+        from tokenizers import Tokenizer as HFTokenizer  # type: ignore
+
+        raw = resolved.read_bytes()
+        self.name = model
+        self.tokenizer_sha256 = hashlib.sha256(raw).hexdigest()
+        # `from_str` takes text. A strict decode keeps every byte or raises.
+        self._tok = HFTokenizer.from_str(raw.decode("utf-8"))
+        self._tok.no_truncation()
+
+
 def plan_batches(
     sizes: list[int],
     cap_tokens: int = VOYAGE_REQUEST_TOKEN_CAP,
