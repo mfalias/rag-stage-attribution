@@ -625,6 +625,121 @@ def test_prep_window_texts_match_cut(env, mods):
     assert wrong_keys == 0
 
 
+INTERIM_EMPTY_MESSAGE = "refused: this empty-document rule is not built yet"
+
+
+@pytest.mark.parametrize("rule", ("skip", "refuse"))
+def test_prep_refuses_unbuilt_empty_document_rule(rule, env, mods, capfd):
+    """Ruling (j) of 2026-11-11 and the 2026-11-12 annotation to the prep entry: with
+    skip or refuse and an empty document in count.json, the prep refuses before the claim
+    with a fixed message, writing no record and no window file, printing no path or id."""
+    path = _record(env, "count.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"outcome": "completed", "reads": {},
+                                "counts": {"empty_documents": 1}}), encoding="utf-8")
+    code = _call(mods, _argv("prep", env, {"--empty-documents": rule}))
+    out, err = capfd.readouterr()
+    assert code == INTERIM_EMPTY_MESSAGE
+    path_hits = (str(code) + out + err).count(str(env.root))
+    assert path_hits == 0
+    id_hits = sum((str(code) + out + err).count(s) for s in SENTINELS)
+    assert id_hits == 0
+    written = _record(env, "prep.json").exists() or _data_dir(env).exists()
+    assert not written
+
+
+RUN_ID_MESSAGE = "refused: the run id does not match the required pattern"
+KEY_MESSAGE = "refused: a provider key is reachable"
+ENV_MESSAGE = "refused: the .env file is unreadable"
+COUNT_MESSAGE = "refused: the count record for this run id is missing or not completed"
+NO_RECORD_MESSAGES = {
+    "bad_run_id": RUN_ID_MESSAGE,
+    "build_run_id": RUN_ID_MESSAGE,
+    "key_in_environment": KEY_MESSAGE,
+    "key_in_dotenv": KEY_MESSAGE,
+    "dotenv_unreadable": ENV_MESSAGE,
+    "dotenv_not_utf8": ENV_MESSAGE,
+    "existing_record": "refused: a record for this run id already exists",
+    "count_missing": COUNT_MESSAGE,
+    "count_failed": COUNT_MESSAGE,
+    "count_empty": COUNT_MESSAGE,
+    "existing_data_dir": "refused: a window directory for this run id already exists",
+}
+PREP_ONLY_CASES = ("count_missing", "count_failed", "count_empty", "existing_data_dir")
+MESSAGE_CASES = tuple((sub, case) for case in NO_RECORD_MESSAGES for sub in SUBS
+                      if sub == "prep" or case not in PREP_ONLY_CASES)
+
+
+@pytest.mark.parametrize(("sub", "case"), MESSAGE_CASES)
+def test_no_record_refusal_messages(sub, case, env, mods, monkeypatch, capfd):
+    """MF's rulings of 2026-11-12: each refusal before the claim has its fixed message,
+    writes no record and no window file, and prints no path."""
+    if case not in ("count_missing", "count_failed", "count_empty"):
+        _prepare(sub, env)
+    run_id = {"bad_run_id": "not a run id",
+              "build_run_id": "2026-11-10-windows-build"}.get(case, RUN_ID)
+    record = _record(env, f"{sub}.json", run_id)
+    count_record = _record(env, "count.json")
+    dotenv = env.repo / ".env"
+    if case == "key_in_environment":
+        monkeypatch.setenv("VOYAGE_API_KEY", "fixture-not-a-key")
+    elif case == "key_in_dotenv":
+        dotenv.write_text("VOYAGE_API_KEY=fixture-not-a-key\n", encoding="utf-8")
+    elif case == "dotenv_unreadable":
+        dotenv.mkdir()
+    elif case == "dotenv_not_utf8":
+        dotenv.write_bytes(bytes([0xFF, 0xFE]))
+    elif case == "existing_record":
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_bytes(b"earlier")
+    elif case in ("count_failed", "count_empty"):
+        count_record.parent.mkdir(parents=True)
+        count_record.write_text("" if case == "count_empty" else
+                                json.dumps({"outcome": "failed", "reads": {}}),
+                                encoding="utf-8")
+    elif case == "existing_data_dir":
+        _data_dir(env).mkdir(parents=True)
+    code = _call(mods, _argv(sub, env, {"--run-id": run_id}))
+    out, err = capfd.readouterr()
+    assert code == NO_RECORD_MESSAGES[case]
+    path_hits = (str(code) + out + err).count(str(env.root))
+    assert path_hits == 0
+    if case == "existing_record":
+        unchanged = record.read_bytes() == b"earlier"
+        assert unchanged
+    else:
+        written = record.exists()
+        assert not written
+    if case == "existing_data_dir":
+        entries = len(list(_data_dir(env).iterdir()))
+        assert entries == 0
+    else:
+        data_written = _data_dir(env, run_id).exists()
+        assert not data_written
+
+
+@pytest.mark.parametrize("sub", SUBS)
+def test_unexpected_error_writes_failed_record(sub, env, mods, monkeypatch, capfd):
+    """MF's ruling of 2026-11-12 on errors no other refusal covers: an exception after
+    the claim is recorded as failed with its type and a fixed reason, never its message."""
+    _prepare(sub, env)
+
+    def boom(*args, **kwargs):
+        raise RuntimeError(WORD)
+
+    monkeypatch.setattr(mods.pw, "cut", boom)
+    code = _call(mods, _argv(sub, env))
+    out, err = capfd.readouterr()
+    assert code == "failed: an unexpected error"
+    text = _record(env, f"{sub}.json").read_text(encoding="utf-8")
+    data = json.loads(text)
+    assert data["outcome"] == "failed"
+    assert data["exception_type"] == "RuntimeError"
+    assert data["reason"] == "an unexpected error"
+    hits = sum((str(code) + out + err + text).count(s) for s in (*SENTINELS, str(env.root)))
+    assert hits == 0
+
+
 # --- T0, B1, B2 ---------------------------------------------------------------------
 def test_fixed_path_defaults(mods):
     """Prep entry items 2, 5 and 9, annotation point (13), second annotation point (1)."""
