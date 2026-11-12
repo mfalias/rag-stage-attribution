@@ -1,0 +1,55 @@
+{
+  "run_id": "2026-11-12-windows-prep",
+  "outcome": "completed",
+  "exception_type": null,
+  "reason": null,
+  "checks_run": [
+    "run_id_pattern",
+    "no_reachable_provider_key",
+    "no_existing_record",
+    "count_record_completed",
+    "empty_document_rule_built",
+    "no_existing_window_directory",
+    "price_check",
+    "ceiling"
+  ],
+  "reads": {
+    "env_file": ".env",
+    "count_record": "docs/windows/2026-11-12-windows-prep/count.json",
+    "corpus_manifest": "manifests/corpus-manifest.json",
+    "tokenizer": null,
+    "corpus_texts": null
+  },
+  "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+  "window_plan": {
+    "window_words": 750,
+    "window_stride": 500
+  },
+  "counts": {
+    "documents": 6835,
+    "windows": 42966,
+    "tokens": 45294322,
+    "empty_documents": 0
+  },
+  "created_utc": "2026-11-12T06:35:32+00:00",
+  "code_commit": "b7413e00a84cc7667112cd3d7e58d21ebd839b30",
+  "code_dirty": false,
+  "cost": {
+    "model_calls": 0,
+    "network_attempts": 0,
+    "spend_usd": 0.0
+  },
+  "price_check": {
+    "checked": "2026-11-12",
+    "price_per_mtok": 0.02,
+    "age_days": 0,
+    "max_age_days": 7
+  },
+  "projected_cost_usd": 0.9058864400000001,
+  "ceiling_usd": 2.0,
+  "empty_document_rule": "one-window",
+  "windows_file": {
+    "sha256": "de672aad2c78bfecf466276c49a02fcb352c0659aa9bdec65e44a19586ec330d",
+    "lines": 42966
+  }
+}
