@@ -1,10 +1,13 @@
-"""Tests for scripts/build_windows.py: the count and prep stages of the window-store build.
+"""Tests for scripts/build_windows.py: the count, prep and build stages of the window store.
 
 The vault's decisions/portfolio.md governs them: the entry headed "2026-11-06 — Project 4:
 the window-build prep stage and the dated price check", and its two annotations headed
 "2026-11-10 — the prep stage: refusals, records, empty documents, decoding, the corpus copy
 and the tests." and "2026-11-10 — the prep stage: the repo-root constant, the window-text
-file and the store manifest." The build subcommand is a stub here; its tests come later.
+file and the store manifest." The build's tests follow the entry headed "2026-11-13 —
+Project 4: the keyed window-store build" and its annotation to the 2026-11-05 entry. The
+build's refusal of an empty window list has no test: it is unreachable behind the
+counts.windows and line-count checks.
 
 Every fixture is made up. The document ids are sentinels that match neither the
 document-id pattern nor the shape of a query id, and the corpus text is one repeated
@@ -415,7 +418,6 @@ PREP_ONLY_KEYS = ("price_check", "projected_cost_usd", "ceiling_usd", "empty_doc
                   "windows_file")
 PREP_FLAGS = ("--run-id", "--tokenizer", "--price-per-mtok", "--price-checked",
               "--max-price-age-days", "--empty-documents")
-BUILD_STUB_MESSAGE = "refused: build is not built yet"
 # Fixture totals: 750 + 700 words in the long document's two windows, 10, and 0.
 FIXTURE_TOKENS = 1460
 
@@ -740,7 +742,7 @@ def test_unexpected_error_writes_failed_record(sub, env, mods, monkeypatch, capf
     assert hits == 0
 
 
-# --- T0, B1, B2 ---------------------------------------------------------------------
+# --- T0 -----------------------------------------------------------------------------
 def test_fixed_path_defaults(mods):
     """Prep entry items 2, 5 and 9, annotation point (13), second annotation point (1)."""
     bw = mods.bw
@@ -750,33 +752,766 @@ def test_fixed_path_defaults(mods):
     assert bw.WINDOWS_DATA_DIR == REPO_ROOT / "data" / "windows"
 
 
-def test_build_stub_refuses_and_writes_nothing(env, mods):
-    """The build is a stub until its own pair: a fixed refusal, no import, no read, no write."""
-    before = sorted(env.root.rglob("*"))
-    code = _call(mods, ["build"])
-    assert code == BUILD_STUB_MESSAGE
-    unchanged = sorted(env.root.rglob("*")) == before
-    assert unchanged
-    imported = "score_retrieval" in sys.modules
-    assert not imported
-    assert env.calls["from_str"] == 0
+# --- the keyed build (entry headed "2026-11-13 - Project 4: the keyed window-store build")
+# BUILD_RUN_ID's date is not tied to the patched _today; only its pattern matters.
+BUILD_RUN_ID = "2026-11-13-windows-build"
+EARLIER_RUN_ID = "2026-11-12-windows-build"
+BUILD_REQUIRED = ("--run-id", "--prep-run-id", "--tokenizer", "--price-per-mtok")
+MODEL = "voyage-4-lite"
+DIMENSION = 1024
+FIXTURE_WINDOWS = 4
+FIRST_WINDOW_TOKENS = 750
+EARLIER_PATTERN = "docs/windows/*-windows-build*/build.json"
+ROW_ORDER_RULE = "vector row i is windows.jsonl line i"
+COMPLETED_LINE = ("build completed: {windows} windows, {tokens} tokens, {requests} requests,"
+                  " {billed} billed tokens")
+
+# Refusals that write no record, one message per family.
+BUILD_RUN_ID_MESSAGE = "refused: the run id does not match the required pattern"
+BUILD_EXISTING_RECORD_MESSAGE = "refused: a record for this run id already exists"
+PREP_RECORD_MESSAGE = ("refused: the prep record is missing, empty, unreadable"
+                       " or not completed")
+EARLIER_BUILD_MESSAGE = "refused: an earlier build record shows spend or cannot be classified"
+BUILD_DATA_DIR_MESSAGE = "refused: a window directory for this run id already exists"
+
+# Refusals after the claim: (recorded outcome, recorded reason); the exit is "refused: " + reason.
+PRICE_OUTCOME = "refused: price check"
+CEILING_OUTCOME = "refused by the preflight"
+WINDOWS_OUTCOME = "refused: window texts"
+TOKENIZER_OUTCOME = "refused: tokenizer"
+KEY_OUTCOME = "refused: provider key"
+BILLED_OUTCOME = "refused: embedder cannot report billed tokens"
+BILLED_REASON = "the embedder cannot report billed tokens"
+STOPPED_OUTCOME = "stopped by the ceiling"
+STOPPED_REASON = "the next request would pass the ceiling"
+UNEXPECTED_MESSAGE = "failed: an unexpected error"
+UNEXPECTED_REASON = "an unexpected error"
+INTERRUPTED_REASON = "the run was interrupted"
+READBACK_MESSAGE = "failed: the vector file differs on read-back"
+READBACK_REASON = "the vector file differs on read-back"
+_WINDOWS_COUNT_REASON = "the window count differs from the prep record's"
+_WINDOWS_PARSE_REASON = "the window texts are not valid UTF-8 JSON lines"
+_DOTENV_KEY_REASON = "a provider key is in the .env file"
+_DOTENV_READ_REASON = "the .env file is unreadable"
+POST_CLAIM_CASES = {
+    "price_after_n": (PRICE_OUTCOME, "the price check is older than the allowed age"),
+    "price_future": (PRICE_OUTCOME, "the price check is dated after the run date"),
+    "price_rate_constant": (PRICE_OUTCOME,
+                            "the price per million tokens differs from the recorded rate"),
+    "price_rate_prep": (PRICE_OUTCOME,
+                        "the price per million tokens differs from the prep record's price"),
+    "ceiling": (CEILING_OUTCOME, "the projected cost passes the ceiling"),
+    "window_count_zero": (WINDOWS_OUTCOME, "the prep record counts no windows"),
+    "tokenizer_absent": (TOKENIZER_OUTCOME, "the tokenizer file is absent"),
+    "tokenizer_not_utf8": (TOKENIZER_OUTCOME, "the tokenizer file is not valid UTF-8"),
+    "tokenizer_digest": (TOKENIZER_OUTCOME, "the tokenizer digest differs from the prep record's"),
+    "windows_sha": (WINDOWS_OUTCOME, "the window texts digest differs from the prep record's"),
+    "windows_lines_file": (WINDOWS_OUTCOME, _WINDOWS_COUNT_REASON),
+    "windows_lines_counts": (WINDOWS_OUTCOME, _WINDOWS_COUNT_REASON),
+    "windows_not_json": (WINDOWS_OUTCOME, _WINDOWS_PARSE_REASON),
+    "windows_not_utf8": (WINDOWS_OUTCOME, _WINDOWS_PARSE_REASON),
+    "windows_token_sum": (WINDOWS_OUTCOME, "the token count differs from the prep record's"),
+    "env_unreadable": (KEY_OUTCOME, _DOTENV_READ_REASON),
+    "env_not_utf8": (KEY_OUTCOME, _DOTENV_READ_REASON),
+    "env_key_voyage": (KEY_OUTCOME, _DOTENV_KEY_REASON),
+    "env_key_anthropic": (KEY_OUTCOME, _DOTENV_KEY_REASON),
+    "env_key_openai": (KEY_OUTCOME, _DOTENV_KEY_REASON),
+    "env_export_key": (KEY_OUTCOME, _DOTENV_KEY_REASON),
+    "key_missing": (KEY_OUTCOME, "no provider key is set"),
+}
+BUILD_RECORD_KEYS = ("run_id", "outcome", "exception_type", "reason", "checks_run", "reads",
+                     "tokenizer_sha256", "created_utc", "code_commit", "code_dirty", "cost",
+                     "billed_tokens", "store_manifest_sha256")
+BUILD_CHECKS_RUN = ("run_id_pattern", "no_existing_record", "prep_record_readable",
+                    "no_blocking_earlier_record", "no_existing_window_directory",
+                    "price_check", "ceiling", "window_count", "tokenizer_digest",
+                    "window_texts", "no_provider_key_in_dotenv", "provider_key",
+                    "billed_tokens")
 
 
-def test_build_installs_no_guard_in_a_fresh_process(mods, named_tmp):
-    """Prep entry item 4, annotation points (9) and (10): in a fresh interpreter, importing
-    build_windows and running the build installs no guard. The child prints True or False
-    only and writes no file."""
+@pytest.fixture
+def build_mods(mods):
+    """mods plus embeddings and embed_corpus, imported with the deny gate on. Used only by
+    the build's tests; mods is unchanged."""
+    _DENY["active"] = True
+    try:
+        import embed_corpus as ec
+        import embeddings as eb
+    finally:
+        _DENY["active"] = False
+    return SimpleNamespace(bw=mods.bw, pw=mods.pw, pc=mods.pc, s2=mods.s2, eb=eb, ec=ec)
+
+
+class _FakeEmbedder:
+    """Offline and deterministic: row r of the run is one-hot at r mod DIMENSION. Bills the
+    tokens it is given, records each call's kind and size, and can raise on a chosen call."""
+
+    def __init__(self, reports_spend: bool = True) -> None:
+        self.name = MODEL
+        self.dimension = DIMENSION
+        if reports_spend:
+            self.tokens_used = 0
+        self.calls: list[tuple[str, int]] = []
+        self.raise_on_call: int | None = None
+        self.raise_with: BaseException | None = None
+        self.extra_billed = 0
+        self._rows = 0
+
+    def embed(self, texts, kind="document", token_counts=None):
+        import numpy as np
+        self.calls.append((kind, len(texts)))
+        if self.raise_on_call == len(self.calls):
+            raise self.raise_with
+        if hasattr(self, "tokens_used"):
+            self.tokens_used += sum(token_counts or []) + self.extra_billed
+            self.extra_billed = 0
+        rows = np.zeros((len(texts), self.dimension), dtype=np.float32)
+        for i in range(len(texts)):
+            rows[i, (self._rows + i) % self.dimension] = 1.0
+        self._rows += len(texts)
+        return rows
+
+
+@pytest.fixture
+def build_env(env, build_mods, monkeypatch):
+    """A completed count and prep under RUN_ID as the build's input; then score_retrieval
+    set to None in sys.modules, so any import of it during the build raises (entry item
+    4); embeddings.REPO_ROOT patched to the fixture repo; VoyageEmbedder.from_env returning
+    a fake, counted."""
+    _complete("count", env, build_mods)
+    _complete("prep", env, build_mods)
+    monkeypatch.setitem(sys.modules, "score_retrieval", None)
+    monkeypatch.setattr(build_mods.eb, "REPO_ROOT", env.repo)
+    key = SimpleNamespace(embedder=_FakeEmbedder(), calls=0, missing=False)
+
+    def from_env(*args, **kwargs):
+        key.calls += 1
+        if key.missing:
+            raise RuntimeError("VOYAGE_API_KEY is not set")
+        return key.embedder
+
+    monkeypatch.setattr(build_mods.eb.VoyageEmbedder, "from_env", from_env)
+    return SimpleNamespace(env=env, mods=build_mods, key=key, prep=_record(env, "prep.json"),
+                           windows=_data_dir(env) / "windows.jsonl")
+
+
+def _build_argv(env, over: dict | None = None) -> list[str]:
+    args = {"--run-id": BUILD_RUN_ID, "--prep-run-id": RUN_ID,
+            "--tokenizer": str(env.tokenizer), "--price-per-mtok": "0.02"}
+    args.update(over or {})
+    argv = ["build"]
+    for flag, value in args.items():
+        if value is not None:
+            argv += [flag, value]
+    return argv
+
+
+def _build_record(b, run_id: str = BUILD_RUN_ID) -> Path:
+    return _record(b.env, "build.json", run_id)
+
+
+def _build_data_dir(b, run_id: str = BUILD_RUN_ID) -> Path:
+    return _data_dir(b.env, run_id)
+
+
+def _last_line(err: str) -> str:
+    lines = err.strip().splitlines()
+    return lines[-1] if lines else ""
+
+
+def _clean_earlier() -> dict:
+    """An earlier failed attempt that billed nothing and left no request unanswered."""
+    return {"outcome": "failed", "reads": {}, "billed_tokens": 0,
+            "cost": {"model_calls": 0, "network_attempts": 0, "requests_sent": 0,
+                     "spend_usd": 0.0}}
+
+
+def _earlier_content(case: str):
+    if case == "earlier_empty":
+        return b""
+    if case == "earlier_unreadable":
+        return b"\xff\xfe"
+    data = _clean_earlier()
+    if case == "earlier_billed":
+        data["billed_tokens"] = 5
+    elif case == "earlier_billed_missing":
+        del data["billed_tokens"]
+    elif case == "earlier_billed_null":
+        data["billed_tokens"] = None
+    elif case == "earlier_attempts_missing":
+        del data["cost"]["network_attempts"]
+    elif case == "earlier_sent_missing":
+        del data["cost"]["requests_sent"]
+    elif case == "earlier_unanswered":
+        data["cost"]["network_attempts"] = 1
+    return data
+
+
+def _earlier_record(b, content, run_id: str = EARLIER_RUN_ID) -> Path:
+    path = _build_record(b, run_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = content if isinstance(content, bytes) else json.dumps(content).encode("utf-8")
+    path.write_bytes(data)
+    return path
+
+
+def _edit_prep(b, change) -> None:
+    data = _load(b.prep)
+    change(data)
+    b.prep.write_text(json.dumps(data), encoding="utf-8")
+
+
+def _set_windows(b, raw: bytes) -> None:
+    """Replace windows.jsonl and record its digest in prep.json, so the sha check passes."""
+    import hashlib
+    b.windows.write_bytes(raw)
+    _edit_prep(b, lambda d: d["windows_file"].update(sha256=hashlib.sha256(raw).hexdigest()))
+
+
+def _one_input_per_request(b, monkeypatch) -> None:
+    original = b.mods.eb.plan_batches
+    cap = b.mods.eb.VOYAGE_REQUEST_TOKEN_CAP
+
+    def plan(sizes, cap_tokens=cap, max_inputs=1):
+        return original(sizes, cap_tokens, 1)
+
+    monkeypatch.setattr(b.mods.eb, "plan_batches", plan)
+
+
+def _assert_cost_block(data: dict) -> None:
+    """Every recorded failure fills the cost block: ints, spend a number or null, and
+    billed_tokens 0, an int, or null only where reading it failed."""
+    cost = data["cost"]
+    for key in ("model_calls", "network_attempts", "requests_sent"):
+        value = cost[key]
+        assert isinstance(value, int) and not isinstance(value, bool)
+    spend = cost["spend_usd"]
+    assert spend is None or (isinstance(spend, (int, float)) and not isinstance(spend, bool))
+    billed = data["billed_tokens"]
+    assert billed is None or (isinstance(billed, int) and not isinstance(billed, bool))
+    assert cost["model_calls"] == cost["requests_sent"]
+
+
+def _leaks(b, *texts: str) -> int:
+    """Sentinels and the fixture root, counted and never formatted."""
+    return sum(t.count(s) for t in texts for s in (*SENTINELS, str(b.env.root)))
+
+
+NO_RECORD_BUILD_CASES = {
+    "bad_run_id": BUILD_RUN_ID_MESSAGE,
+    "prep_run_id_shape": BUILD_RUN_ID_MESSAGE,
+    "existing_record": BUILD_EXISTING_RECORD_MESSAGE,
+    "own_id_record_with_spend": BUILD_EXISTING_RECORD_MESSAGE,
+    "prep_absent": PREP_RECORD_MESSAGE,
+    "prep_empty": PREP_RECORD_MESSAGE,
+    "prep_unreadable": PREP_RECORD_MESSAGE,
+    "prep_not_completed": PREP_RECORD_MESSAGE,
+    "earlier_empty": EARLIER_BUILD_MESSAGE,
+    "earlier_unreadable": EARLIER_BUILD_MESSAGE,
+    "earlier_billed": EARLIER_BUILD_MESSAGE,
+    "earlier_billed_missing": EARLIER_BUILD_MESSAGE,
+    "earlier_billed_null": EARLIER_BUILD_MESSAGE,
+    "earlier_attempts_missing": EARLIER_BUILD_MESSAGE,
+    "earlier_sent_missing": EARLIER_BUILD_MESSAGE,
+    "earlier_unanswered": EARLIER_BUILD_MESSAGE,
+    "existing_data_dir": BUILD_DATA_DIR_MESSAGE,
+}
+
+
+def _no_record_condition(case: str, b, run_id: str | None = None) -> str:
+    """Set one condition the build refuses before the claim; return the run id to call."""
+    if run_id is None:
+        run_id = {"bad_run_id": "not a run id",
+                  "prep_run_id_shape": "2026-11-13-windows-prep"}.get(case, BUILD_RUN_ID)
+    if case == "existing_record":
+        _earlier_record(b, b"earlier", run_id)
+    elif case == "own_id_record_with_spend":
+        data = _clean_earlier()
+        data["billed_tokens"] = 5
+        _earlier_record(b, data, run_id)
+    elif case == "prep_absent":
+        b.prep.unlink()
+    elif case == "prep_empty":
+        b.prep.write_bytes(b"")
+    elif case == "prep_unreadable":
+        b.prep.write_bytes(b"\xff\xfe")
+    elif case == "prep_not_completed":
+        _edit_prep(b, lambda d: d.update(outcome="failed"))
+    elif case.startswith("earlier_"):
+        _earlier_record(b, _earlier_content(case))
+    elif case == "existing_data_dir":
+        _build_data_dir(b, run_id).mkdir(parents=True)
+    return run_id
+
+
+def _post_claim_condition(case: str, b, monkeypatch) -> dict:
+    """Set one condition the build refuses after the claim; return argv changes."""
+    env, bw = b.env, b.mods.bw
+    if case == "price_after_n":
+        monkeypatch.setattr(bw, "_today", lambda: dt.date(2026, 11, 17))
+    elif case == "price_future":
+        monkeypatch.setattr(bw, "_today", lambda: dt.date(2026, 11, 8))
+    elif case == "price_rate_constant":
+        return {"--price-per-mtok": "0.03"}
+    elif case == "price_rate_prep":
+        _edit_prep(b, lambda d: d["price_check"].update(price_per_mtok=0.03))
+    elif case == "ceiling":
+        _edit_prep(b, lambda d: d["counts"].update(tokens=100_000_001))
+    elif case == "window_count_zero":
+        _edit_prep(b, lambda d: d["counts"].update(windows=0))
+    elif case == "tokenizer_absent":
+        return {"--tokenizer": str(env.root / "absent-tokenizer.json")}
+    elif case == "tokenizer_not_utf8":
+        path = env.root / "tokenizer-not-utf8.json"
+        path.write_bytes(b"\xff\xfe")
+        return {"--tokenizer": str(path)}
+    elif case == "tokenizer_digest":
+        path = env.root / "tokenizer-other.json"
+        path.write_bytes(b'{"fixture": "other"}')
+        return {"--tokenizer": str(path)}
+    elif case == "windows_sha":
+        with b.windows.open("ab") as handle:
+            handle.write(b"\n")
+    elif case == "windows_lines_file":
+        _edit_prep(b, lambda d: d["windows_file"].update(lines=FIXTURE_WINDOWS + 1))
+    elif case == "windows_lines_counts":
+        _edit_prep(b, lambda d: d["counts"].update(windows=FIXTURE_WINDOWS + 1))
+    elif case == "windows_not_json":
+        _set_windows(b, b"not json\n" * FIXTURE_WINDOWS)
+    elif case == "windows_not_utf8":
+        _set_windows(b, b"\xff\n" * FIXTURE_WINDOWS)
+    elif case == "windows_token_sum":
+        _edit_prep(b, lambda d: d["counts"].update(tokens=FIXTURE_TOKENS + 1))
+    elif case == "env_unreadable":
+        (env.repo / ".env").mkdir()
+    elif case == "env_not_utf8":
+        (env.repo / ".env").write_bytes(b"\xff\n")
+    elif case.startswith("env_key_"):
+        name = {"env_key_voyage": "VOYAGE_API_KEY", "env_key_anthropic": "ANTHROPIC_API_KEY",
+                "env_key_openai": "OPENAI_API_KEY"}[case]
+        (env.repo / ".env").write_text(f"{name}=fixture-not-a-key\n", encoding="utf-8")
+    elif case == "env_export_key":
+        (env.repo / ".env").write_text("export VOYAGE_API_KEY=fixture-not-a-key\n",
+                                       encoding="utf-8")
+    elif case == "key_missing":
+        b.key.missing = True
+    return {}
+
+def test_build_without_arguments_exits_through_argparse(build_mods, capfd):
+    """Ruling of 2026-11-13: no arguments exits through argparse, naming all four flags."""
+    code = _call(build_mods, ["build"])
+    out, err = capfd.readouterr()
+    assert code == 2
+    expected = ("build_windows.py build: error: the following arguments are required: "
+                + ", ".join(BUILD_REQUIRED))
+    assert _last_line(err) == expected
+
+
+@pytest.mark.parametrize("flag", BUILD_REQUIRED)
+def test_build_missing_argument(flag, env, build_mods, capfd):
+    """Entry item 2: each required flag, when missing, is the only one argparse names."""
+    code = _call(build_mods, _build_argv(env, {flag: None}))
+    out, err = capfd.readouterr()
+    assert code == 2
+    expected = "build_windows.py build: error: the following arguments are required: " + flag
+    assert _last_line(err) == expected
+
+
+@pytest.mark.parametrize("flag", ("--price-checked", "--max-price-age-days"))
+def test_build_rejects_prep_flag(flag, env, build_mods, capfd):
+    """Entry item 2: the check date and N come from prep.json, never as arguments."""
+    value = {"--price-checked": "2026-11-09", "--max-price-age-days": "7"}[flag]
+    code = _call(build_mods, _build_argv(env, {flag: value}))
+    out, err = capfd.readouterr()
+    assert code == 2
+    assert _last_line(err) == f"build_windows.py: error: unrecognized arguments: {flag} {value}"
+
+
+@pytest.mark.parametrize("case", tuple(NO_RECORD_BUILD_CASES))
+def test_build_no_record_refusals(case, build_env):
+    """Entry items 5 and 7, and the annotation of 2026-11-13: refused before the claim, with
+    nothing written, no key read and no request."""
+    b = build_env
+    run_id = _no_record_condition(case, b)
+    record = _build_record(b, run_id)
+    before = record.read_bytes() if record.exists() else None
+    data_dir = _build_data_dir(b, run_id)
+    dir_before = sorted(data_dir.rglob("*")) if data_dir.exists() else None
+    code = _call(b.mods, _build_argv(b.env, {"--run-id": run_id}))
+    assert code == NO_RECORD_BUILD_CASES[case]
+    path_hits = str(code).count(str(b.env.root))
+    assert path_hits == 0
+    after = record.read_bytes() if record.exists() else None
+    assert after == before
+    dir_after = sorted(data_dir.rglob("*")) if data_dir.exists() else None
+    assert dir_after == dir_before
+    assert b.key.calls == 0
+    assert b.key.embedder.calls == []
+
+
+@pytest.mark.parametrize("case", ("zero_spend_failed", "build_json_under_prep_dir"))
+def test_build_earlier_records_that_do_not_block(case, build_env):
+    """Entry item 7: a zero-spend failed attempt does not block, and the glob reads only
+    *-windows-build* directories; the count found is recorded."""
+    b = build_env
+    if case == "zero_spend_failed":
+        _earlier_record(b, _clean_earlier())
+        found = 1
+    else:
+        data = _clean_earlier()
+        data["billed_tokens"] = 5
+        _earlier_record(b, data, RUN_ID)
+        found = 0
+    code = _call(b.mods, _build_argv(b.env))
+    assert code in (0, None)
+    data = _load(_build_record(b))
+    assert data["outcome"] == "completed"
+    assert data["reads"]["earlier_build_records"] == {"pattern": EARLIER_PATTERN, "found": found}
+
+
+NO_RECORD_PAIRS = (
+    ("bad_run_id", "existing_record"),
+    ("existing_record", "prep_absent"),
+    ("prep_absent", "earlier_billed"),
+    ("earlier_billed", "existing_data_dir"),
+)
+
+
+@pytest.mark.parametrize("first, second", NO_RECORD_PAIRS)
+def test_build_no_record_order_pairs(first, second, build_env):
+    """Entry item 5's order: with two adjacent conditions set, the earlier refusal wins."""
+    b = build_env
+    run_id = _no_record_condition(first, b)
+    _no_record_condition(second, b, run_id)
+    code = _call(b.mods, _build_argv(b.env, {"--run-id": run_id}))
+    assert code == NO_RECORD_BUILD_CASES[first]
+
+
+@pytest.mark.parametrize("case", tuple(POST_CLAIM_CASES))
+def test_build_post_claim_refusals(case, build_env, monkeypatch):
+    """Entry item 9: refused after the claim with a fixed reason, recorded, before any
+    request and before the data directory exists."""
+    b = build_env
+    over = _post_claim_condition(case, b, monkeypatch)
+    outcome, reason = POST_CLAIM_CASES[case]
+    code = _call(b.mods, _build_argv(b.env, over))
+    assert code == "refused: " + reason
+    text = _build_record(b).read_text(encoding="utf-8")
+    data = json.loads(text)
+    assert data["outcome"] == outcome
+    assert data["reason"] == reason
+    assert data["billed_tokens"] == 0
+    _assert_cost_block(data)
+    b.mods.s2.check_record(data)
+    assert b.key.embedder.calls == []
+    data_dir_made = _build_data_dir(b).exists()
+    assert not data_dir_made
+    assert _leaks(b, str(code), text) == 0
+
+
+PASS_CASES = ("env_comment_line", "env_empty_value", "key_in_environment_only",
+              "price_age_exactly_n", "run_id_with_suffix")
+
+
+@pytest.mark.parametrize("case", PASS_CASES)
+def test_build_passes(case, build_env, monkeypatch):
+    """Entry items 3 and 9: conditions near a refusal that must still complete."""
+    b = build_env
+    run_id = BUILD_RUN_ID
+    if case == "env_comment_line":
+        (b.env.repo / ".env").write_text("# VOYAGE_API_KEY=fixture-not-a-key\n",
+                                         encoding="utf-8")
+    elif case == "env_empty_value":
+        (b.env.repo / ".env").write_text("VOYAGE_API_KEY=\n", encoding="utf-8")
+    elif case == "key_in_environment_only":
+        monkeypatch.setenv("VOYAGE_API_KEY", "fixture-not-a-key")
+    elif case == "price_age_exactly_n":
+        monkeypatch.setattr(b.mods.bw, "_today", lambda: dt.date(2026, 11, 16))
+    elif case == "run_id_with_suffix":
+        run_id = BUILD_RUN_ID + "-2"
+    code = _call(b.mods, _build_argv(b.env, {"--run-id": run_id}))
+    assert code in (0, None)
+    data = _load(_build_record(b, run_id))
+    assert data["outcome"] == "completed"
+
+
+POST_CLAIM_PAIRS = (
+    ("price_after_n", "ceiling"),
+    ("ceiling", "window_count_zero"),
+    ("window_count_zero", "tokenizer_absent"),
+    ("tokenizer_digest", "windows_sha"),
+    ("windows_sha", "env_key_voyage"),
+    ("env_key_voyage", "key_missing"),
+)
+
+
+@pytest.mark.parametrize("first, second", POST_CLAIM_PAIRS)
+def test_build_post_claim_order_pairs(first, second, build_env, monkeypatch):
+    """Entry item 9's order: with two adjacent conditions set, the earlier check wins."""
+    b = build_env
+    over = {**_post_claim_condition(first, b, monkeypatch),
+            **_post_claim_condition(second, b, monkeypatch)}
+    outcome, reason = POST_CLAIM_CASES[first]
+    code = _call(b.mods, _build_argv(b.env, over))
+    assert code == "refused: " + reason
+    data = _load(_build_record(b))
+    assert data["outcome"] == outcome
+    assert data["reason"] == reason
+
+
+@pytest.mark.parametrize("case", ("key_under_embeddings_root", "key_under_build_root_only"))
+def test_build_env_check_reads_embeddings_root(case, build_env, monkeypatch):
+    """Entry item 9(f): the check reads embeddings.REPO_ROOT / ".env", the file from_env
+    reads, not the build's own REPO_ROOT."""
+    b = build_env
+    other = b.env.root / "embeddings-root"
+    other.mkdir()
+    monkeypatch.setattr(b.mods.eb, "REPO_ROOT", other)
+    target = other if case == "key_under_embeddings_root" else b.env.repo
+    (target / ".env").write_text("VOYAGE_API_KEY=fixture-not-a-key\n", encoding="utf-8")
+    code = _call(b.mods, _build_argv(b.env))
+    if case == "key_under_embeddings_root":
+        assert code == "refused: " + _DOTENV_KEY_REASON
+    else:
+        assert code in (0, None)
+
+def test_build_completed_record_and_store(build_env, capfd):
+    """Entry items 13 to 16: the record, the reads, the cost block, the vector file and the
+    store manifest of a completed build."""
+    import hashlib
+    import numpy as np
+    b = build_env
+    (b.env.repo / ".env").write_text("# fixture\n", encoding="utf-8")
+    capfd.readouterr()
+    code = _call(b.mods, _build_argv(b.env))
+    out, err = capfd.readouterr()
+    assert code in (0, None)
+    assert out == COMPLETED_LINE.format(windows=FIXTURE_WINDOWS, tokens=FIXTURE_TOKENS,
+                                        requests=1, billed=FIXTURE_TOKENS) + "\n"
+    data = _load(_build_record(b))
+    assert sorted(data) == sorted(BUILD_RECORD_KEYS)
+    assert data["outcome"] == "completed"
+    assert data["checks_run"] == list(BUILD_CHECKS_RUN)
+    assert data["tokenizer_sha256"] == hashlib.sha256(_TOKENIZER_BYTES).hexdigest()
+    assert data["reads"] == {
+        "prep_record": f"docs/windows/{RUN_ID}/prep.json",
+        "earlier_build_records": {"pattern": EARLIER_PATTERN, "found": 0},
+        "env_file": ".env",
+        "provider_key": "VOYAGE_API_KEY",
+        "tokenizer": None,
+        "window_texts": f"data/windows/{RUN_ID}/windows.jsonl",
+    }
+    assert data["billed_tokens"] == FIXTURE_TOKENS
+    assert data["cost"] == {"model_calls": 1, "network_attempts": 1, "requests_sent": 1,
+                            "spend_usd": b.mods.ec.estimate_usd([FIXTURE_TOKENS])}
+    store = _build_data_dir(b)
+    names = sorted(p.name for p in store.iterdir())
+    assert names == ["store-manifest.json", "vectors.f32"]
+    vectors = (store / "vectors.f32").read_bytes()
+    assert vectors == np.eye(FIXTURE_WINDOWS, DIMENSION, dtype=np.float32).tobytes()
+    manifest_bytes = (store / "store-manifest.json").read_bytes()
+    assert data["store_manifest_sha256"] == hashlib.sha256(manifest_bytes).hexdigest()
+    prep = _load(b.prep)
+    assert json.loads(manifest_bytes) == {
+        "prep_run_id": RUN_ID,
+        "windows_sha256": prep["windows_file"]["sha256"],
+        "windows_lines": FIXTURE_WINDOWS,
+        "window_plan": prep["window_plan"],
+        "empty_document_rule": "one-window",
+        "model": MODEL,
+        "dimension": DIMENSION,
+        "input_type": "document",
+        "vectors_file": "vectors.f32",
+        "dtype": "float32",
+        "shape": [FIXTURE_WINDOWS, DIMENSION],
+        "vectors_sha256": hashlib.sha256(vectors).hexdigest(),
+        "row_order": ROW_ORDER_RULE,
+    }
+    assert b.key.embedder.calls == [("document", FIXTURE_WINDOWS)]
+
+
+@pytest.mark.parametrize("batching", ("default", "one_input_per_request"))
+def test_build_requests_and_attempts(batching, build_env, monkeypatch):
+    """Entry items 10 and 15, and item 18 (vi): one attempt and one request per slice of
+    embeddings.plan_batches, and model_calls equals requests_sent."""
+    b = build_env
+    slices = 1
+    if batching == "one_input_per_request":
+        _one_input_per_request(b, monkeypatch)
+        slices = FIXTURE_WINDOWS
+    code = _call(b.mods, _build_argv(b.env))
+    assert code in (0, None)
+    data = _load(_build_record(b))
+    cost = data["cost"]
+    assert cost["network_attempts"] == slices
+    assert cost["requests_sent"] == slices
+    assert cost["model_calls"] == cost["requests_sent"]
+    assert len(b.key.embedder.calls) == slices
+    kinds = {kind for kind, _ in b.key.embedder.calls}
+    assert kinds == {"document"}
+    assert data["billed_tokens"] == FIXTURE_TOKENS
+
+
+@pytest.mark.parametrize("phase", ("preflight", "billed_tokens", "embed"))
+def test_build_budget_stops(phase, build_env, monkeypatch, capfd):
+    """Entry item 11 and item 18 (i): each phase's stop is its own outcome, never the
+    generic failure, and no dollar figure reaches the exit or the record. An embed-phase
+    stop records network_attempts 2 and requests_sent 1 for one request sent: item 10
+    counts an attempt before embed_within_ceiling checks the ceiling, and the stopped
+    slice is never sent (MF's ruling of 2026-11-16)."""
+    b = build_env
+    if phase == "preflight":
+        _edit_prep(b, lambda d: d["counts"].update(tokens=100_000_001))
+        outcome, reason = POST_CLAIM_CASES["ceiling"]
+        attempts, sent = 0, 0
+    elif phase == "billed_tokens":
+        b.key.embedder = _FakeEmbedder(reports_spend=False)
+        outcome, reason = BILLED_OUTCOME, BILLED_REASON
+        attempts, sent = 0, 0
+    else:
+        _one_input_per_request(b, monkeypatch)
+        b.key.embedder.extra_billed = 100_000_000
+        outcome, reason = STOPPED_OUTCOME, STOPPED_REASON
+        attempts, sent = 2, 1
+    capfd.readouterr()
+    code = _call(b.mods, _build_argv(b.env))
+    out, err = capfd.readouterr()
+    assert code == "refused: " + reason
+    text = _build_record(b).read_text(encoding="utf-8")
+    data = json.loads(text)
+    assert data["outcome"] == outcome
+    assert data["reason"] == reason
+    assert data["exception_type"] == "EmbedBudgetExceeded"
+    assert data["cost"]["network_attempts"] == attempts
+    assert data["cost"]["requests_sent"] == sent
+    if phase == "billed_tokens":
+        assert data["billed_tokens"] is None
+    _assert_cost_block(data)
+    vectors_written = (_build_data_dir(b) / "vectors.f32").exists()
+    assert not vectors_written
+    dollars = (str(code) + out + err + text).count("$")
+    assert dollars == 0
+
+
+def test_build_vendor_error_mid_run(build_env, monkeypatch):
+    """Entry item 12: a vendor error on the second request is the generic failure, with the
+    tokens billed so far and the unanswered attempt recorded."""
+    b = build_env
+    _one_input_per_request(b, monkeypatch)
+    b.key.embedder.raise_on_call = 2
+    b.key.embedder.raise_with = RuntimeError(WORD)
+    code = _call(b.mods, _build_argv(b.env))
+    assert code == UNEXPECTED_MESSAGE
+    data = _load(_build_record(b))
+    assert data["outcome"] == "failed"
+    assert data["exception_type"] == "RuntimeError"
+    assert data["reason"] == UNEXPECTED_REASON
+    assert data["billed_tokens"] == FIRST_WINDOW_TOKENS
+    assert data["cost"]["network_attempts"] == 2
+    assert data["cost"]["requests_sent"] == 1
+    _assert_cost_block(data)
+    names = sorted(p.name for p in _build_data_dir(b).iterdir())
+    assert names == []
+
+
+def test_build_interrupt_is_recorded_and_reraised(build_env):
+    """Entry item 12: an interrupt is recorded as failed, the run was interrupted, and
+    re-raised."""
+    b = build_env
+    b.key.embedder.raise_on_call = 1
+    b.key.embedder.raise_with = KeyboardInterrupt()
+    with pytest.raises(KeyboardInterrupt):
+        _call(b.mods, _build_argv(b.env))
+    data = _load(_build_record(b))
+    assert data["outcome"] == "failed"
+    assert data["exception_type"] == "KeyboardInterrupt"
+    assert data["reason"] == INTERRUPTED_REASON
+    assert data["billed_tokens"] == 0
+    assert data["cost"]["network_attempts"] == 1
+    assert data["cost"]["requests_sent"] == 0
+    _assert_cost_block(data)
+
+
+@pytest.mark.parametrize("target", ("vectors.f32", "store-manifest.json"))
+def test_build_write_failures(target, build_env, monkeypatch):
+    """Entry item 13: a failure writing the vectors leaves no vector file and no temporary
+    file; a failure writing the manifest leaves vectors.f32 and no manifest."""
+    b = build_env
+    original = b.mods.eb._atomic_write_bytes
+
+    def write(path, data):
+        if Path(path).name == target:
+            raise OSError("fixture write failure")
+        original(path, data)
+
+    monkeypatch.setattr(b.mods.eb, "_atomic_write_bytes", write)
+    code = _call(b.mods, _build_argv(b.env))
+    assert code == UNEXPECTED_MESSAGE
+    data = _load(_build_record(b))
+    assert data["outcome"] == "failed"
+    assert data["exception_type"] == "OSError"
+    assert data["billed_tokens"] == FIXTURE_TOKENS
+    _assert_cost_block(data)
+    names = sorted(p.name for p in _build_data_dir(b).iterdir())
+    expected = [] if target == "vectors.f32" else ["vectors.f32"]
+    assert names == expected
+
+
+@pytest.mark.parametrize("route", ("completed", "tokenizer_digest", "vendor_error",
+                                   "budget_embed"))
+def test_build_outputs_hold_no_ids_and_pass_check_record(route, build_env, monkeypatch, capfd):
+    """Item 18 (ii): no sentinel and no fixture path in the exit, stdout, stderr, the record
+    or the manifest, and the record passes check_record."""
+    b = build_env
+    over = {}
+    if route == "tokenizer_digest":
+        over = _post_claim_condition("tokenizer_digest", b, monkeypatch)
+    elif route == "vendor_error":
+        b.key.embedder.raise_on_call = 1
+        b.key.embedder.raise_with = RuntimeError(WORD)
+    elif route == "budget_embed":
+        _one_input_per_request(b, monkeypatch)
+        b.key.embedder.extra_billed = 100_000_000
+    capfd.readouterr()
+    code = _call(b.mods, _build_argv(b.env, over))
+    out, err = capfd.readouterr()
+    text = _build_record(b).read_text(encoding="utf-8")
+    manifest = _build_data_dir(b) / "store-manifest.json"
+    manifest_text = manifest.read_text(encoding="utf-8") if manifest.exists() else ""
+    assert _leaks(b, str(code), out, err, text, manifest_text) == 0
+    b.mods.s2.check_record(json.loads(text))
+
+
+def test_build_provider_key_set_matches_score_retrieval(build_mods):
+    """Item 18 (iii): the build's copy of the key set equals score_retrieval's and this
+    file's; guard_restore undoes the guard that importing score_retrieval installs."""
+    import score_retrieval
+    ours = sorted(PROVIDER_KEYS)
+    assert sorted(build_mods.bw.PROVIDER_KEYS) == ours
+    assert sorted(score_retrieval.PROVIDER_KEYS) == ours
+
+
+def test_build_installs_no_guard_in_a_fresh_process(named_tmp):
+    """Item 18 (iv), ruling of 2026-11-13: in a fresh interpreter the build path imports
+    embed_corpus, installs no guard and refuses the bad run id first. The child prints True
+    or False only and writes no file."""
     import subprocess
+    tokenizer = named_tmp / "tokenizer.json"
+    tokenizer.write_bytes(_TOKENIZER_BYTES)
+    argv = ["build", "--run-id", "not a run id", "--prep-run-id", RUN_ID,
+            "--tokenizer", str(tokenizer), "--price-per-mtok", "0.02"]
     child = (
         "import socket, sys\n"
         f"sys.path.insert(0, {str(REPO_ROOT / 'scripts')!r})\n"
         "saved = socket.socket\n"
         "import build_windows\n"
         "try:\n"
-        "    build_windows.main(['build'])\n"
-        "except SystemExit:\n"
-        "    pass\n"
-        "print(socket.socket is saved and 'score_retrieval' not in sys.modules)\n"
+        f"    build_windows.main({argv!r})\n"
+        "    code = None\n"
+        "except SystemExit as exc:\n"
+        "    code = exc.code\n"
+        "print(socket.socket is saved and 'score_retrieval' not in sys.modules\n"
+        f"      and 'embed_corpus' in sys.modules and code == {BUILD_RUN_ID_MESSAGE!r})\n"
     )
     environ = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     for key in PROVIDER_KEYS:
@@ -787,3 +1522,54 @@ def test_build_installs_no_guard_in_a_fresh_process(mods, named_tmp):
     assert stdout == "True"
     stderr_chars = len(result.stderr)
     assert stderr_chars == 0
+
+
+def test_build_import_closure(monkeypatch):
+    """Ruling of 2026-11-13: importing embed_corpus afresh, with the deny gate on, imports
+    no score_retrieval and leaves socket.socket alone. Not a build test; it holds today."""
+    saved = socket.socket
+    for name in ("score_retrieval", "embed_corpus", "attribute", "pool_candidates",
+                 "embeddings"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    _DENY["active"] = True
+    try:
+        import embed_corpus  # noqa: F401
+    finally:
+        _DENY["active"] = False
+    imported = "score_retrieval" in sys.modules
+    assert not imported
+    assert socket.socket is saved
+
+
+def test_build_check_record_refusal_leaves_empty_record(build_env, monkeypatch):
+    """Entry item 8: claimed, refused by check_record inside the finally block, never
+    written."""
+    b = build_env
+
+    def refuse(record: dict) -> None:
+        raise SystemExit("record refused: fixture")
+
+    monkeypatch.setattr(b.mods.s2, "check_record", refuse)
+    code = _call(b.mods, _build_argv(b.env))
+    refused = code not in (0, None)
+    assert refused
+    size = _build_record(b).stat().st_size
+    assert size == 0
+
+
+def test_build_read_back_mismatch_is_a_failure(build_env, monkeypatch):
+    """MF's ruling of 2026-11-16 and entry item 13: vectors.f32 is read back and re-hashed
+    before the manifest; a mismatch is a failure with a fixed reason, no manifest is
+    written, and vectors.f32 stays, as item 13 states for a failure after the rename."""
+    b = build_env
+    monkeypatch.setattr(b.mods.bw, "_read_back_bytes", lambda path: b"fixture mismatch")
+    code = _call(b.mods, _build_argv(b.env))
+    assert code == READBACK_MESSAGE
+    data = _load(_build_record(b))
+    assert data["outcome"] == "failed"
+    assert data["exception_type"] == "SystemExit"
+    assert data["reason"] == READBACK_REASON
+    assert data["billed_tokens"] == FIXTURE_TOKENS
+    _assert_cost_block(data)
+    names = sorted(p.name for p in _build_data_dir(b).iterdir())
+    assert names == ["vectors.f32"]
