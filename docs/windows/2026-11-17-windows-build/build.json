@@ -1,0 +1,44 @@
+{
+  "run_id": "2026-11-17-windows-build",
+  "outcome": "completed",
+  "exception_type": null,
+  "reason": null,
+  "checks_run": [
+    "run_id_pattern",
+    "no_existing_record",
+    "prep_record_readable",
+    "no_blocking_earlier_record",
+    "no_existing_window_directory",
+    "price_check",
+    "ceiling",
+    "window_count",
+    "tokenizer_digest",
+    "window_texts",
+    "no_provider_key_in_dotenv",
+    "provider_key",
+    "billed_tokens"
+  ],
+  "reads": {
+    "prep_record": "docs/windows/2026-11-12-windows-prep/prep.json",
+    "earlier_build_records": {
+      "pattern": "docs/windows/*-windows-build*/build.json",
+      "found": 0
+    },
+    "tokenizer": null,
+    "window_texts": "data/windows/2026-11-12-windows-prep/windows.jsonl",
+    "env_file": ".env",
+    "provider_key": "VOYAGE_API_KEY"
+  },
+  "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+  "created_utc": "2026-11-17T06:32:42+00:00",
+  "code_commit": "01e6e04483d6955fdf0e04008e31049799fc09ad",
+  "code_dirty": false,
+  "cost": {
+    "model_calls": 51,
+    "network_attempts": 51,
+    "requests_sent": 51,
+    "spend_usd": 0.90492202
+  },
+  "billed_tokens": 45246101,
+  "store_manifest_sha256": "e7603283e1bbfa63e2bef99c44ad649e43a6208a7129e1d9094b444ed4303c57"
+}
