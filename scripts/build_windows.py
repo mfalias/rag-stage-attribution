@@ -1,16 +1,28 @@
-"""The count and prep stages of the window-store build, and a stub for the keyed build.
+"""The count, prep and keyed build stages of the window store.
 
 count  counts the documents, windows, tokens and empty documents of the verified corpus
        copy and writes docs/windows/<prep-run-id>/count.json.
 prep   repeats the count, checks the dated price and the ceiling, writes the window texts
        to data/windows/<prep-run-id>/windows.jsonl and writes docs/windows/<prep-run-id>/prep.json.
-build  refuses: it is not built yet.
+build  embeds a completed prep's window texts with voyage-4-lite, writes vectors.f32 and
+       store-manifest.json to data/windows/<build-run-id>/, and writes
+       docs/windows/<build-run-id>/build.json. It is the keyed stage: it reads
+       VOYAGE_API_KEY from the environment and refuses a provider key in .env.
 
-The vault's decisions/portfolio.md governs this script: the entry of 2026-11-06 headed
-"Project 4: the window-build prep stage and the dated price check", and its annotations
-of 2026-11-10 and 2026-11-12. Output is counts only: no query id, document id or BIRD
-task key is printed or recorded. No project module is imported at the top: score_retrieval
-installs a network guard, and the build must not have one.
+The vault's decisions/portfolio.md governs this script: for the count and the prep, the
+entry of 2026-11-06 headed "Project 4: the window-build prep stage and the dated price
+check", and its annotations of 2026-11-10 and 2026-11-12; for the build, the entry of
+2026-11-13 headed "Project 4: the keyed window-store build", its annotation to the
+2026-11-05 entry, and its annotations of 2026-11-16 and 2026-11-17. Output is counts
+only: no query id, document id or BIRD task key is printed or recorded.
+
+No project module is imported at the top. The count and the prep import score_retrieval,
+which installs a network guard. The build imports embeddings, stage2_rebuild and
+embed_corpus first, and never score_retrieval, because it needs the network. Some of the
+build's behaviour has no test: the refusal of an empty window list, unreachable behind the
+counts.windows and line-count checks, and the five points of the annotation of 2026-11-17
+(the prep run id check, the matrix shape check, the classification of earlier records, the
+line split of windows.jsonl, and a missing field in prep.json or a row).
 """
 
 from __future__ import annotations
@@ -42,7 +54,6 @@ EXISTING_RECORD_MESSAGE = "refused: a record for this run id already exists"
 COUNT_MESSAGE = "refused: the count record for this run id is missing or not completed"
 INTERIM_EMPTY_MESSAGE = "refused: this empty-document rule is not built yet"
 EXISTING_DATA_DIR_MESSAGE = "refused: a window directory for this run id already exists"
-BUILD_STUB_MESSAGE = "refused: build is not built yet"
 
 
 def _today() -> dt.date:
@@ -62,14 +73,18 @@ def _parser() -> argparse.ArgumentParser:
             sub.add_argument("--price-checked", required=True, type=dt.date.fromisoformat)
             sub.add_argument("--max-price-age-days", required=True, type=int)
             sub.add_argument("--empty-documents", required=True, choices=EMPTY_DOCUMENT_RULES)
-    subs.add_parser("build")
+    build = subs.add_parser("build")
+    build.add_argument("--run-id", required=True)
+    build.add_argument("--prep-run-id", required=True)
+    build.add_argument("--tokenizer", required=True)
+    build.add_argument("--price-per-mtok", required=True, type=float)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.sub == "build":
-        raise SystemExit(BUILD_STUB_MESSAGE)
+        return _build(args)
     return _run(args)
 
 
@@ -342,6 +357,381 @@ def _write_windows(run_id: str, cut_docs: list[tuple[str, str, list]]) -> dict:
                 digest.update(data)
                 lines += 1
     return {"sha256": digest.hexdigest(), "lines": lines}
+
+
+# --- the keyed build (entry headed "2026-11-13 - Project 4: the keyed window-store build")
+BUILD_RUN_ID_PATTERN = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}-windows-build(-[0-9]+)?$")
+# score_retrieval.PROVIDER_KEYS, restated: the build must not import score_retrieval, which
+# installs a network guard (entry items 4 and 9(f)); a test pins this copy to the original.
+PROVIDER_KEYS = ("VOYAGE_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY")
+BUILD_MODEL = "voyage-4-lite"
+BUILD_DIMENSION = 1024
+BUILD_INPUT_TYPE = "document"
+EARLIER_BUILD_PATTERN = "docs/windows/*-windows-build*/build.json"
+VECTORS_NAME = "vectors.f32"
+STORE_MANIFEST_NAME = "store-manifest.json"
+ROW_ORDER_RULE = "vector row i is windows.jsonl line i"
+COMPLETED_BUILD_LINE = ("build completed: {windows} windows, {tokens} tokens, "
+                        "{requests} requests, {billed} billed tokens")
+BUILD_CHECKS_BEFORE_CLAIM = ("run_id_pattern", "no_existing_record", "prep_record_readable",
+                             "no_blocking_earlier_record", "no_existing_window_directory")
+
+PREP_RECORD_MESSAGE = ("refused: the prep record is missing, empty, unreadable"
+                       " or not completed")
+EARLIER_BUILD_MESSAGE = "refused: an earlier build record shows spend or cannot be classified"
+READBACK_MESSAGE = "failed: the vector file differs on read-back"
+READBACK_REASON = "the vector file differs on read-back"
+
+PRICE_PREP_RATE_REASON = "the price per million tokens differs from the prep record's price"
+WINDOWS_OUTCOME = "refused: window texts"
+NO_WINDOWS_REASON = "the prep record counts no windows"
+TOKENIZER_OUTCOME = "refused: tokenizer"
+TOKENIZER_NOT_UTF8_REASON = "the tokenizer file is not valid UTF-8"
+TOKENIZER_DIGEST_REASON = "the tokenizer digest differs from the prep record's"
+WINDOWS_DIGEST_REASON = "the window texts digest differs from the prep record's"
+WINDOWS_PARSE_REASON = "the window texts are not valid UTF-8 JSON lines"
+WINDOWS_COUNT_REASON = "the window count differs from the prep record's"
+WINDOWS_EMPTY_REASON = "the window texts hold no windows"
+WINDOWS_TOKENS_REASON = "the token count differs from the prep record's"
+KEY_OUTCOME = "refused: provider key"
+DOTENV_READ_REASON = "the .env file is unreadable"
+DOTENV_KEY_REASON = "a provider key is in the .env file"
+NO_KEY_REASON = "no provider key is set"
+# Entry item 11: one outcome per phase, as embed_corpus's _BUDGET_OUTCOMES, each with a
+# fixed reason.
+BUDGET_STOPS = {
+    "preflight": (CEILING_OUTCOME, CEILING_REASON),
+    "billed_tokens": ("refused: embedder cannot report billed tokens",
+                      "the embedder cannot report billed tokens"),
+    "embed": ("stopped by the ceiling", "the next request would pass the ceiling"),
+}
+
+
+def _read_back_bytes(path: Path) -> bytes:
+    """vectors.f32 as read back from disk (2026-11-16 annotation, point (2)). Module-level
+    and looked up by name at call time, so the tests can patch it."""
+    return Path(path).read_bytes()
+
+
+def _build(args) -> int:
+    """The keyed build: entry item 5's refusals, the claim, item 9's checks, the embed and
+    the store, with build.json filled in finally (items 8, 11, 12 and 15)."""
+    # Entry item 4: the build's project imports come first, before any refusal, so a fresh
+    # process refused on its run id has embed_corpus loaded and no guard. Never
+    # score_retrieval.
+    import embed_corpus
+    import embeddings  # noqa: F401  (item 4; every use goes through the module)
+    import stage2_rebuild
+
+    prep, reads = _build_refuse_before_claim(args)
+    record = _new_build_record(args, reads)
+    state = {"phase": None, "embedder": None, "attempts": 0, "sent": [0]}
+    exit_message = None
+    handle = _claim(args)
+    try:
+        try:
+            record["code_commit"] = _git("rev-parse", "HEAD").strip()
+            record["code_dirty"] = bool(_git("status", "--porcelain", "--", ".").strip())
+            texts, token_counts = _build_checks(args, record, prep, state)
+            record["store_manifest_sha256"] = _embed_and_store(args, prep, texts,
+                                                               token_counts, state)
+            record["outcome"] = "completed"
+        except embed_corpus.EmbedBudgetExceeded as exc:
+            # Item 11: ahead of the generic branches; the phase's outcome, never the message.
+            outcome, reason = BUDGET_STOPS[state["phase"]]
+            record.update(outcome=outcome, exception_type=type(exc).__name__, reason=reason)
+            exit_message = "refused: " + reason
+        except _Refusal as exc:
+            record.update(outcome=exc.outcome, exception_type=exc.exception_type,
+                          reason=exc.reason)
+            exit_message = "refused: " + exc.reason
+        except (Exception, SystemExit) as exc:
+            # Item 12, and the 2026-11-16 annotation's point (2) for the read-back mismatch.
+            read_back = isinstance(exc, SystemExit) and exc.code == READBACK_MESSAGE
+            record.update(outcome="failed", exception_type=type(exc).__name__,
+                          reason=READBACK_REASON if read_back else UNEXPECTED_REASON)
+            exit_message = READBACK_MESSAGE if read_back else UNEXPECTED_MESSAGE
+        except BaseException as exc:
+            record.update(outcome="failed", exception_type=type(exc).__name__,
+                          reason=INTERRUPTED_REASON)
+            raise
+        finally:
+            _finish_build_record(record, state)
+            stage2_rebuild.check_record(record)
+            handle.write(json.dumps(record, indent=2) + "\n")
+    finally:
+        handle.close()
+    if exit_message is not None:
+        # Raised after the handlers, so no __context__ keeps an exception or its message.
+        raise SystemExit(exit_message)
+    print(COMPLETED_BUILD_LINE.format(windows=len(texts), tokens=sum(token_counts),
+                                      requests=record["cost"]["requests_sent"],
+                                      billed=record["billed_tokens"]))
+    return 0
+
+
+def _build_refuse_before_claim(args) -> tuple[dict, dict]:
+    """Entry item 5's refusals that write no record, in order, with the 2026-11-16
+    annotation's point (1), and item 6's two reads before the claim. Returns the prep
+    record and the reads to record. The prep-run-id pattern check (MF's ruling of
+    2026-11-17) has no test: every test passes a prep run id that matches."""
+    if BUILD_RUN_ID_PATTERN.fullmatch(args.run_id) is None:
+        raise SystemExit(RUN_ID_MESSAGE)
+    if os.path.lexists(WINDOWS_RECORD_DIR / args.run_id / "build.json"):
+        raise SystemExit(EXISTING_RECORD_MESSAGE)
+    # A prep run id that fails the prep's pattern names no prep record; refused before
+    # anything is read, so no path component from the command line leaves docs/windows/.
+    if RUN_ID_PATTERN.fullmatch(args.prep_run_id) is None:
+        raise SystemExit(PREP_RECORD_MESSAGE)
+    prep_path = WINDOWS_RECORD_DIR / args.prep_run_id / "prep.json"
+    try:
+        prep = json.loads(prep_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise SystemExit(PREP_RECORD_MESSAGE) from None
+    if not isinstance(prep, dict) or prep.get("outcome") != "completed":
+        raise SystemExit(PREP_RECORD_MESSAGE)
+    earlier = sorted(REPO_ROOT.glob(EARLIER_BUILD_PATTERN))
+    if any(_earlier_build_blocks(path) for path in earlier):
+        raise SystemExit(EARLIER_BUILD_MESSAGE)
+    if os.path.lexists(WINDOWS_DATA_DIR / args.run_id):
+        raise SystemExit(EXISTING_DATA_DIR_MESSAGE)
+    reads = {"prep_record": _repo_relative(prep_path),
+             "earlier_build_records": {"pattern": EARLIER_BUILD_PATTERN,
+                                       "found": len(earlier)}}
+    return prep, reads
+
+
+def _is_count(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _earlier_build_blocks(path: Path) -> bool:
+    """Entry item 7, as amended on 2026-11-13: an earlier record blocks if it is empty or
+    unreadable, shows billed spend, has billed_tokens missing or null, lacks
+    network_attempts or requests_sent, or counts more attempts than requests sent. A
+    record it cannot classify blocks."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return True
+    if not isinstance(data, dict) or not isinstance(data.get("cost"), dict):
+        return True
+    billed = data.get("billed_tokens")
+    attempts = data["cost"].get("network_attempts")
+    sent = data["cost"].get("requests_sent")
+    if not (_is_count(billed) and _is_count(attempts) and _is_count(sent)):
+        return True
+    return billed > 0 or attempts > sent
+
+
+def _new_build_record(args, reads: dict) -> dict:
+    """Entry item 15's frame: the prep's frame without its count fields, billed_tokens 0
+    until the embedder exists, the cost block filled in finally, and the store manifest's
+    digest."""
+    return {"run_id": args.run_id, "outcome": None, "exception_type": None, "reason": None,
+            "checks_run": list(BUILD_CHECKS_BEFORE_CLAIM), "reads": dict(reads),
+            "tokenizer_sha256": None,
+            "created_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+            "code_commit": None, "code_dirty": None, "cost": None, "billed_tokens": 0,
+            "store_manifest_sha256": None}
+
+
+def _build_checks(args, record: dict, prep: dict, state: dict) -> tuple[list[str], list[int]]:
+    """Entry item 9 (a) to (g) in order, then the billed-tokens phase (2026-11-16
+    annotation, point (3)), all before the first request. Returns the window texts and
+    their token counts."""
+    import embed_corpus
+    import embeddings
+
+    # (a) Price: the check date and N from prep.json, the run date from _today(), in the
+    # prep's order.
+    price = prep["price_check"]
+    age = (_today() - dt.date.fromisoformat(price["checked"])).days
+    if age < 0:
+        raise _Refusal(PRICE_OUTCOME, "SystemExit", PRICE_FUTURE_REASON)
+    if age > price["max_age_days"]:
+        raise _Refusal(PRICE_OUTCOME, "SystemExit", PRICE_AGE_REASON)
+    if args.price_per_mtok != embed_corpus.VOYAGE_PRICE_PER_MTOK_USD:
+        raise _Refusal(PRICE_OUTCOME, "SystemExit", PRICE_RATE_REASON)
+    if args.price_per_mtok != price["price_per_mtok"]:
+        raise _Refusal(PRICE_OUTCOME, "SystemExit", PRICE_PREP_RATE_REASON)
+    record["checks_run"].append("price_check")
+
+    # (b) Ceiling: strict preflight on the prep's token count; a stop is the preflight phase.
+    state["phase"] = "preflight"
+    embed_corpus.preflight(embed_corpus.estimate_usd([prep["counts"]["tokens"]]),
+                           WINDOW_STORE_CEILING_USD)
+    record["checks_run"].append("ceiling")
+
+    # (c) Window count.
+    if prep["counts"]["windows"] == 0:
+        raise _Refusal(WINDOWS_OUTCOME, "SystemExit", NO_WINDOWS_REASON)
+    record["checks_run"].append("window_count")
+
+    # (d) Tokenizer.
+    record["reads"]["tokenizer"] = _repo_relative(Path(args.tokenizer))
+    try:
+        tokenizer = embeddings.LocalVoyageTokenizer(args.tokenizer)
+    except FileNotFoundError:
+        raise _Refusal(TOKENIZER_OUTCOME, "FileNotFoundError", TOKENIZER_REASON) from None
+    except ValueError:
+        raise _Refusal(TOKENIZER_OUTCOME, "ValueError", TOKENIZER_NOT_UTF8_REASON) from None
+    record["tokenizer_sha256"] = tokenizer.tokenizer_sha256
+    if tokenizer.tokenizer_sha256 != prep["tokenizer_sha256"]:
+        raise _Refusal(TOKENIZER_OUTCOME, "SystemExit", TOKENIZER_DIGEST_REASON)
+    record["checks_run"].append("tokenizer_digest")
+
+    # (e) Window texts, then their token sum with the tokenizer of (d).
+    texts = _read_window_texts(args, record, prep)
+    token_counts = [tokenizer.count(text) for text in texts]
+    if sum(token_counts) != prep["counts"]["tokens"]:
+        raise _Refusal(WINDOWS_OUTCOME, "SystemExit", WINDOWS_TOKENS_REASON)
+    record["checks_run"].append("window_texts")
+
+    # (f) No provider key in the .env that from_env reads.
+    _refuse_dotenv_key(record)
+    record["checks_run"].append("no_provider_key_in_dotenv")
+
+    # (g) Key, named by label only.
+    record["reads"]["provider_key"] = "VOYAGE_API_KEY"
+    try:
+        state["embedder"] = embeddings.VoyageEmbedder.from_env(model=BUILD_MODEL)
+    except RuntimeError:
+        raise _Refusal(KEY_OUTCOME, "RuntimeError", NO_KEY_REASON) from None
+    record["checks_run"].append("provider_key")
+
+    # 2026-11-16 annotation, point (3): billed_tokens once, as its own phase.
+    state["phase"] = "billed_tokens"
+    embed_corpus.billed_tokens(state["embedder"])
+    record["checks_run"].append("billed_tokens")
+    return texts, token_counts
+
+
+def _read_window_texts(args, record: dict, prep: dict) -> list[str]:
+    """Entry item 9(e): windows.jsonl read once and its digest checked against prep.json,
+    then the same bytes parsed as strict UTF-8 JSON lines and their count checked. The
+    empty-list refusal has no test: it is unreachable behind (c) and the count check."""
+    path = WINDOWS_DATA_DIR / args.prep_run_id / "windows.jsonl"
+    record["reads"]["window_texts"] = _repo_relative(path)
+    raw = path.read_bytes()
+    windows_file = prep["windows_file"]
+    if hashlib.sha256(raw).hexdigest() != windows_file["sha256"]:
+        raise _Refusal(WINDOWS_OUTCOME, "SystemExit", WINDOWS_DIGEST_REASON)
+    try:
+        # Split on "\n" only: str.splitlines would also split on U+2028 inside a text.
+        lines = raw.decode("utf-8").split("\n")
+        if lines[-1] == "":
+            lines.pop()
+        rows = [json.loads(line) for line in lines]
+    except ValueError:
+        rows = None
+    if rows is None:
+        # Raised outside the handler, so no __context__ keeps the file's bytes or a line.
+        raise _Refusal(WINDOWS_OUTCOME, "SystemExit", WINDOWS_PARSE_REASON)
+    if len(rows) != windows_file["lines"] or len(rows) != prep["counts"]["windows"]:
+        raise _Refusal(WINDOWS_OUTCOME, "SystemExit", WINDOWS_COUNT_REASON)
+    if not rows:
+        raise _Refusal(WINDOWS_OUTCOME, "SystemExit", WINDOWS_EMPTY_REASON)
+    return [row["text"] for row in rows]
+
+
+def _refuse_dotenv_key(record: dict) -> None:
+    """Entry item 9(f): embeddings.REPO_ROOT / ".env", the file VoyageEmbedder.from_env
+    reads, looked up at call time and read strictly as UTF-8, refused if it holds a
+    provider key under score_retrieval.reachable_keys' parse rule, restated line for line.
+    The environment is not checked: the keyed run's key belongs there."""
+    import embeddings
+
+    env_file = embeddings.REPO_ROOT / ".env"
+    if not env_file.exists():
+        return
+    record["reads"]["env_file"] = _repo_relative(env_file)
+    try:
+        text = env_file.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        failure, text = type(exc).__name__, None
+    if text is None:
+        # Raised outside the handler, so no __context__ keeps the file's bytes.
+        raise _Refusal(KEY_OUTCOME, failure, DOTENV_READ_REASON)
+    for line in text.splitlines():
+        name, sep, value = line.partition("=")
+        name = re.sub(r"^\s*export\s+", "", name).strip()
+        if sep and name in PROVIDER_KEYS and value.strip().strip("'\""):
+            raise _Refusal(KEY_OUTCOME, "SystemExit", DOTENV_KEY_REASON)
+
+
+def _embed_and_store(args, prep: dict, texts: list[str], token_counts: list[int],
+                     state: dict) -> str:
+    """Entry items 10, 13 and 14 with the 2026-11-16 annotation's point (2): one attempt
+    and one request per planned slice, the vectors held in memory, checked for shape,
+    written, read back and re-hashed, then the store manifest, last. Returns the manifest's
+    sha256. The shape check (MF's ruling of 2026-11-17) has no test: the fake embedder
+    always returns the shape the manifest states."""
+    import embed_corpus
+    import embeddings
+    import numpy as np
+
+    data_dir = WINDOWS_DATA_DIR / args.run_id
+    data_dir.mkdir(parents=True)  # immediately before the first request (ruling of 2026-11-13)
+    state["phase"] = "embed"
+    parts = []
+    for start, stop in embeddings.plan_batches(token_counts):
+        # Item 10: the build's own count, made before the call, so an attempt whose response
+        # never comes back is counted. A slice the ceiling stops is counted but never sent,
+        # so an embed-phase stop after one request records network_attempts 2 and
+        # requests_sent 1 (MF's ruling of 2026-11-16; test_build_budget_stops' docstring).
+        state["attempts"] += 1
+        parts.append(embed_corpus.embed_within_ceiling(
+            state["embedder"], texts[start:stop], BUILD_INPUT_TYPE, token_counts[start:stop],
+            ceiling_usd=WINDOW_STORE_CEILING_USD, counter=state["sent"]))
+    matrix = np.concatenate(parts)
+    # No store whose shape differs from the manifest's claim: a failure, before any write.
+    if matrix.shape != (len(texts), BUILD_DIMENSION):
+        raise RuntimeError("the vector matrix has an unexpected shape")
+    vectors = np.ascontiguousarray(matrix, dtype=np.float32).tobytes()
+    vectors_path = data_dir / VECTORS_NAME
+    embeddings._atomic_write_bytes(vectors_path, vectors)
+    vectors_sha256 = hashlib.sha256(vectors).hexdigest()
+    if hashlib.sha256(_read_back_bytes(vectors_path)).hexdigest() != vectors_sha256:
+        raise SystemExit(READBACK_MESSAGE)
+    manifest = {
+        "prep_run_id": args.prep_run_id,
+        "windows_sha256": prep["windows_file"]["sha256"],
+        "windows_lines": len(texts),
+        "window_plan": prep["window_plan"],
+        "empty_document_rule": prep["empty_document_rule"],
+        "model": BUILD_MODEL,
+        "dimension": BUILD_DIMENSION,
+        "input_type": BUILD_INPUT_TYPE,
+        "vectors_file": VECTORS_NAME,
+        "dtype": "float32",
+        "shape": [len(texts), BUILD_DIMENSION],
+        "vectors_sha256": vectors_sha256,
+        "row_order": ROW_ORDER_RULE,
+    }
+    manifest_bytes = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
+    embeddings._atomic_write_bytes(data_dir / STORE_MANIFEST_NAME, manifest_bytes)
+    return hashlib.sha256(manifest_bytes).hexdigest()
+
+
+def _finish_build_record(record: dict, state: dict) -> None:
+    """Entry items 15 and 18 (v): every record leaves with its cost block filled.
+    billed_tokens stays 0 before the embedder exists; after that it is int(tokens_used),
+    or null only if reading it fails. spend_usd follows it through estimate_usd."""
+    import embed_corpus
+
+    embedder = state["embedder"]
+    spend = 0.0
+    if embedder is not None:
+        try:
+            record["billed_tokens"] = int(embedder.tokens_used)
+        except (AttributeError, TypeError, ValueError):
+            record["billed_tokens"] = None
+        billed = record["billed_tokens"]
+        spend = None if billed is None else embed_corpus.estimate_usd([billed])
+    sent = state["sent"][0]
+    record["cost"] = {"model_calls": sent, "network_attempts": state["attempts"],
+                      "requests_sent": sent, "spend_usd": spend}
 
 
 if __name__ == "__main__":
