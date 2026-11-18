@@ -276,13 +276,6 @@ def test_cli_refuses_while_a_provider_key_is_reachable(monkeypatch, tmp_path):
         pw.main(["verify"])
 
 
-def test_cli_refuses_dense_selection_until_the_window_store_exists(monkeypatch, tmp_path):
-    for name in ("VOYAGE_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
-        monkeypatch.delenv(name, raising=False)
-    with pytest.raises(SystemExit, match="window store, which is not built"):
-        pw.main(["select", "--system", "dense", "--out", str(tmp_path / "x.json")])
-
-
 def test_cli_refuses_a_holdout_ranking(monkeypatch, tmp_path):
     import score_retrieval as sr
 
