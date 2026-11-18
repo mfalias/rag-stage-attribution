@@ -337,3 +337,679 @@ def test_an_excluded_row_that_is_no_longer_a_grade_2_row_is_stale():
 def test_a_segment_outside_every_window_fails_even_when_excluded():
     r = check({("q3", "X"): {"segments": ["not in the document"]}}, {("q3", "X")})
     assert not r["ok"] and r["each_inside"] == 0
+
+
+# --- dense window selection (vault decisions/portfolio.md, the 2026-11-18 annotation under the
+# 2026-10-28 window-store reads entry): the store, the query vectors and the CLI. These tests make
+# and remove their own named temp directories and never use tmp_path. Fixture ids are
+# distinctive and match neither real id pattern.
+import hashlib
+import json
+import re
+import shutil
+import tempfile
+from pathlib import Path
+
+import embeddings
+
+FX_PREFIX = "pw-dense-test-"
+FX_BUILD = "2000-01-01-windows-build"
+FX_PREP = "2000-01-01-windows-prep"
+FX_RUN = "fixture-dense-dev"
+FX_DIM = 1024
+FX_NEEDLE_DOC = "zzdocneedle"
+FX_NONDEV_ID = "qnondevneedle"
+FX_NONDEV_TEXT = "xyzzy plugh nondev phrase"
+FX_QUERY_KEYS = ("query_ids", "embedding_dimension", "query_matrix_path",
+                 "embedding_query_matrix_sha256")
+FX_READ_LABELS = {"ranking_run", "queries_file", "build_record", "store_manifest",
+                  "window_vectors", "window_texts", "query_manifest", "document_matrix",
+                  "query_matrix", "corpus_texts"}
+FX_SELECTION_KEYS = {"query_id", "system", "rank", "doc_id", "window_index", "n_windows",
+                     "start_word", "end_word", "start_char", "end_char", "score"}
+HEX64 = re.compile(r"[0-9a-f]{64}")
+
+M_BUILD_ID = "refused: the window-store build run id does not match the required pattern"
+M_RECORD = "refused: the window-store build record is missing, unreadable or not completed"
+M_MANIFEST_DIGEST = "refused: the store manifest differs from the build record's digest"
+M_MANIFEST_FIELDS = "refused: the store manifest's fields are not the ones selection relies on"
+M_VECTORS = "refused: the window vectors fail their size or digest check"
+M_TEXTS_DIGEST = "refused: the window texts differ from the store manifest's digest"
+M_TEXTS_COUNT = "refused: the window texts' line count differs from the store manifest's"
+M_TEXTS_ORDER = "refused: the window texts are not in document and window order"
+M_QUERY_KEYS = "refused: the query manifest lacks a required key"
+M_QUERY_SIZE = "refused: the query matrix fails its size check"
+M_QUERY_LOAD = "refused: the query vectors could not be loaded"
+M_QUERY_DIM = "refused: the query dimension differs from the expected dimension"
+M_QUERY_MISSING = "ranked dev queries have no query vector"
+M_NEEDS_QUERY = "refused: dense selection needs --query-manifest"
+M_BM25_QUERY = "refused: --query-manifest is for dense selection only"
+M_NEEDS_BUILD = "refused: dense selection needs --window-build"
+M_BM25_BUILD = "refused: --window-build is for dense selection only"
+M_OUT_EXISTS = "refused: the output file already exists"
+M_TEXT_CHECK = "selected windows differ between the live corpus and the window texts"
+
+
+def _fx_tmp():
+    return Path(tempfile.mkdtemp(prefix=FX_PREFIX))
+
+
+def _fx_sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def _fx_inside(base, *paths):
+    """Every fixture write lands inside the test's own temp directory."""
+    root = base.resolve()
+    for path in paths:
+        try:
+            path.resolve().relative_to(root)
+        except ValueError:
+            raise AssertionError("a fixture write would land outside the test's temp directory")
+
+
+def _fx_docs():
+    """Three windows, one window, and one window whose text holds U+2028, which only a split
+    on the newline character keeps inside one line."""
+    return {"docalpha": words(1251), "docbeta": words(600),
+            "docgamma": "alpha" + chr(0x2028) + "beta gamma delta"}
+
+
+def _fx_vectors(rows, dim=FX_DIM, shift=0):
+    """Unit rows, none zero: row i is the basis vector at (i + shift) mod dim."""
+    matrix = np.zeros((rows, dim), dtype=np.float32)
+    for i in range(rows):
+        matrix[i, (i + shift) % dim] = 1.0
+    return matrix
+
+
+def _fx_rows(docs):
+    """windows.jsonl's rows as build_windows._write_windows writes them."""
+    rows = []
+    for doc_id, text in docs.items():
+        for w in pw.cut(text):
+            rows.append({"doc_id": doc_id, "index": w.index, "start_word": w.start_word,
+                         "end_word": w.end_word, "start_char": w.start_char,
+                         "end_char": w.end_char, "text": w.text(text)})
+    return rows
+
+
+def _fx_store(base, docs=None, rows=None, vectors=None, dim=FX_DIM, manifest_changes=None,
+              record_changes=None):
+    """One window store under base in build_windows' form: data/windows/<prep>/windows.jsonl,
+    data/windows/<build>/vectors.f32 and store-manifest.json, docs/windows/<build>/build.json.
+    Each argument changes one thing; every digest is of the bytes actually written."""
+    rows = _fx_rows(docs or _fx_docs()) if rows is None else rows
+    data_dir, record_dir = base / "data" / "windows", base / "docs" / "windows"
+    texts_path = data_dir / FX_PREP / "windows.jsonl"
+    vectors_path = data_dir / FX_BUILD / "vectors.f32"
+    manifest_path = data_dir / FX_BUILD / "store-manifest.json"
+    record_path = record_dir / FX_BUILD / "build.json"
+    _fx_inside(base, texts_path, vectors_path, manifest_path, record_path)
+    texts = b"".join((json.dumps(r, ensure_ascii=False, separators=(",", ":")) + "\n")
+                     .encode("utf-8") for r in rows)
+    matrix = _fx_vectors(len(rows), dim) if vectors is None else vectors
+    vector_bytes = np.ascontiguousarray(matrix, dtype=np.float32).tobytes()
+    manifest = {"prep_run_id": FX_PREP, "windows_sha256": _fx_sha(texts),
+                "windows_lines": len(rows),
+                "window_plan": {"window_words": pw.WINDOW_WORDS,
+                                "window_stride": pw.WINDOW_STRIDE},
+                "empty_document_rule": "one-window", "model": "voyage-4-lite",
+                "dimension": dim, "input_type": "document", "vectors_file": "vectors.f32",
+                "dtype": "float32", "shape": [len(rows), dim],
+                "vectors_sha256": _fx_sha(vector_bytes),
+                "row_order": "vector row i is windows.jsonl line i"}
+    manifest.update(manifest_changes or {})
+    manifest_bytes = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
+    record = {"run_id": FX_BUILD, "outcome": "completed", "exception_type": None,
+              "reason": None, "store_manifest_sha256": _fx_sha(manifest_bytes)}
+    record.update(record_changes or {})
+    for path in (texts_path, vectors_path, record_path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+    texts_path.write_bytes(texts)
+    vectors_path.write_bytes(vector_bytes)
+    manifest_path.write_bytes(manifest_bytes)
+    record_path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    return {"rows": rows, "manifest_sha256": _fx_sha(manifest_bytes),
+            "record_path": record_path}
+
+
+def _fx_point_store(monkeypatch, base):
+    """The two base paths the store class looks up at call time."""
+    monkeypatch.setattr(pw, "WINDOWS_DATA_DIR", base / "data" / "windows")
+    monkeypatch.setattr(pw, "WINDOWS_RECORD_DIR", base / "docs" / "windows")
+
+
+def _fx_query_manifest(base, query_ids=("qalpha", "qbeta"), dim=FX_DIM):
+    """A query-vector source in stage 2's form, built by EmbeddingStore.write with directory
+    and manifest passed explicitly and checked first to lie inside base."""
+    directory = base / "embeddings"
+    manifest = base / "embedding-manifest.json"
+    _fx_inside(base, directory, manifest)
+    chunks = [embeddings.ChunkRef("docalpha", 0, 0, 12), embeddings.ChunkRef("docbeta", 0, 0, 9)]
+    store = embeddings.EmbeddingStore(
+        chunks=chunks, matrix=_fx_vectors(len(chunks), dim, shift=7), model="voyage-4-lite",
+        dimension=dim, version="fixture", corpus_sha256="0" * 64,
+        query_ids=list(query_ids), query_matrix=_fx_vectors(len(query_ids), dim))
+    store.write(directory=directory, manifest=manifest)
+    return manifest
+
+
+def _fx_edit_json(path, change):
+    record = json.loads(path.read_text(encoding="utf-8"))
+    change(record)
+    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+
+
+def _fx_no_reads(monkeypatch, base):
+    """Any read reached before a CLI refusal fails the test by name; the store paths point at
+    an empty directory, so no real store can be read either."""
+    import score_retrieval as sr
+
+    def read(*args, **kwargs):
+        raise AssertionError("a read ran before the refusal")
+
+    for name in ("VOYAGE_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(sr, "load_record", read)
+    monkeypatch.setattr(pc, "load_queries", read)
+    monkeypatch.setattr(pc, "load_manifest", read)
+    monkeypatch.setattr(pw, "corpus_docs", read)
+    monkeypatch.setattr(pw, "load_window_store", read, raising=False)
+    monkeypatch.setattr(pw, "load_query_vectors", read, raising=False)
+    monkeypatch.setattr(pw, "WINDOWS_DATA_DIR", base / "empty", raising=False)
+    monkeypatch.setattr(pw, "WINDOWS_RECORD_DIR", base / "empty", raising=False)
+
+
+def _fx_cli(monkeypatch, base, live=None, queries=None):
+    """The file's own CLI setup for a dense run that completes."""
+    import score_retrieval as sr
+
+    _fx_point_store(monkeypatch, base)
+    for name in ("VOYAGE_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    docs = _fx_docs()
+    rankings = {"qalpha": [["docalpha", 2.0], ["docbeta", 1.0]],
+                "qbeta": [["docbeta", 2.0], ["docalpha", 1.0]]}
+    run_file = base / "runs" / FX_RUN / "run.json"
+    _fx_inside(base, run_file)
+    run_file.parent.mkdir(parents=True)
+    run_file.write_text(json.dumps({"system": "dense"}) + "\n", encoding="utf-8")
+    monkeypatch.setattr(sr, "RUNS", base / "runs")
+    monkeypatch.setattr(sr, "load_record", lambda run_id: {
+        "system": "dense", "suite": {"name": "dev"}, "rankings": rankings})
+    rows = [{"query_id": "qalpha", "query": "alpha query words"},
+            {"query_id": "qbeta", "query": "beta query words"}] + list(queries or [])
+    monkeypatch.setattr(pc, "load_queries", lambda path: list(rows))
+
+    def no_manifest(*args, **kwargs):
+        raise AssertionError("dense selection read the corpus manifest")
+
+    monkeypatch.setattr(pc, "load_manifest", no_manifest)
+    requested = []
+    texts = dict(docs, **(live or {}))
+
+    def corpus(doc_ids):
+        for doc_id in doc_ids:
+            requested.append(doc_id)
+            yield doc_id, texts[doc_id]
+
+    monkeypatch.setattr(pw, "corpus_docs", corpus)
+    store = _fx_store(base, docs=docs)
+    manifest = _fx_query_manifest(base / "query")
+    out = base / "selection.json"
+    argv = ["select", "--system", "dense", "--run", FX_RUN, "--k", "2", "--out", str(out),
+            "--window-build", FX_BUILD, "--query-manifest", str(manifest)]
+    return {"argv": argv, "out": out, "requested": requested, "store": store,
+            "manifest": manifest}
+
+
+# 1
+def test_dense_store_loads_each_documents_rows_in_window_order(monkeypatch):
+    base = _fx_tmp()
+    try:
+        _fx_point_store(monkeypatch, base)
+        rows = _fx_store(base)["rows"]
+        store = pw.load_window_store(FX_BUILD)
+        every = _fx_vectors(len(rows))
+        for doc_id in ("docalpha", "docbeta", "docgamma"):
+            lines = [i for i, r in enumerate(rows) if r["doc_id"] == doc_id]
+            assert np.array_equal(store.window_matrix(doc_id), every[lines])
+        assert store.window_matrix("docalpha").shape == (3, FX_DIM)
+    finally:
+        shutil.rmtree(base)
+
+
+# 2
+def test_dense_store_returns_a_window_text_from_its_line(monkeypatch):
+    base = _fx_tmp()
+    try:
+        _fx_point_store(monkeypatch, base)
+        rows = _fx_store(base)["rows"]
+        store = pw.load_window_store(FX_BUILD)
+        assert store.window_text("docalpha", 1) == rows[1]["text"]
+        assert store.window_text("docgamma", 0) == "alpha" + chr(0x2028) + "beta gamma delta"
+    finally:
+        shutil.rmtree(base)
+
+
+# 3
+def test_dense_store_refuses_a_build_run_id_off_pattern_before_any_read(monkeypatch):
+    base = _fx_tmp()
+    try:
+        _fx_point_store(monkeypatch, base)  # empty: a read would refuse as a missing record
+        for bad in (FX_PREP, "../" + FX_BUILD, FX_BUILD + "-x"):
+            with pytest.raises(SystemExit, match=re.escape(M_BUILD_ID)):
+                pw.load_window_store(bad)
+    finally:
+        shutil.rmtree(base)
+
+
+# 4
+def test_dense_store_refuses_a_build_record_missing_unreadable_or_not_completed(monkeypatch):
+    base = _fx_tmp()
+    try:
+        _fx_point_store(monkeypatch, base)
+        path = _fx_store(base)["record_path"]
+        _fx_edit_json(path, lambda r: r.update(outcome="failed"))
+        with pytest.raises(SystemExit, match=re.escape(M_RECORD)):
+            pw.load_window_store(FX_BUILD)
+        path.write_text("{not json", encoding="utf-8")
+        with pytest.raises(SystemExit, match=re.escape(M_RECORD)):
+            pw.load_window_store(FX_BUILD)
+        path.unlink()
+        with pytest.raises(SystemExit, match=re.escape(M_RECORD)):
+            pw.load_window_store(FX_BUILD)
+    finally:
+        shutil.rmtree(base)
+
+
+# 5
+def test_dense_store_refuses_a_manifest_that_differs_from_the_build_record(monkeypatch):
+    base = _fx_tmp()
+    try:
+        _fx_point_store(monkeypatch, base)
+        _fx_store(base, record_changes={"store_manifest_sha256": "0" * 64})
+        with pytest.raises(SystemExit, match=re.escape(M_MANIFEST_DIGEST)):
+            pw.load_window_store(FX_BUILD)
+    finally:
+        shutil.rmtree(base)
+
+
+# 6
+def test_dense_store_refuses_a_manifest_field_selection_relies_on(monkeypatch):
+    base = _fx_tmp()
+    try:
+        _fx_point_store(monkeypatch, base)
+        n = len(_fx_rows(_fx_docs()))
+        for change in ({"dtype": "float64"}, {"shape": [n, FX_DIM // 2]},
+                       {"dimension": FX_DIM // 2}, {"vectors_file": "other.f32"},
+                       {"row_order": "rows in any order"},
+                       {"prep_run_id": "../" + FX_PREP}):
+            _fx_store(base, manifest_changes=change)
+            with pytest.raises(SystemExit, match=re.escape(M_MANIFEST_FIELDS)):
+                pw.load_window_store(FX_BUILD)
+    finally:
+        shutil.rmtree(base)
+
+
+# 7
+def test_dense_store_refuses_vectors_of_the_wrong_size_or_digest(monkeypatch):
+    base = _fx_tmp()
+    try:
+        _fx_point_store(monkeypatch, base)
+        n = len(_fx_rows(_fx_docs()))
+        _fx_store(base, vectors=_fx_vectors(n - 1))  # the file is one row short
+        with pytest.raises(SystemExit, match=re.escape(M_VECTORS)):
+            pw.load_window_store(FX_BUILD)
+        _fx_store(base, manifest_changes={"vectors_sha256": "0" * 64})
+        with pytest.raises(SystemExit, match=re.escape(M_VECTORS)):
+            pw.load_window_store(FX_BUILD)
+    finally:
+        shutil.rmtree(base)
+
+
+# 8
+def test_dense_store_refuses_window_texts_that_differ_from_the_manifest(monkeypatch):
+    base = _fx_tmp()
+    try:
+        _fx_point_store(monkeypatch, base)
+        _fx_store(base, manifest_changes={"windows_sha256": "0" * 64})
+        with pytest.raises(SystemExit, match=re.escape(M_TEXTS_DIGEST)):
+            pw.load_window_store(FX_BUILD)
+    finally:
+        shutil.rmtree(base)
+
+
+# 9
+def test_dense_store_refuses_a_window_text_line_count_off_the_manifest(monkeypatch):
+    base = _fx_tmp()
+    try:
+        _fx_point_store(monkeypatch, base)
+        n = len(_fx_rows(_fx_docs()))
+        _fx_store(base, manifest_changes={"windows_lines": n + 1})
+        with pytest.raises(SystemExit, match=re.escape(M_TEXTS_COUNT)):
+            pw.load_window_store(FX_BUILD)
+    finally:
+        shutil.rmtree(base)
+
+
+# 10
+def test_dense_store_refuses_window_texts_out_of_document_and_window_order(monkeypatch):
+    base = _fx_tmp()
+    try:
+        _fx_point_store(monkeypatch, base)
+        rows = _fx_rows(_fx_docs())  # docalpha 0-2, docbeta 3, docgamma 4
+        for reordered in ([rows[1], rows[0]] + rows[2:],
+                          [rows[0], rows[3], rows[1], rows[2], rows[4]]):
+            _fx_store(base, rows=reordered)
+            with pytest.raises(SystemExit, match=re.escape(M_TEXTS_ORDER)):
+                pw.load_window_store(FX_BUILD)
+    finally:
+        shutil.rmtree(base)
+
+
+# 11
+def test_dense_store_refusals_name_no_path_and_no_document(monkeypatch):
+    base = _fx_tmp()
+    try:
+        _fx_point_store(monkeypatch, base)
+        rows = _fx_rows({FX_NEEDLE_DOC: words(1251), "docbeta": words(600)})
+        messages = []
+        for case in (dict(rows=[rows[1], rows[0]] + rows[2:]),
+                     dict(rows=rows, record_changes={"store_manifest_sha256": "0" * 64}),
+                     dict(rows=rows, vectors=_fx_vectors(len(rows) - 1)),
+                     dict(rows=rows, manifest_changes={"windows_lines": len(rows) + 1})):
+            _fx_store(base, **case)
+            with pytest.raises(SystemExit) as caught:
+                pw.load_window_store(FX_BUILD)
+            messages.append(str(caught.value))
+        (base / "docs" / "windows" / FX_BUILD / "build.json").unlink()
+        with pytest.raises(SystemExit) as caught:
+            pw.load_window_store(FX_BUILD)
+        messages.append(str(caught.value))
+        for message in messages:
+            assert message.startswith("refused: ")
+            assert FX_NEEDLE_DOC not in message
+            assert str(base) not in message and str(base.resolve()) not in message
+            assert not HEX64.search(message)
+    finally:
+        shutil.rmtree(base)
+
+
+# 12
+def test_dense_store_looks_up_its_base_paths_at_call_time(monkeypatch):
+    base, empty = _fx_tmp(), _fx_tmp()
+    try:
+        _fx_store(base)
+        _fx_point_store(monkeypatch, empty)
+        with pytest.raises(SystemExit, match=re.escape(M_RECORD)):
+            pw.load_window_store(FX_BUILD)
+        _fx_point_store(monkeypatch, base)
+        assert pw.load_window_store(FX_BUILD).window_matrix("docbeta").shape == (1, FX_DIM)
+    finally:
+        shutil.rmtree(base)
+        shutil.rmtree(empty)
+
+
+# 13
+def test_dense_row_count_refusal_names_no_document():
+    windows = pw.cut(words(1251))  # three windows
+    store = FixtureStore({FX_NEEDLE_DOC: [[1, 0], [0, 1]]})
+    with pytest.raises(SystemExit, match="built from different windows") as caught:
+        pw.select_dense(np.array([1.0, 0.0]), store, FX_NEEDLE_DOC, windows)
+    assert FX_NEEDLE_DOC not in str(caught.value)
+
+
+# 14
+def test_dense_refuses_a_zero_query_vector():
+    with pytest.raises(SystemExit, match="zero vector"):
+        pw.dense_window_scores(np.array([0.0, 0.0]), np.array([[1.0, 0.0], [0.0, 1.0]]))
+
+
+# 15
+def test_dense_query_manifest_refuses_a_missing_or_null_key():
+    base = _fx_tmp()
+    try:
+        manifest = _fx_query_manifest(base)
+        original = manifest.read_text(encoding="utf-8")
+        changes = [lambda r, k=k: r.pop(k) for k in FX_QUERY_KEYS]
+        changes += [lambda r: r.update(query_matrix_path=None),
+                    lambda r: r.update(embedding_query_matrix_sha256=None)]
+        for change in changes:
+            manifest.write_text(original, encoding="utf-8")
+            _fx_edit_json(manifest, change)
+            with pytest.raises(SystemExit, match=re.escape(M_QUERY_KEYS)):
+                pw.load_query_vectors(manifest)
+    finally:
+        shutil.rmtree(base)
+
+
+# 16
+def test_dense_query_matrix_of_the_wrong_size_is_refused_before_it_is_loaded():
+    base = _fx_tmp()
+    try:
+        manifest = _fx_query_manifest(base)
+        query_path = Path(json.loads(manifest.read_text(encoding="utf-8"))["query_matrix_path"])
+        _fx_inside(base, query_path)
+        with query_path.open("ab") as handle:
+            handle.write(bytes(4))  # one float too many: EmbeddingStore.read would fail on reshape
+        with pytest.raises(SystemExit, match=re.escape(M_QUERY_SIZE)):
+            pw.load_query_vectors(manifest)
+    finally:
+        shutil.rmtree(base)
+
+
+# 17
+def test_dense_query_loading_turns_each_failure_into_a_fixed_refusal():
+    base = _fx_tmp()
+    try:
+        manifest = _fx_query_manifest(base)
+        record = json.loads(manifest.read_text(encoding="utf-8"))
+        query_path, doc_path = Path(record["query_matrix_path"]), Path(record["matrix_path"])
+        _fx_inside(base, query_path, doc_path)
+        messages = []
+
+        def attempt(path):
+            with pytest.raises(SystemExit, match=re.escape(M_QUERY_LOAD)) as caught:
+                pw.load_query_vectors(path)
+            messages.append(str(caught.value))
+
+        attempt(base / "absent-manifest.json")                        # no manifest
+        original = query_path.read_bytes()
+        flipped = bytearray(original)
+        flipped[0:4] = np.float32(0.5).tobytes()
+        query_path.write_bytes(bytes(flipped))
+        attempt(manifest)                                             # query digest differs
+        query_path.write_bytes(original)
+        doc_path.unlink()
+        attempt(manifest)                                             # document matrix missing
+        manifest.write_text("{not json", encoding="utf-8")
+        attempt(manifest)                                             # malformed manifest
+        for message in messages:
+            assert str(base) not in message and str(base.resolve()) not in message
+            assert not HEX64.search(message)
+    finally:
+        shutil.rmtree(base)
+
+
+# 18
+def test_dense_refuses_a_query_dimension_that_is_not_the_stores(monkeypatch):
+    base = _fx_tmp()
+    try:
+        with pytest.raises(SystemExit, match=re.escape(M_QUERY_DIM)):
+            pw.load_query_vectors(_fx_query_manifest(base / "half", dim=FX_DIM // 2))
+        _fx_point_store(monkeypatch, base)
+        _fx_store(base, dim=FX_DIM // 2)
+        store = pw.load_window_store(FX_BUILD)
+        vectors = pw.load_query_vectors(_fx_query_manifest(base / "full"))
+        with pytest.raises(SystemExit, match=re.escape(M_QUERY_DIM)):
+            pw.check_dense_inputs(vectors, store, ["qalpha"])
+    finally:
+        shutil.rmtree(base)
+
+
+# 19
+def test_dense_refuses_ranked_dev_queries_with_no_query_vector(monkeypatch):
+    base = _fx_tmp()
+    try:
+        _fx_point_store(monkeypatch, base)
+        _fx_store(base)
+        store = pw.load_window_store(FX_BUILD)
+        vectors = pw.load_query_vectors(_fx_query_manifest(base / "query"))
+        with pytest.raises(SystemExit, match=re.escape("refused: 2 " + M_QUERY_MISSING)) as caught:
+            pw.check_dense_inputs(vectors, store, ["qalpha", "qmissingone", "qmissingtwo"])
+        assert "qmissing" not in str(caught.value)
+    finally:
+        shutil.rmtree(base)
+
+
+# 20
+def test_cli_dense_without_a_query_manifest_is_refused(monkeypatch):
+    base = _fx_tmp()
+    try:
+        _fx_no_reads(monkeypatch, base)
+        with pytest.raises(SystemExit, match=re.escape(M_NEEDS_QUERY)):
+            pw.main(["select", "--system", "dense", "--window-build", FX_BUILD,
+                     "--out", str(base / "selection.json")])
+        assert not (base / "selection.json").exists()
+    finally:
+        shutil.rmtree(base)
+
+
+# 21
+def test_cli_bm25_with_a_query_manifest_is_refused(monkeypatch):
+    base = _fx_tmp()
+    try:
+        _fx_no_reads(monkeypatch, base)
+        with pytest.raises(SystemExit, match=re.escape(M_BM25_QUERY)):
+            pw.main(["select", "--system", "bm25", "--query-manifest", str(base / "m.json"),
+                     "--out", str(base / "selection.json")])
+        assert not (base / "selection.json").exists()
+    finally:
+        shutil.rmtree(base)
+
+
+# 22
+def test_cli_dense_without_a_window_build_is_refused(monkeypatch):
+    base = _fx_tmp()
+    try:
+        _fx_no_reads(monkeypatch, base)
+        with pytest.raises(SystemExit, match=re.escape(M_NEEDS_BUILD)):
+            pw.main(["select", "--system", "dense", "--query-manifest", str(base / "m.json"),
+                     "--out", str(base / "selection.json")])
+        assert not (base / "selection.json").exists()
+    finally:
+        shutil.rmtree(base)
+
+
+# 23
+def test_cli_bm25_with_a_window_build_is_refused(monkeypatch):
+    base = _fx_tmp()
+    try:
+        _fx_no_reads(monkeypatch, base)
+        with pytest.raises(SystemExit, match=re.escape(M_BM25_BUILD)):
+            pw.main(["select", "--system", "bm25", "--window-build", FX_BUILD,
+                     "--out", str(base / "selection.json")])
+        assert not (base / "selection.json").exists()
+    finally:
+        shutil.rmtree(base)
+
+
+# 28 (written here, between 23 and 24)
+def test_cli_dense_refuses_an_existing_out_before_any_read(monkeypatch):
+    base = _fx_tmp()
+    try:
+        _fx_no_reads(monkeypatch, base)
+        out = base / "selection.json"
+        out.write_bytes(b"kept")
+        with pytest.raises(SystemExit, match=re.escape(M_OUT_EXISTS)) as caught:
+            pw.main(["select", "--system", "dense", "--window-build", FX_BUILD,
+                     "--query-manifest", str(base / "m.json"), "--out", str(out)])
+        assert str(base) not in str(caught.value)
+        assert str(base.resolve()) not in str(caught.value)
+        assert out.read_bytes() == b"kept"
+    finally:
+        shutil.rmtree(base)
+
+
+# 24
+def test_cli_dense_counts_and_refuses_selected_windows_whose_live_text_differs(monkeypatch):
+    base = _fx_tmp()
+    try:
+        cli = _fx_cli(monkeypatch, base, live={"docbeta": words(600) + " drift"})
+        with pytest.raises(SystemExit, match=re.escape("refused: 2 " + M_TEXT_CHECK)):
+            pw.main(cli["argv"])  # docbeta is in both queries' top 2, one window each
+        assert not cli["out"].exists()
+    finally:
+        shutil.rmtree(base)
+
+
+# 25
+def test_cli_dense_reads_only_the_ranked_documents_texts(monkeypatch):
+    base = _fx_tmp()
+    try:
+        cli = _fx_cli(monkeypatch, base)  # docgamma is in the store and in no ranking
+        assert pw.main(cli["argv"]) == 0
+        assert sorted(cli["requested"]) == ["docalpha", "docbeta"]
+        record = json.loads(cli["out"].read_text(encoding="utf-8"))
+        assert record["ranked_texts_read"] == 2
+    finally:
+        shutil.rmtree(base)
+
+
+# 26
+def test_cli_dense_writes_a_completed_record(monkeypatch):
+    import score_retrieval as sr
+
+    base = _fx_tmp()
+    try:
+        cli = _fx_cli(monkeypatch, base)
+        manifest = json.loads(cli["manifest"].read_text(encoding="utf-8"))
+        query_bytes = Path(manifest["query_matrix_path"]).read_bytes()
+        before = sr.NETWORK_ATTEMPTS
+        assert pw.main(cli["argv"]) == 0
+        record = json.loads(cli["out"].read_text(encoding="utf-8"))
+        assert record["system"] == "dense" and record["k"] == 2
+        assert record["ranking_run"] == FX_RUN
+        assert record["window_build_run_id"] == FX_BUILD
+        assert record["store_manifest_sha256"] == cli["store"]["manifest_sha256"]
+        assert record["store_model"] == "voyage-4-lite"
+        assert record["store_input_type"] == "document"
+        assert record["query_source"] == {
+            "label": "query_manifest", "bound_sha256": manifest["embedding_query_matrix_sha256"],
+            "file_sha256": _fx_sha(query_bytes)}
+        assert record["text_mismatches"] == 0
+        assert record["params"] == {"window_words": pw.WINDOW_WORDS,
+                                    "window_stride": pw.WINDOW_STRIDE}
+        assert set(record["reads"]) == FX_READ_LABELS
+        assert record["cost"] == {"model_calls": 0, "network_attempts": before, "spend_usd": 0.0}
+        selections = record["selections"]
+        assert all(set(s) == FX_SELECTION_KEYS and s["system"] == "dense" for s in selections)
+        assert [(s["query_id"], s["rank"], s["doc_id"]) for s in selections] == [
+            ("qalpha", 1, "docalpha"), ("qalpha", 2, "docbeta"),
+            ("qbeta", 1, "docbeta"), ("qbeta", 2, "docalpha")]
+        # qalpha is basis vector 0 and qbeta basis vector 1; docalpha's windows are 0, 1 and 2.
+        picked = {(s["query_id"], s["doc_id"]): (s["window_index"], s["score"]) for s in selections}
+        assert picked[("qalpha", "docalpha")][0] == 0
+        assert picked[("qalpha", "docalpha")][1] == pytest.approx(1.0)
+        assert picked[("qbeta", "docalpha")][0] == 1
+        assert picked[("qbeta", "docalpha")][1] == pytest.approx(1.0)
+        assert picked[("qalpha", "docbeta")][0] == 0
+    finally:
+        shutil.rmtree(base)
+
+
+# 27
+def test_cli_dense_output_holds_no_non_dev_text(monkeypatch, capsys):
+    base = _fx_tmp()
+    try:
+        cli = _fx_cli(monkeypatch, base,
+                      queries=[{"query_id": FX_NONDEV_ID, "query": FX_NONDEV_TEXT}])
+        assert pw.main(cli["argv"]) == 0
+        captured = capsys.readouterr()
+        record_text = cli["out"].read_text(encoding="utf-8")
+        for text in (captured.out, captured.err, record_text):
+            assert FX_NONDEV_ID not in text and FX_NONDEV_TEXT not in text
+    finally:
+        shutil.rmtree(base)
