@@ -1126,6 +1126,8 @@ _DANGLING_MESSAGE = (
     "tokenizer file not found: the path is a dangling symlink; refusing rather than fetching."
 )
 _UNDECODABLE_MESSAGE = "tokenizer file is not valid UTF-8; refusing to load it."
+_UNREADABLE_MESSAGE = "tokenizer file is not readable: permission denied; refusing to load it."
+_BAD_JSON_MESSAGE = "tokenizer file is not valid tokenizer JSON; refusing to load it."
 
 
 def _chain_text(raised: BaseException) -> str:
@@ -1198,3 +1200,102 @@ def test_local_tokenizer_refuses_undecodable_bytes_with_a_fixed_message(
     assert byte_hits == 0, "the refusal carried file content"
     assert chained == 0, "the refusal carries a chained exception"
     assert loader_calls == 0, "a loader ran on undecodable bytes"
+
+
+def test_local_tokenizer_refuses_an_unreadable_file_with_a_fixed_message(
+    named_tmp: Path, monkeypatch
+) -> None:
+    """A plain PermissionError with a fixed message, nothing chained, and no loader run.
+    The OS error names the file, so it must not stay reachable."""
+    calls = _fake_tokenizers(monkeypatch)
+    link, blob = _cached_file(named_tmp / _PATH_SENTINEL)
+    blob.chmod(0o000)
+    try:
+        try:
+            blob.read_bytes()
+        except PermissionError:
+            pass
+        else:
+            pytest.skip("the file stays readable (running as root); nothing to refuse")
+        with pytest.raises(Exception) as caught:
+            emb.LocalVoyageTokenizer(link)
+    finally:
+        blob.chmod(0o600)
+    raised = f"{type(caught.value).__module__}.{type(caught.value).__qualname__}"
+    is_plain = type(caught.value) is PermissionError
+    message_is_fixed = str(caught.value) == _UNREADABLE_MESSAGE
+    path_hits = _chain_text(caught.value).count(_PATH_SENTINEL)
+    chained = sum(item is not None for item in (caught.value.__cause__, caught.value.__context__))
+    loader_calls = sum(len(made) for made in calls.values())
+    assert is_plain, f"an unreadable file raised {raised}, not a plain PermissionError"
+    assert message_is_fixed, "the unreadable-file message is not the fixed text"
+    assert path_hits == 0, "the refusal named part of the path"
+    assert chained == 0, "the refusal carries a chained exception"
+    assert loader_calls == 0, "a loader ran on an unreadable file"
+
+
+def test_local_tokenizer_refuses_bad_json_with_a_fixed_message(named_tmp: Path) -> None:
+    """The real `tokenizers` parser: a plain ValueError with a fixed message, nothing
+    chained, and none of the file's text. The parser's own error may quote its input."""
+    raw = b'{"' + _BYTE_SENTINEL.encode("ascii") + b'": not json'
+    link, _ = _cached_file(named_tmp / _PATH_SENTINEL, raw)
+    with pytest.raises(Exception) as caught:
+        emb.LocalVoyageTokenizer(link)
+    raised = f"{type(caught.value).__module__}.{type(caught.value).__qualname__}"
+    chain = _chain_text(caught.value)
+    path_hits = chain.count(_PATH_SENTINEL)
+    byte_hits = chain.count(_BYTE_SENTINEL)
+    is_plain = type(caught.value) is ValueError
+    message_is_fixed = str(caught.value) == _BAD_JSON_MESSAGE
+    chained = sum(item is not None for item in (caught.value.__cause__, caught.value.__context__))
+    assert is_plain, (
+        f"bad JSON raised {raised}, not a plain ValueError; "
+        f"file text echoed: {byte_hits > 0}; path echoed: {path_hits > 0}"
+    )
+    assert message_is_fixed, "the bad-JSON message is not the fixed text"
+    assert path_hits == 0, "the refusal named part of the path"
+    assert byte_hits == 0, "the refusal carried file content"
+    assert chained == 0, "the refusal carries a chained exception"
+
+
+def test_local_tokenizer_refuses_a_symlink_loop_as_dangling(
+    named_tmp: Path, monkeypatch
+) -> None:
+    """A loop resolves to no file: the dangling-symlink refusal, no path, no loader run."""
+    calls = _fake_tokenizers(monkeypatch)
+    folder = named_tmp / _PATH_SENTINEL
+    folder.mkdir(parents=True)
+    first = folder / "loop-a.json"
+    second = folder / "loop-b.json"
+    first.symlink_to(second)
+    second.symlink_to(first)
+    with pytest.raises(Exception) as caught:
+        emb.LocalVoyageTokenizer(first)
+    raised = f"{type(caught.value).__module__}.{type(caught.value).__qualname__}"
+    is_not_found = type(caught.value) is FileNotFoundError
+    message_is_fixed = str(caught.value) == _DANGLING_MESSAGE
+    path_hits = _chain_text(caught.value).count(_PATH_SENTINEL)
+    chained = sum(item is not None for item in (caught.value.__cause__, caught.value.__context__))
+    loader_calls = sum(len(made) for made in calls.values())
+    assert is_not_found, f"a symlink loop raised {raised}, not FileNotFoundError"
+    assert message_is_fixed, "a symlink loop did not get the dangling-symlink message"
+    assert path_hits == 0, "the refusal named part of the path"
+    assert chained == 0, "the refusal carries a chained exception"
+    assert loader_calls == 0, "a loader ran on a symlink loop"
+
+
+def test_local_tokenizer_refuses_a_plain_directory(named_tmp: Path, monkeypatch) -> None:
+    """A directory with no symlink: the no-file refusal, no path, no loader run."""
+    calls = _fake_tokenizers(monkeypatch)
+    folder = named_tmp / _PATH_SENTINEL / "a-folder"
+    folder.mkdir(parents=True)
+    with pytest.raises(FileNotFoundError) as caught:
+        emb.LocalVoyageTokenizer(folder)
+    message_is_fixed = str(caught.value) == _NO_FILE_MESSAGE
+    path_hits = _chain_text(caught.value).count(_PATH_SENTINEL)
+    chained = sum(item is not None for item in (caught.value.__cause__, caught.value.__context__))
+    loader_calls = sum(len(made) for made in calls.values())
+    assert message_is_fixed, "a plain directory did not get the no-file message"
+    assert path_hits == 0, "the refusal named part of the path"
+    assert chained == 0, "the refusal carries a chained exception"
+    assert loader_calls == 0, "a loader ran on a directory"
