@@ -335,7 +335,16 @@ class LocalVoyageTokenizer(VoyageTokenizer):
             )
         from tokenizers import Tokenizer as HFTokenizer  # type: ignore
 
-        raw = resolved.read_bytes()
+        unreadable = False
+        try:
+            raw = resolved.read_bytes()
+        except PermissionError:
+            unreadable = True
+        if unreadable:
+            # Raised outside the handler, so no __context__ keeps the OS error's path.
+            raise PermissionError(
+                "tokenizer file is not readable: permission denied; refusing to load it."
+            )
         # `from_str` takes text. A strict decode keeps every byte or fails.
         try:
             text = raw.decode("utf-8")
@@ -346,7 +355,15 @@ class LocalVoyageTokenizer(VoyageTokenizer):
             raise ValueError("tokenizer file is not valid UTF-8; refusing to load it.")
         self.name = model
         self.tokenizer_sha256 = hashlib.sha256(raw).hexdigest()
-        self._tok = HFTokenizer.from_str(text)
+        unparsable = False
+        try:
+            loaded = HFTokenizer.from_str(text)
+        except Exception:  # `tokenizers` raises a bare Exception
+            unparsable = True
+        if unparsable:
+            # Raised outside the handler, so no __context__ keeps the parser's message.
+            raise ValueError("tokenizer file is not valid tokenizer JSON; refusing to load it.")
+        self._tok = loaded
         self._tok.no_truncation()
 
 
