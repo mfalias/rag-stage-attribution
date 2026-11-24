@@ -433,9 +433,6 @@ def main(argv: list[str] | None = None) -> int:
 
     # Guards first, before anything is read or any client exists.
     check_frozen()
-    if args.system == "dense":
-        raise SystemExit("dense contexts need the window store, which is not built; "
-                         "refusing to start")
     selections = json.loads(args.selections.read_text(encoding="utf-8"))
     if selections["system"] != args.system:
         raise SystemExit(f"{args.selections} holds {selections['system']} selections, not {args.system}")
