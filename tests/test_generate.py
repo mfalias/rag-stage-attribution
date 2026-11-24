@@ -278,11 +278,6 @@ def test_the_live_run_refuses_an_edited_frozen_text(tmp_path, monkeypatch, name,
         g.main(["run", "--system", "bm25", "--k", "10", "--selections", str(tmp_path / "x.json")])
 
 
-def test_the_live_run_refuses_dense_until_the_window_store_exists(tmp_path):
-    with pytest.raises(SystemExit, match="window store"):
-        g.main(["run", "--system", "dense", "--k", "10", "--selections", str(tmp_path / "x.json")])
-
-
 def test_importing_the_generator_does_not_import_the_sdk():
     code = ("import sys; sys.path.insert(0, 'scripts'); import generate; "
             "print('anthropic' in sys.modules)")
@@ -322,6 +317,17 @@ def _stub_live(monkeypatch, tmp_path, client):
     sel = tmp_path / "sel.json"
     sel.write_text(json.dumps({"system": "bm25", "k": 10, "selections": [
         {"query_id": "q001", "rank": 1, "doc_id": "2024-00001", "start_char": 0, "end_char": 12}]}))
+    return sel
+
+
+def _stub_live_dense(monkeypatch, tmp_path, client):
+    """_stub_live, then its sel.json rewritten as a dense record with the dense selection
+    record's full entry keys, for the same query, document and offsets."""
+    sel = _stub_live(monkeypatch, tmp_path, client)
+    sel.write_text(json.dumps({"system": "dense", "k": 10, "selections": [
+        {"query_id": "q001", "rank": 1, "doc_id": "2024-00001", "start_char": 0, "end_char": 12,
+         "start_word": 0, "end_word": 2, "n_windows": 1, "window_index": 0, "score": 0.5,
+         "system": "dense"}]}))
     return sel
 
 
@@ -388,3 +394,48 @@ def test_run_without_the_flag_still_generates_and_records_its_selections_hash(tm
     assert rc == 0 and len(client.messages.counted) == 1 and len(client.messages.created) == 1
     record = json.loads(next((tmp_path / "runs").glob("*/run.json")).read_text())
     assert record["selections_sha256"] == hashlib.sha256(sel.read_bytes()).hexdigest()
+
+
+def test_the_live_run_accepts_dense_with_a_dense_selections_record(tmp_path, monkeypatch):
+    import hashlib
+
+    client = FakeClient([reply()])
+    sel = _stub_live_dense(monkeypatch, tmp_path, client)
+    rc = g.main(["run", "--system", "dense", "--k", "5", "--selections", str(sel)])
+    assert rc == 0 and len(client.messages.counted) == 1 and len(client.messages.created) == 1
+    record = json.loads(next((tmp_path / "runs").glob("*/run.json")).read_text())
+    assert record["system"] == "dense"
+    assert record["selections_sha256"] == hashlib.sha256(sel.read_bytes()).hexdigest()
+
+
+def test_the_dense_estimate_only_run_passes_the_guards_and_creates_no_message(
+        tmp_path, monkeypatch, capsys):
+    client = NoCreateClient()
+    sel = _stub_live_dense(monkeypatch, tmp_path, client)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fixture-not-a-key")
+
+    def fell_through(*args, **kwargs):
+        raise AssertionError("--estimate-only fell through to generate_pass")
+
+    monkeypatch.setattr(g, "generate_pass", fell_through)
+    rc = g.main(["run", "--system", "dense", "--k", "5", "--selections", str(sel), "--estimate-only"])
+    assert rc == 0 and len(client.messages.counted) == 1 and client.messages.created == []
+    assert not (tmp_path / "runs").exists()
+    out = capsys.readouterr().out
+    assert '"preflight": "pass"' in out and "no message was created" in out
+
+
+def test_the_live_run_refuses_dense_against_a_bm25_selections_record(tmp_path, monkeypatch):
+    client = NoCreateClient()
+    sel = _stub_live(monkeypatch, tmp_path, client)
+    with pytest.raises(SystemExit, match="holds bm25 selections, not dense"):
+        g.main(["run", "--system", "dense", "--k", "5", "--selections", str(sel)])
+    assert client.messages.counted == [] and client.messages.created == []
+
+
+def test_the_live_run_refuses_bm25_against_a_dense_selections_record(tmp_path, monkeypatch):
+    client = NoCreateClient()
+    sel = _stub_live_dense(monkeypatch, tmp_path, client)
+    with pytest.raises(SystemExit, match="holds dense selections, not bm25"):
+        g.main(["run", "--system", "bm25", "--k", "5", "--selections", str(sel)])
+    assert client.messages.counted == [] and client.messages.created == []
