@@ -35,7 +35,7 @@ import pool_candidates  # noqa: E402
 from attribute import check_run_id  # noqa: E402
 
 STEPS = ("embed", "dev-queries", "compare-manifest", "compare-rankings",
-         "compare-queries")
+         "compare-queries", "batch-probe")
 
 # The corpus's document-id shape. A record holds counts, names, hashes and the outcome,
 # never a document id.
