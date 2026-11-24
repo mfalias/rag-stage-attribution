@@ -81,7 +81,7 @@ def test_a_step_record_is_never_overwritten(sr, record_dir, tmp_path):
 
 def test_only_the_five_steps_are_accepted(sr, record_dir):
     assert sr.STEPS == ("embed", "dev-queries", "compare-manifest", "compare-rankings",
-                        "compare-queries")
+                        "compare-queries", "batch-probe")
     for step in ("rank", "embed.json", "../embed", ""):
         with pytest.raises(SystemExit, match="^step refused"):
             sr.claim_step_record("r2", step)
