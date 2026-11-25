@@ -24,6 +24,15 @@ at `5d166f6`. Dense window selection needs the window store, which is not built.
 generation call, judging pass or attribution run has been made. The line above is not
 reworded; it was correct when written.*
 
+*2026-11-25 (ruled by MF): two sentences of the 2026-09-25 correction above no longer hold.
+"Dense window selection needs the window store, which is not built." The window store was
+built under run id `2026-11-17-windows-build` (record
+`docs/windows/2026-11-17-windows-build/build.json`), and dense window selection ran as
+`2026-11-19-dense-dev-selections` (`fba3226`). "No live generation call, judging pass or
+attribution run has been made." Live generation calls have been made, in the BM25 dev runs of
+2026-09-30 and the dense dev runs of 2026-11-25 (`7c83fc3`), and an attribution run exists at
+`runs/2026-10-01-attribution-dev/`. The text above is not edited.*
+
 It reads labels the way Now #2 does, through `scripts/label_overrides.py`'s `load()`
 ([`retrieval-eval-spec.md`](retrieval-eval-spec.md) §2), so the frozen file and the
 post-freeze overrides are composed in one place for both.
