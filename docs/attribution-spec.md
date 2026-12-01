@@ -33,6 +33,16 @@ attribution run has been made." Live generation calls have been made, in the BM2
 2026-09-30 and the dense dev runs of 2026-11-25 (`7c83fc3`), and an attribution run exists at
 `runs/2026-10-01-attribution-dev/`. The text above is not edited.*
 
+*2026-12-01 (ruled by MF): the dense dev attribution run was made under run id
+`2026-12-01-attribution-dense-dev`, committed at `bfdcd3a`. Its inputs were the dense generation
+runs `2026-11-25-gen-dense-k5-dev` and `2026-11-25-gen-dense-k10-dev` (`7c83fc3`), the dense
+selection record from `2026-11-19-dense-dev-selections` (`fba3226`), the seed file
+`judging/seed-dense-dev.json` (`cb48f52`) and the judged pass-1 sheet (`9b83450`). The code was
+`scripts/attribute.py` at `7423522`, not the `5d166f6` named above. It made zero model calls and
+zero network attempts, with zero spend. The pass-2 sheet is not an input to the run. Its outputs
+were not sealed: dense pass 2 was judged and committed at `9cf3141` before the run, per MF's
+ruling of 2026-12-01. The text above is not edited.*
+
 It reads labels the way Now #2 does, through `scripts/label_overrides.py`'s `load()`
 ([`retrieval-eval-spec.md`](retrieval-eval-spec.md) §2), so the frozen file and the
 post-freeze overrides are composed in one place for both.
