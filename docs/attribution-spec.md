@@ -43,6 +43,27 @@ zero network attempts, with zero spend. The pass-2 sheet is not an input to the 
 were not sealed: dense pass 2 was judged and committed at `9cf3141` before the run, per MF's
 ruling of 2026-12-01. The text above is not edited.*
 
+*2026-12-01 (ruled by MF): the §6 hand-check is built as one script, `scripts/hand_check.py`,
+with three subcommands, `draw`, `sheet` and `compare`, tested in `tests/test_hand_check.py`
+(tests at `6b04ddc`, script at `5d306e1`). The draw takes one pool across the four
+configurations of the dev pass, BM25 and dense at k = 5 and k = 10, from the attribution runs
+`2026-10-01-attribution-dev` and `2026-12-01-attribution-dense-dev`. Only pairs whose computed
+outcome is `generation_failure` or `retrieval_miss` are drawn; residual and not-attributed
+pairs are excluded, and truncated pairs stay in the pool. Each of the two strata gets a floor
+of 5 where that many exist, and the rest of the 25 are allotted by the largest-remainder rule.
+If fewer than 25 pairs exist, every one is checked as a census. The seed is the YYYYMMDD of
+the day its own commit is made, in `judging/seed-hand-check-dev.json`, committed before the
+draw. The draw writes `judging/hand-check/draw-dev.json`, the blind sheet is
+`judging/hand-check/sheet-dev.csv` with its reads named in
+`judging/hand-check/sheet-dev-reads.json`, and the check file is
+`judging/hand-check/check-dev.json`. The sheet shows row ids, never query ids. Each answering
+passage carries its document id. Passages excluded from scoring by the 2026-09-24 ruling are
+left off the sheet, as in the rule. The checker sees the query, the context shown and the
+answering passages only, not the answer, the pass-1 judgement, the system or the computed
+stage; k shows through the context size. Each subcommand refuses while a provider key is
+reachable and while the script is uncommitted.
+The text above is not edited.*
+
 It reads labels the way Now #2 does, through `scripts/label_overrides.py`'s `load()`
 ([`retrieval-eval-spec.md`](retrieval-eval-spec.md) §2), so the frozen file and the
 post-freeze overrides are composed in one place for both.
