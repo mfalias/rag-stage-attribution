@@ -1,0 +1,150 @@
+{
+  "spec": "docs/attribution-spec.md §6, MF's rulings of 2026-12-01",
+  "seed": 20261201,
+  "pool": {
+    "generation_failure": 18,
+    "retrieval_miss": 14
+  },
+  "drawn": {
+    "generation_failure": 13,
+    "retrieval_miss": 12
+  },
+  "census": false,
+  "pairs": [
+    {
+      "query_id": "q015",
+      "configuration": "bm25 k=5"
+    },
+    {
+      "query_id": "q015",
+      "configuration": "dense k=10"
+    },
+    {
+      "query_id": "q015",
+      "configuration": "dense k=5"
+    },
+    {
+      "query_id": "q025",
+      "configuration": "bm25 k=10"
+    },
+    {
+      "query_id": "q025",
+      "configuration": "bm25 k=5"
+    },
+    {
+      "query_id": "q028",
+      "configuration": "bm25 k=10"
+    },
+    {
+      "query_id": "q028",
+      "configuration": "bm25 k=5"
+    },
+    {
+      "query_id": "q028",
+      "configuration": "dense k=10"
+    },
+    {
+      "query_id": "q028",
+      "configuration": "dense k=5"
+    },
+    {
+      "query_id": "q029",
+      "configuration": "bm25 k=10"
+    },
+    {
+      "query_id": "q029",
+      "configuration": "bm25 k=5"
+    },
+    {
+      "query_id": "q031",
+      "configuration": "bm25 k=5"
+    },
+    {
+      "query_id": "q031",
+      "configuration": "dense k=10"
+    },
+    {
+      "query_id": "q031",
+      "configuration": "dense k=5"
+    },
+    {
+      "query_id": "q034",
+      "configuration": "bm25 k=5"
+    },
+    {
+      "query_id": "q034",
+      "configuration": "dense k=10"
+    },
+    {
+      "query_id": "q034",
+      "configuration": "dense k=5"
+    },
+    {
+      "query_id": "q038",
+      "configuration": "bm25 k=10"
+    },
+    {
+      "query_id": "q038",
+      "configuration": "dense k=10"
+    },
+    {
+      "query_id": "q038",
+      "configuration": "dense k=5"
+    },
+    {
+      "query_id": "q040",
+      "configuration": "bm25 k=10"
+    },
+    {
+      "query_id": "q040",
+      "configuration": "dense k=10"
+    },
+    {
+      "query_id": "q040",
+      "configuration": "dense k=5"
+    },
+    {
+      "query_id": "q043",
+      "configuration": "dense k=5"
+    },
+    {
+      "query_id": "q046",
+      "configuration": "dense k=5"
+    }
+  ],
+  "reads": [
+    {
+      "label": "seed_file",
+      "fields": [
+        "seed"
+      ],
+      "sha256": "176b665e6fd9655bf00b3751362d7ba253a2a15d9b872731fa1d47dcfdccd4dd"
+    },
+    {
+      "label": "attribution_record",
+      "fields": [
+        "results.query_id",
+        "results.configuration",
+        "results.outcome"
+      ],
+      "run_id": "2026-10-01-attribution-dev",
+      "sha256": "0e15bf941df38886bf3c67c76910cdc1e937dbc1c1feb34a32677ee2ed4d398a"
+    },
+    {
+      "label": "attribution_record",
+      "fields": [
+        "results.query_id",
+        "results.configuration",
+        "results.outcome"
+      ],
+      "run_id": "2026-12-01-attribution-dense-dev",
+      "sha256": "673e619e573b574f64565c9a0463b22934a47777dc381caa96d5bd2fe2323057"
+    },
+    {
+      "label": "dev_suite",
+      "fields": [
+        "query_ids"
+      ]
+    }
+  ]
+}
