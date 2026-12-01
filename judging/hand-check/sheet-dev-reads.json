@@ -1,0 +1,100 @@
+{
+  "sheet": "sheet-dev.csv",
+  "rows": 25,
+  "reads": [
+    {
+      "label": "draw_record",
+      "fields": [
+        "seed",
+        "pairs"
+      ],
+      "sha256": "defab0f7182b2b7632da03afe6fb1e2d91cb16f287269f551bc769a90977ddba"
+    },
+    {
+      "label": "seed_file",
+      "fields": [
+        "seed"
+      ],
+      "sha256": "176b665e6fd9655bf00b3751362d7ba253a2a15d9b872731fa1d47dcfdccd4dd"
+    },
+    {
+      "label": "dev_suite",
+      "fields": [
+        "query_ids"
+      ]
+    },
+    {
+      "label": "attribution_record",
+      "fields": [
+        "inputs.generation_runs"
+      ],
+      "run_id": "2026-10-01-attribution-dev",
+      "sha256": "0e15bf941df38886bf3c67c76910cdc1e937dbc1c1feb34a32677ee2ed4d398a"
+    },
+    {
+      "label": "attribution_record",
+      "fields": [
+        "inputs.generation_runs"
+      ],
+      "run_id": "2026-12-01-attribution-dense-dev",
+      "sha256": "673e619e573b574f64565c9a0463b22934a47777dc381caa96d5bd2fe2323057"
+    },
+    {
+      "label": "generation_record",
+      "fields": [
+        "answers.query_id",
+        "answers.system",
+        "answers.k",
+        "answers.context"
+      ],
+      "run_id": "2026-09-30-gen-bm25-k10-dev",
+      "sha256": "9b7f4c4a00e895a2b6f2ac19fd139b9d95469ebb18f5851090fa539af4595730"
+    },
+    {
+      "label": "generation_record",
+      "fields": [
+        "answers.query_id",
+        "answers.system",
+        "answers.k",
+        "answers.context"
+      ],
+      "run_id": "2026-09-30-gen-bm25-k5-dev",
+      "sha256": "10ba8df0254542112351b673fdeb605edf95b969d993dc664f6cdaa66e254077"
+    },
+    {
+      "label": "generation_record",
+      "fields": [
+        "answers.query_id",
+        "answers.system",
+        "answers.k",
+        "answers.context"
+      ],
+      "run_id": "2026-11-25-gen-dense-k10-dev",
+      "sha256": "2f57f524a84ba690354224a40b872e940d5326db80f0b507c9f6bf6a8b339095"
+    },
+    {
+      "label": "generation_record",
+      "fields": [
+        "answers.query_id",
+        "answers.system",
+        "answers.k",
+        "answers.context"
+      ],
+      "run_id": "2026-11-25-gen-dense-k5-dev",
+      "sha256": "d9b2625ea5c8815708df4012517e6d3fe4748f5db6b3fab728e0d48f31531b11"
+    },
+    {
+      "label": "queries_file",
+      "fields": [
+        "query_id",
+        "query"
+      ]
+    },
+    {
+      "label": "answering_passages",
+      "fields": [
+        "segments"
+      ]
+    }
+  ]
+}
