@@ -114,6 +114,12 @@ paraphrase or read-then-write, and says so rather than implying otherwise.
 the corpus — agencies, types, dates, lengths — with no per-document description,
 so scope can be calibrated without reading into the collection.
 
+## The attribution hand-check
+
+The attribution rule was checked by hand on **n = 25** attributed failed (query, configuration) pairs from the dev milestone pass, covering 10 distinct queries. The checker read the context shown and the answering passages, never the computed stage, and recorded a stage for each pair. The criterion is zero mismatches ([docs/attribution-spec.md](docs/attribution-spec.md) §6).
+
+**One pair mismatched, so the criterion is not met as written.** The computed stage was correct: the pair has a third answering document whose passage was fully present in the context shown, and the hand label missed it. The filled sheet and the check file, `judging/hand-check/check-dev.json`, are left as committed. Whether the criterion counts as met is ruled at ship.
+
 ## Why the corpus is this one
 
 Four candidates were licence-checked from source before selection. Two were
