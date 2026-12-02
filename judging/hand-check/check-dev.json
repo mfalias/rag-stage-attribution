@@ -1,0 +1,68 @@
+{
+  "spec": "docs/attribution-spec.md §6, MF's rulings of 2026-12-01",
+  "census": false,
+  "n": 25,
+  "mismatches": 1,
+  "mismatching_pairs": [
+    {
+      "row_id": "4",
+      "query_id": "q031",
+      "configuration": "dense k=10",
+      "filled": "retrieval_miss",
+      "computed": "generation_failure"
+    }
+  ],
+  "distinct_queries": 10,
+  "reads": [
+    {
+      "label": "filled_sheet",
+      "fields": [
+        "row_id",
+        "stage"
+      ],
+      "sha256": "d80702c4a539e981de803a05679d0ad9caf4280c026c421abc173297e8f417af"
+    },
+    {
+      "label": "draw_record",
+      "fields": [
+        "seed",
+        "pairs",
+        "census"
+      ],
+      "sha256": "defab0f7182b2b7632da03afe6fb1e2d91cb16f287269f551bc769a90977ddba"
+    },
+    {
+      "label": "seed_file",
+      "fields": [
+        "seed"
+      ],
+      "sha256": "176b665e6fd9655bf00b3751362d7ba253a2a15d9b872731fa1d47dcfdccd4dd"
+    },
+    {
+      "label": "dev_suite",
+      "fields": [
+        "query_ids"
+      ]
+    },
+    {
+      "label": "attribution_record",
+      "fields": [
+        "results.query_id",
+        "results.configuration",
+        "results.outcome"
+      ],
+      "run_id": "2026-10-01-attribution-dev",
+      "sha256": "0e15bf941df38886bf3c67c76910cdc1e937dbc1c1feb34a32677ee2ed4d398a"
+    },
+    {
+      "label": "attribution_record",
+      "fields": [
+        "results.query_id",
+        "results.configuration",
+        "results.outcome"
+      ],
+      "run_id": "2026-12-01-attribution-dense-dev",
+      "sha256": "673e619e573b574f64565c9a0463b22934a47777dc381caa96d5bd2fe2323057"
+    }
+  ]
+}
