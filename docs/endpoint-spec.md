@@ -1,0 +1,188 @@
+# Containerised endpoint — specification (Now #3)
+
+**Status: approved by MF, 2026-12-03. Nothing here is built.** Approval comes before any
+build, as it did for `docs/attribution-spec.md`. Structured request logging has a
+reserved section (§8) and is not specified here.
+
+## 1. The criterion, and where it comes from
+
+The plan's Now #3, "Stage attribution, and the endpoint", sets the criterion: a
+containerised endpoint, with prediction identical between host and container, verified
+by a committed transcript. **This spec adapts project 1's criterion.**
+
+The only text held for project 1 is in the vault's `projects/portfolio/PLAN.md`, under
+Context notes:
+
+- The note "Verification method belongs inside the criterion" quotes project 1's
+  criterion as "container prediction pixel-identical to host".
+- The note "A green result on a degenerate input does not count", added 2026-07-28,
+  records that project 1's first host-against-container comparison used an input on
+  which two empty outputs matched trivially. The check became evidence only once it was
+  re-run on inputs that could have differed.
+
+**§4 and §5.1 narrow "pixel-identical" deliberately, to identical ordered ids.** Scores
+are reported and do not gate. §5.2 carries the 2026-07-28 lesson.
+
+## 2. What the endpoint serves
+
+One HTTP endpoint, FastAPI served by uvicorn, run from the same code on the host and in
+a container.
+
+- **A request** carries query text and, optionally, a dev query id. When it carries
+  both, the text must match that query's stored text exactly, or the request is refused.
+- **BM25** serves the text. For each k (5, 10) it returns the ordered top-k document
+  ids, with their scores in a separate field.
+- **Dense** needs a dev query id with a stored query vector, and refuses anything else.
+  The endpoint makes no query-embedding call.
+- **Dev only.** The endpoint loads dev query ids, texts and vectors only, from the
+  dev-only files of §3: query texts from `data/stage2/dev-queries.jsonl`, and query
+  vectors from the stage 2 dev-only query-vector file. Any query id outside the dev
+  suite gets one identical error, so a refusal does not show whether an id is a holdout
+  id.
+- **Generation** serves the text. The path exists and runs only when a provider key is
+  present in the environment at run time; with no key it refuses. It goes through
+  `scripts/generate.py`'s price table, preflight, ceiling and run records, so its spend
+  is recorded where `recorded_spend()` reads it. That wiring is specified before the
+  generation path is built. **No live call is made without MF's own spend go.**
+
+## 3. Image, mounts, keys and startup
+
+- **The image** holds code and the dependencies of `requirements.txt` only, installed
+  exactly. It uses the same Python minor version as the host's `.venv`. FastAPI and
+  uvicorn are pinned exactly in `requirements.txt`, and the base image is pinned by
+  digest.
+- **Versions.** Host and container print their interpreter and library versions, patch
+  versions included. A difference is reported and does not refuse. The manifest fields
+  that record versions are named at the build stage.
+- **Mounts.** Mounted read-only at run time, with paths from run-time configuration and
+  no absolute path committed:
+  - the stage 2 dev-only query-vector file, which holds dev query vectors only;
+  - the stage 2 document matrix, which holds the document-side vectors;
+  - `data/stage2/dev-queries.jsonl`, the dev query texts. It is the dev-only file that
+    stage 2's `dev-queries` step writes, under ruling (10) of the "eleven rulings"
+    annotation to the vault's `decisions/portfolio.md` entry headed "2026-10-05 —
+    Project 4: stage 2 comparison build, design written down";
+  - the window store;
+  - the corpus tree the window store was built from. The tree carrying the
+    `2024-00340` drift is never mounted;
+  - the BM25 index source, named at the build stage.
+- **Startup checks.** Host and container each run these and refuse on any failure:
+  1. every mounted artefact's sha256 against the committed manifests. For
+     `data/stage2/dev-queries.jsonl`, the check is against the sha256 that ruling (10)
+     places in the `dev-queries` step record. The hashes are printed into the
+     transcript, and an artefact outside the repo is printed under a fixed label with no
+     path;
+  2. the mounted query-vector rows against the dev suite's ids, read in-process from
+     the `query_ids` list in `suites/dev.json`. They must match exactly, and only counts
+     are printed.
+- **No key is ever in the image**, in any layer or at build. A key reaches the
+  generation path only through the run-time environment.
+
+## 4. The prediction
+
+For each transcript query, per system and per k, the prediction is the ordered list of
+top-k document ids. Host and container must return identical ordered lists. The same
+ids in a different order is a mismatch.
+
+## 5. The check
+
+### 5.1 Primary check, and scores
+
+The primary check is identical ordered ids for every (query, system, k). This is the
+reading of "reproduces" in the vault's `decisions/portfolio.md` entry headed
+"2026-10-05 — Project 4: stage 2 comparison build, design written down", item 5:
+"ordered top-k document ids are identical … scores ignored".
+
+Scores are reported separately and **do not gate**. That is the pattern of the entry
+headed "2026-09-29 — Project 4: "byte-identical" for the embedding manifest excludes the
+four fields that carry vector bytes…" ("The tolerance is measured and reported, and it
+does not gate"), and of the 2026-10-05 entry's item 3 ("Nothing gates").
+
+**Reporting thresholds, fixed here before any run.** For each system, over every
+(query, k) score pair:
+
+- the largest absolute difference between host and container scores;
+- the count of differences above **1e-9 for BM25** and above **1e-6 for dense cosine**;
+- the median, 95th and 99th percentiles of the absolute differences, nearest-rank, as
+  in the 2026-10-05 entry's annotation of 2026-10-20 on compare-manifest's checks.
+
+Stage 2 reported the minimum, 1st, 5th and 50th percentiles because it measured a cosine
+similarity, which goes wrong in its low tail. This spec measures an absolute difference,
+which goes wrong in its high tail, so it reports the upper percentiles instead.
+
+The two thresholds are Claude Code's proposal of 2026-12-03, ruled by MF. They do not
+come from any earlier entry. Changing them after a run needs a dated annotation here.
+
+### 5.2 Against a pass that proves nothing
+
+- **Selection.** A dev query enters the transcript only if, measured on the host, for
+  each system and each k: its scores are strictly decreasing across ranks 1 to k+1, its
+  top-k scores are all positive, and its BM25 and dense top-k lists differ. Selection
+  runs in-process and prints counts only: dev queries considered, queries excluded by
+  each condition, and queries selected.
+- **Negative controls.** The compare step runs two deliberately mismatched pairs, and
+  each must be reported as a mismatch:
+  1. host BM25 against container dense, for the same query and k;
+  2. a host list against a copy of itself with two ranks swapped.
+  If either control reports a match, the check fails, whatever the real pairs show.
+  Each control's result is printed.
+
+### 5.3 Keyless, at $0
+
+The transcript runs with no provider key, at $0, behind the network guard, enforced as
+attribution-spec §7.1 enforces it for attribution and scoring: no provider key reachable
+in the environment or `.env`, and a recorded call count of zero. No key is in the
+container's environment. **The transcript does not cover the generation path.**
+
+## 6. The transcript
+
+**Dev queries can retrieve holdout-only documents.** The vault's `decisions/portfolio.md`
+entry headed "2026-10-28 — Project 4: in-process reads for the window-store work, named
+one by one" records pre-fix dev records that "hold holdout-only document ids at their
+rank positions". The transcript therefore prints hashes and counts, never a document id.
+
+- **Location.** `docs/endpoint/<run-id>/transcript.md`, never overwritten. The run id is
+  checked by the rule of `check_run_id` in `scripts/attribute.py`, as for the other
+  record directories.
+- **Comparison.** The compare program sends each request to the host endpoint and the
+  container endpoint and compares the two ordered id lists in memory.
+- **What it prints, for each (query id, system, k):** the match flag, the list length
+  on each side, and the sha256 of each side's ordered id list.
+- **The hash encoding.** The sha256 is taken over the UTF-8 bytes of
+  `json.dumps(ids, separators=(",", ":"), ensure_ascii=False)`, where `ids` is the
+  ordered list of document ids, so a reader can reproduce it.
+- **What else it prints:** n, the startup artefact hashes and version report of §3, the
+  score report of §5.1, the selection counts and negative-control results of §5.2, and
+  the network-guard call count of §5.3.
+- **Which queries.** Every dev query with a stored query vector that passes §5.2's
+  selection rule. n is stated, computed from the data and not written into the code.
+  Each query id is checked as dev or holdout, under the plan's 2026-09-28 standing rule,
+  before it is printed.
+- **Who handles it.** MF runs the transcript in his own terminal and sweeps it. Claude
+  Code never opens it, as with `judging/hand-check/` and `runs/`.
+- **Backstop.** Before the commit, the filter must still clear whether anything in the
+  transcript could name a holdout-only document.
+- **Order.** The compare program is committed, with fixture tests, before any real run.
+
+## 7. Limits
+
+- **The live query-embedding call is not checked.** Dense is checked on stored query
+  vectors only.
+- The generation path is not covered by the transcript (§5.3).
+- Score differences are reported, not gated (§5.1).
+- Interpreter and library version differences are reported, not gated (§3).
+- Agreement shows that host and container compute the same rankings. It says nothing
+  about whether the rankings are good; that is Now #2's measurement.
+- The criterion is adapted from project 1's (§1).
+
+## 8. Structured request logging
+
+Reserved. Specified for the plan's request-logging criterion before that build starts.
+
+## 9. What this spec does not cover
+
+- Autoscaling, SLOs or a live dashboard, per the plan's "Explicitly out of scope".
+- A chat UI or any frontend.
+- A holdout pass (attribution-spec §8).
+- **Changing `PLAN.md`.** The plan's Now #3 criterion wording gets a dated annotation at
+  the plan refresh (task 12), not an edit.
