@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import struct
 import sys
 from pathlib import Path
@@ -233,6 +234,22 @@ def test_an_unreadable_document_refuses_naming_no_path_or_id(tmp_path, monkeypat
     assert str(tmp_path) not in str(exc.value)
     for doc_id in TEXTS:
         assert doc_id not in str(exc.value)
+    assert exc.value.__suppress_context__ is True
+
+
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0,
+                    reason="root reads a folder without read permission")
+def test_a_tree_that_cannot_be_listed_refuses(tmp_path):
+    tree, manifest = _tree(tmp_path)
+    (tree / "doc-9.txt").write_bytes(b"not in the manifest\n")
+    tree.chmod(0o300)  # execute and write, no read: files open by name, the folder will not list
+    try:
+        with pytest.raises(es.StartupRefusal) as exc:
+            es.check_corpus_tree(manifest, tree)
+    finally:
+        tree.chmod(0o700)
+    assert exc.value.label == "corpus_tree"
+    assert str(tmp_path) not in str(exc.value)
     assert exc.value.__suppress_context__ is True
 
 

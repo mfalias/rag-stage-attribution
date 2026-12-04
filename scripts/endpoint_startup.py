@@ -204,3 +204,28 @@ def check_query_rows(row_ids: list[str], dev_suite: Path) -> RowsReport:
         reason = "duplicate ids" if duplicates else "rows differ from the dev suite"
         raise StartupRefusal("query_rows", reason, counts) from None
     return RowsReport(**counts)
+
+
+# --- running every check from the 49a config (stub) ----------------------------------
+
+@dataclass(frozen=True)
+class StartupReport:
+    artefacts: list
+    corpus: TreeReport
+    rows: RowsReport
+    record_hashes: dict
+
+
+def load_config(path: Path) -> dict[str, Path]:
+    """The 49a config: exactly CONFIG_LABELS, each mapped to an absolute path."""
+    raise NotImplementedError
+
+
+def stage2_rows(path: Path) -> tuple[list[str], list[str]]:
+    """The stage 2 manifest's chunk keys and query ids (66a)."""
+    raise NotImplementedError
+
+
+def run_startup_checks(config_path: Path) -> StartupReport:
+    """Every check of §3 and its annotations, in order."""
+    raise NotImplementedError
