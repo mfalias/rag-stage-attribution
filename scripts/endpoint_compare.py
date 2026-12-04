@@ -10,8 +10,10 @@ Build step 2 adds the negative controls of §5.2, run once per run, and the scor
 of §5.1. The nearest-rank percentiles copy `stage2_rebuild.py`'s formula,
 `max(1, ceil(p / 100 * n))`, and do not import it.
 
-Build step 3 adds the selection rule of §5.2. Until its logic commit, select_queries is a
-logic-free stub that raises NotImplementedError.
+Build step 3 adds the selection rule of §5.2. A dev query enters the transcript only if, for
+each system and each k, its scores strictly decrease over ranks 1 to k+1, its top-k scores
+are positive, and its BM25 and dense top-k lists differ as ordered lists. Each condition is
+counted on its own, so one query can count under two.
 """
 
 from __future__ import annotations
@@ -127,7 +129,11 @@ def score_report(pairs: list[tuple[float, float]], *, system: str) -> ScoreRepor
     )
 
 
-# --- build step 3: selection (stub) -------------------------------------------------
+# --- build step 3: selection --------------------------------------------------------
+
+EXCLUSION_CONDITIONS = ("not_strictly_decreasing", "top_k_not_all_positive", "same_top_k")
+SYSTEMS = ("bm25", "dense")
+
 
 @dataclass(frozen=True)
 class Selection:
@@ -144,4 +150,32 @@ def select_queries(rankings: dict[str, dict[str, list[tuple[str, float]]]], *,
                    ks: tuple[int, ...]) -> Selection:
     """Keep a query only if, for each system and each k, its scores strictly decrease over
     ranks 1 to k+1, its top-k scores are positive, and its BM25 and dense top-k lists differ."""
-    raise NotImplementedError
+    if not rankings:
+        raise ValueError("select_queries: no queries to select from")
+    k_max = max(ks)
+    excluded = dict.fromkeys(EXCLUSION_CONDITIONS, 0)
+    selected = []
+    for qid in sorted(rankings):
+        by_system = rankings[qid]
+        if set(by_system) != set(SYSTEMS):
+            raise ValueError("select_queries: each query needs exactly the bm25 and dense rankings")
+        if not all(math.isfinite(score) for system in SYSTEMS for _, score in by_system[system]):
+            raise ValueError("select_queries: a score is NaN or infinite")
+        failed = set()
+        for system in SYSTEMS:
+            scores = [score for _, score in by_system[system]]
+            window = scores[:k_max + 1]
+            # Ranks 1 to k_max + 1 cover every k; a list too short to show rank k_max + 1 fails.
+            if len(window) < k_max + 1 or any(a <= b for a, b in zip(window, window[1:])):
+                failed.add("not_strictly_decreasing")
+            if any(score <= 0.0 for score in scores[:k_max]):
+                failed.add("top_k_not_all_positive")
+        for k in ks:
+            if [d for d, _ in by_system["bm25"][:k]] == [d for d, _ in by_system["dense"][:k]]:
+                failed.add("same_top_k")
+        for condition in failed:
+            excluded[condition] += 1
+        if not failed:
+            selected.append(qid)
+    return Selection(considered=len(rankings), selected=selected, excluded=excluded,
+                     total_excluded=len(rankings) - len(selected))
