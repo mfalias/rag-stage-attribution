@@ -99,6 +99,19 @@ The container side also records `base_image_digest`, the digest §3 pins. The tr
 prints the same values. A difference is reported and does not refuse, as above. MF runs
 and sweeps the manifest, and Claude Code never opens it, as with the transcript.
 
+*Annotation, 2026-12-04, MF's ruling 19a: text encoding.* `pool_candidates.py` reads each
+corpus text with `read_text(errors="replace")` and the corpus manifest with `read_text()`,
+neither with an encoding argument, so both decode with the locale's preferred encoding.
+Host and container both run with `PYTHONUTF8=1`: an `ENV` line in the image sets it in the
+container, and the host run command sets it on the host. Each side's entry in
+`manifest.json` adds two fields:
+
+- `preferred_encoding`: from `locale.getpreferredencoding(False)`;
+- `utf8_mode`: from `sys.flags.utf8_mode`.
+
+The transcript prints both. A difference is reported and does not refuse, as for the
+other version fields.
+
 ## 4. The prediction
 
 For each transcript query, per system and per k, the prediction is the ordered list of
