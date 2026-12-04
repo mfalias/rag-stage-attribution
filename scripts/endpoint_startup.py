@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import sys
 from dataclasses import dataclass
@@ -138,7 +139,8 @@ def check_corpus_tree(manifest_path: Path, tree_dir: Path) -> TreeReport:
             elif file_sha256(path) != entry["sha256"]:
                 mismatched += 1
         expected_names = {f"{doc_id}.txt" for doc_id in ids}
-        extra = sum(1 for p in tree.glob("*.txt") if p.name not in expected_names)
+        extra = sum(1 for name in os.listdir(tree)
+                    if name.endswith(".txt") and name not in expected_names)
     except OSError:
         raise StartupRefusal("corpus_tree", "a document or the tree could not be read") from None
     counts = {"checked": len(documents), "missing": missing, "mismatched": mismatched,
@@ -206,7 +208,26 @@ def check_query_rows(row_ids: list[str], dev_suite: Path) -> RowsReport:
     return RowsReport(**counts)
 
 
-# --- running every check from the 49a config (stub) ----------------------------------
+# --- running every check from the 49a config --------------------------------------------
+
+CONFIG_LABELS = frozenset({
+    "corpus_manifest", "corpus_tree", "dev_queries", "dev_queries_step_record",
+    "dev_query_vectors", "document_matrix", "compare_manifest_record",
+    "compare_queries_record", "stage2_manifest", "stage1_embedding_manifest",
+    "dense_selections_record", "window_build_record", "window_store", "window_texts",
+    "dev_suite"})
+# Files whose own sha256 is printed under their label (46c; stage2_manifest per 66a).
+RECORD_LABELS = ("dev_queries_step_record", "compare_manifest_record", "compare_queries_record",
+                 "window_build_record", "stage1_embedding_manifest", "dense_selections_record",
+                 "corpus_manifest", "dev_suite", "stage2_manifest")
+# (artefact label, record label, field path): each step record's committed file hash.
+ARTEFACT_SOURCES = (
+    ("dev_queries", "dev_queries_step_record", ("output", "sha256")),
+    ("document_matrix", "compare_manifest_record", ("matrices", "new", "sha256")),
+    ("dev_query_vectors", "compare_queries_record", ("matrices", "new_query", "sha256")),
+)
+QUERY_DIMENSION = 1024  # stage2_rebuild.QUERY_DIMENSION; a code constant (2026-11-05)
+
 
 @dataclass(frozen=True)
 class StartupReport:
@@ -217,15 +238,54 @@ class StartupReport:
 
 
 def load_config(path: Path) -> dict[str, Path]:
-    """The 49a config: exactly CONFIG_LABELS, each mapped to an absolute path."""
-    raise NotImplementedError
+    """The 49a config: exactly CONFIG_LABELS, each mapped to an absolute path. Names no path."""
+    data = _load_json(path, "endpoint_config")
+    if (not isinstance(data, dict) or set(data) != CONFIG_LABELS
+            or not all(isinstance(v, str) for v in data.values())):
+        raise StartupRefusal("endpoint_config", "labels differ from the fixed set") from None
+    if not all(Path(v).is_absolute() for v in data.values()):
+        raise StartupRefusal("endpoint_config", "every path must be absolute") from None
+    return {label: Path(value) for label, value in data.items()}
 
 
 def stage2_rows(path: Path) -> tuple[list[str], list[str]]:
-    """The stage 2 manifest's chunk keys and query ids (66a)."""
-    raise NotImplementedError
+    """The stage 2 manifest's chunk keys and query ids (66a). Refusals name no key or id."""
+    manifest = _load_json(path, "stage2_manifest")
+    dimension = manifest.get("embedding_dimension") if isinstance(manifest, dict) else None
+    if type(dimension) is not int or dimension != QUERY_DIMENSION:
+        raise StartupRefusal("stage2_manifest", "embedding dimension differs") from None
+    chunks, query_ids = manifest.get("chunks"), manifest.get("query_ids")
+    if (not isinstance(chunks, list) or not isinstance(query_ids, list)
+            or not all(isinstance(q, str) for q in query_ids)):
+        raise StartupRefusal("stage2_manifest", "the manifest is not in the expected shape") from None
+    try:
+        chunk_keys = [embeddings.ChunkRef.from_dict(c).key for c in chunks]
+    except (KeyError, TypeError, ValueError):
+        raise StartupRefusal("stage2_manifest", "a chunk is not in the expected shape") from None
+    return chunk_keys, query_ids
 
 
 def run_startup_checks(config_path: Path) -> StartupReport:
-    """Every check of §3 and its annotations, in order."""
-    raise NotImplementedError
+    """Every check of §3 and its annotations, in order. The first refusal stops the run."""
+    c = load_config(config_path)
+    record_hashes = {}
+    for label in RECORD_LABELS:
+        try:
+            record_hashes[label] = file_sha256(c[label])
+        except OSError:
+            raise StartupRefusal(label, "file missing or unreadable") from None
+    artefacts = [check_artefact(a, c[a], expected_sha256(c[r], f, label=a))
+                 for a, r, f in ARTEFACT_SOURCES]
+    artefacts += check_window_store(c["window_build_record"], c["window_store"], c["window_texts"])
+    corpus = check_corpus_tree(c["corpus_manifest"], c["corpus_tree"])
+    chunk_keys, query_ids = stage2_rows(c["stage2_manifest"])
+    artefacts.append(check_bound_digest(
+        "document_bound_digest", c["document_matrix"], chunk_keys, QUERY_DIMENSION,
+        expected_sha256(c["stage1_embedding_manifest"], ("embedding_matrix_sha256",),
+                        label="document_bound_digest", require_outcome=False)))
+    artefacts.append(check_bound_digest(
+        "query_bound_digest", c["dev_query_vectors"], query_ids, QUERY_DIMENSION,
+        expected_sha256(c["dense_selections_record"], ("query_source", "bound_sha256"),
+                        label="query_bound_digest", require_outcome=False)))
+    rows = check_query_rows(query_ids, c["dev_suite"])
+    return StartupReport(artefacts, corpus, rows, record_hashes)
