@@ -9,6 +9,9 @@ agree are a mismatch, the 2026-07-28 lesson that §5.2 carries.
 Build step 2 adds the negative controls of §5.2, run once per run, and the score report
 of §5.1. The nearest-rank percentiles copy `stage2_rebuild.py`'s formula,
 `max(1, ceil(p / 100 * n))`, and do not import it.
+
+Build step 3 adds the selection rule of §5.2. Until its logic commit, select_queries is a
+logic-free stub that raises NotImplementedError.
 """
 
 from __future__ import annotations
@@ -122,3 +125,23 @@ def score_report(pairs: list[tuple[float, float]], *, system: str) -> ScoreRepor
         p95=_nearest_rank(diffs, 95),
         p99=_nearest_rank(diffs, 99),
     )
+
+
+# --- build step 3: selection (stub) -------------------------------------------------
+
+@dataclass(frozen=True)
+class Selection:
+    """The §5.2 selection: counts, and the selected dev query ids in sorted order, never a
+    document id."""
+
+    considered: int
+    selected: list[str]
+    excluded: dict[str, int]
+    total_excluded: int
+
+
+def select_queries(rankings: dict[str, dict[str, list[tuple[str, float]]]], *,
+                   ks: tuple[int, ...]) -> Selection:
+    """Keep a query only if, for each system and each k, its scores strictly decrease over
+    ranks 1 to k+1, its top-k scores are positive, and its BM25 and dense top-k lists differ."""
+    raise NotImplementedError
