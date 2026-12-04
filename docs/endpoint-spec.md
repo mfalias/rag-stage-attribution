@@ -78,6 +78,27 @@ a container.
 - **No key is ever in the image**, in any layer or at build. A key reaches the
   generation path only through the run-time environment.
 
+*Annotation, 2026-12-04, MF's ruling 6a: the version fields.* Each run writes
+`docs/endpoint/<run-id>/manifest.json` beside `transcript.md`, never overwritten. It holds
+versions and hashes only, never a document id or a query id. For each side, `host` and
+`container`, it records:
+
+- `python`: implementation, version and build, from `platform.python_implementation()`,
+  `platform.python_version()` and `platform.python_build()`;
+- `platform`: system, release and machine, from `platform.system()`, `platform.release()`
+  and `platform.machine()`;
+- `packages`: every distribution named in `requirements.txt`, with its installed version
+  from `importlib.metadata.version()`;
+- `blas` and `lapack`: the name and version of the backend numpy reports, with no library
+  path;
+- `requirements_sha256`: the sha256 of the `requirements.txt` that was installed;
+- `code_commit`: the commit the code ran from. The container has no `.git`, so the
+  container side gets it as a build argument when the image is built.
+
+The container side also records `base_image_digest`, the digest §3 pins. The transcript
+prints the same values. A difference is reported and does not refuse, as above. MF runs
+and sweeps the manifest, and Claude Code never opens it, as with the transcript.
+
 ## 4. The prediction
 
 For each transcript query, per system and per k, the prediction is the ordered list of
