@@ -67,6 +67,25 @@ def test_check_fails_with_no_real_pairs():
     assert ec.check_passes([], ec.run_controls(BM25, DENSE, k=K)) is False
 
 
+def test_run_controls_refuses_a_list_whose_length_is_not_k():
+    # A control that mismatches only because of length proves nothing about the swap or
+    # the system difference.
+    short, long = BM25[:2], BM25 + ["doc-d"]
+    for host_bm25, container_dense in ((short, DENSE), (long, DENSE),
+                                       (BM25, DENSE[:2]), (BM25, DENSE + ["doc-e"])):
+        with pytest.raises(ValueError):
+            ec.run_controls(host_bm25, container_dense, k=K)
+
+
+def test_check_fails_unless_the_controls_are_exactly_the_two_named():
+    # Every real pair matches and every control given mismatches; only the keys are wrong.
+    mismatch = ec.compare_lists(BM25, DENSE, k=K)
+    for controls in ({},
+                     {"bm25_vs_dense": mismatch},
+                     {"bm25_vs_dense": mismatch, "swapped_ranks": mismatch, "extra": mismatch}):
+        assert ec.check_passes(_real(2), controls) is False
+
+
 # --- score report (§5.1) ------------------------------------------------------------
 
 def test_thresholds_are_the_spec_values():
