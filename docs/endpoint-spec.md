@@ -121,6 +121,38 @@ absolute path committed" applies to paths on the host. The fixed paths inside th
 container, where the mounts and the run-time configuration sit, name no host location and
 fall outside it.
 
+*Annotation, 2026-12-04, MF's rulings 47a, 48b, 54c, 59a, 66a and 67a: check 1's committed
+values, and what "exactly" means in check 2.* Check 1 verifies file bytes, and recomputes
+two bound digests with `embeddings.matrix_sha256`, which hashes a matrix's shape, its row
+keys and its bytes:
+
+- the corpus tree, against the corpus manifest. Every manifest id must be present in the
+  mounted tree with a matching sha256, and a missing or mismatched document refuses. Extra
+  `.txt` files are counted and reported, and do not refuse. The `corpus_tree` digest is the
+  sha256 of the UTF-8 bytes of `json.dumps(pairs, separators=(",", ":"),
+  ensure_ascii=False)`, where `pairs` is the manifest's ordered list of `[id, sha256]`
+  pairs;
+- the stage 2 query-vector file and document matrix, by the sha256 of their bytes, against
+  `matrices.new_query.sha256` in the `compare-queries` step record and
+  `matrices.new.sha256` in the `compare-manifest` step record;
+- the window store as a chain: `store-manifest.json` against `store_manifest_sha256` in the
+  window build record, then the vectors and windows files against the `vectors_sha256` and
+  `windows_sha256` the store manifest holds;
+- the document bound digest, over the mounted document matrix and the stage 2 manifest's
+  chunk keys, against `embedding_matrix_sha256` in `manifests/embedding-manifest.json`;
+- the query bound digest, over the mounted query-vector file and the stage 2 manifest's
+  `query_ids`, against `query_source.bound_sha256` in
+  `runs/2026-11-19-dense-dev-selections/selections.json`.
+
+The stage 2 embedding manifest has no committed sha256. The endpoint relies only on its
+`query_ids` and chunk keys, and both are bound to committed values through the two bound
+digests. Each committed file is mounted read-only and read in-process, and its own sha256
+is printed under a fixed label (46c). Only match results are printed, never an id or a
+chunk key. In check 2, "must match exactly" means the stage 2 manifest's `query_ids` and
+the dev suite's `query_ids` hold the same ids, with no duplicates on either side and the
+same count. Row order is bound by the query bound digest, not by the order of
+`suites/dev.json`. Only counts are printed.
+
 ## 4. The prediction
 
 For each transcript query, per system and per k, the prediction is the ordered list of
