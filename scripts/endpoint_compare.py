@@ -5,6 +5,9 @@ Build step 1. A comparison keeps only a match flag, the two list lengths and the
 hashes, so nothing downstream can print a document id from a result. A match needs
 identical ordered lists with exactly k ids on each side: two short or empty lists that
 agree are a mismatch, the 2026-07-28 lesson that §5.2 carries.
+
+Build step 2 adds the negative controls of §5.2 and the score report of §5.1. Until its
+logic commit, those functions are a logic-free stub that raises NotImplementedError.
 """
 
 from __future__ import annotations
@@ -43,3 +46,38 @@ def compare_lists(host_ids: list[str], container_ids: list[str], *, k: int) -> C
         host_sha256=ids_sha256(host_ids),
         container_sha256=ids_sha256(container_ids),
     )
+
+
+# --- build step 2: negative controls and the score report (stub) --------------------
+
+@dataclass(frozen=True)
+class ScoreReport:
+    """One system's host-against-container score differences: counts and statistics only."""
+
+    n: int
+    max_abs_diff: float
+    count_above: int
+    p50: float
+    p95: float
+    p99: float
+
+
+def swap_two_ranks(ids: list[str]) -> list[str]:
+    """A copy of ids with ranks 1 and 2 swapped, for the second negative control (§5.2)."""
+    raise NotImplementedError
+
+
+def run_controls(host_bm25: list[str], container_dense: list[str], *,
+                 k: int) -> dict[str, CompareResult]:
+    """The two negative controls of §5.2, run once per run: bm25_vs_dense, swapped_ranks."""
+    raise NotImplementedError
+
+
+def check_passes(real: list[CompareResult], controls: dict[str, CompareResult]) -> bool:
+    """True only when there are real pairs, every one matches, and both controls mismatch."""
+    raise NotImplementedError
+
+
+def score_report(pairs: list[tuple[float, float]], *, system: str) -> ScoreReport:
+    """Absolute host-against-container score differences, against the system's threshold."""
+    raise NotImplementedError
