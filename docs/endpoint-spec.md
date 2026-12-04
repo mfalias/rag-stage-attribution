@@ -112,6 +112,15 @@ container, and the host run command sets it on the host. Each side's entry in
 The transcript prints both. A difference is reported and does not refuse, as for the
 other version fields.
 
+*Annotation, 2026-12-04, MF's rulings 53a and 49a: the BM25 index source, and paths inside
+the container.* The BM25 index source named in the mounts above is the verified corpus
+tree itself. BM25 builds no index: `pool_candidates.score_corpus` scores the mounted tree
+in-process on each request, with `pool_candidates.CORPUS_DIR` pointed at the tree at
+startup and the document ids taken from the corpus manifest (rulings 5c and 17a). "No
+absolute path committed" applies to paths on the host. The fixed paths inside the
+container, where the mounts and the run-time configuration sit, name no host location and
+fall outside it.
+
 ## 4. The prediction
 
 For each transcript query, per system and per k, the prediction is the ordered list of
