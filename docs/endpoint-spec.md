@@ -45,6 +45,8 @@ a container.
   is recorded where `recorded_spend()` reads it. That wiring is specified before the
   generation path is built. **No live call is made without MF's own spend go.**
 
+*Annotation, 2026-12-05, MF's ruling of 2026-12-05: generation until the addendum.* Until the generation addendum is written, the endpoint's entry point refuses to start when a provider key is reachable, and the keyed generation path described here and in §3 is not built in build step 5. The addendum settles how a keyed generation run starts.
+
 ## 3. Image, mounts, keys and startup
 
 - **The image** holds code and the dependencies of `requirements.txt` only, installed
@@ -153,6 +155,8 @@ the dev suite's `query_ids` hold the same ids, with no duplicates on either side
 same count. Row order is bound by the query bound digest, not by the order of
 `suites/dev.json`. Only counts are printed.
 
+*Annotation, 2026-12-05, MF's ruling of 2026-12-05: dense aggregation.* The dense path scores through an adapter built from the two mounted matrices and the stage 2 manifest's chunk keys and `query_ids`, which the two bound digests cover, with chunk aggregation fixed to max in code (`embeddings.CHUNK_AGGREGATION`), so the stage 2 manifest's own aggregation field is not read.
+
 ## 4. The prediction
 
 For each transcript query, per system and per k, the prediction is the ordered list of
@@ -208,6 +212,8 @@ The transcript runs with no provider key, at $0, behind the network guard, enfor
 attribution-spec §7.1 enforces it for attribution and scoring: no provider key reachable
 in the environment or `.env`, and a recorded call count of zero. No key is in the
 container's environment. **The transcript does not cover the generation path.**
+
+*Annotation, 2026-12-05, MF's rulings of 2026-12-04 and 2026-12-05: the endpoint's network guard.* The endpoint installs its own network guard in its entry point, before FastAPI and uvicorn are imported. `scripts/score_retrieval.py` is unchanged, and the endpoint never imports it: its guard blocks every connection, and uvicorn cannot serve under it. The endpoint's guard allows a connect only to a literal loopback address, 127.0.0.1 or ::1, on the port given at the entry point, and allows getaddrinfo only for a literal loopback address and the literal bind address. A host name, localhost included, is refused. Every other connect, connect_ex, create_connection and getaddrinfo is blocked before it reaches the network and counted, and the count is printed in the transcript (§6). The container's port is published on the host's 127.0.0.1 only. Until the generation addendum is written, the entry point refuses to start when a provider key is reachable; the addendum must settle how a keyed generation run starts under this refusal and the guard.
 
 ## 6. The transcript
 
