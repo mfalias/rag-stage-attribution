@@ -27,6 +27,16 @@ huggingface-hub==1.28.0
 # Python >= 3.10. Only the generator's live path imports it; the tests do not.
 anthropic==1.8.0
 
+# The endpoint app (docs/endpoint-spec.md, build step 5). Pinned exactly like
+# the rest. Checked on PyPI 2026-12-07 against Python 3.13 (.venv 3.13.9, host
+# 3.13.5): fastapi 0.165.2 and uvicorn 0.55.0 were the newest releases. httpx
+# 0.28.1 is the version already in .venv, one behind 0.29.0, and is held there
+# so the existing environment does not change. Their sub-dependencies are not
+# pinned here and are raised again at the image step.
+fastapi==0.165.2
+uvicorn==0.55.0
+httpx==0.28.1
+
 # Test-only. The suite reaches no network and needs neither of the above at
 # import time, but `pytest` is what `make`-less repos here run directly.
 pytest==8.4.2
