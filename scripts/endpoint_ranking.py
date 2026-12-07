@@ -31,25 +31,40 @@ LABEL_UNKNOWN_QUERY = "unknown query id"
 LABEL_DENSE_STORE = "dense store cannot score"
 LABEL_MISSING_DOC_VECTORS = "documents with no stored vectors"
 
+_REQUEST_ID = "request"
+
 
 def repoint_corpus(corpus_tree: Path, corpus_manifest: Path) -> None:
     """Point pc.CORPUS_DIR and pc.MANIFEST_PATH at the mounted tree and manifest."""
-    raise NotImplementedError
+    pc.CORPUS_DIR = Path(corpus_tree)
+    pc.MANIFEST_PATH = Path(corpus_manifest)
 
 
 def load_doc_ids() -> list[str]:
     """Document ids from the mounted manifest through pc.load_manifest, sorted."""
-    raise NotImplementedError
+    try:
+        manifest = pc.load_manifest()
+    except Refusal:
+        raise
+    except SystemExit:
+        raise Refusal(LABEL_MANIFEST) from None
+    return sorted(doc["id"] for doc in manifest["documents"])
 
 
 def bm25_ranking(text: str, doc_ids: Sequence[str]) -> list[tuple[str, float]]:
     """The full BM25 ranking for text as (doc_id, score), in pc.score_corpus's order."""
-    raise NotImplementedError
+    try:
+        ranked = pc.score_corpus([{"query_id": _REQUEST_ID, "query": text}], list(doc_ids))
+    except Refusal:
+        raise
+    except SystemExit:  # score_corpus's only exit: no indexable terms, naming the id
+        raise Refusal(LABEL_NO_TERMS) from None
+    return [(doc_id, score) for score, doc_id in ranked[_REQUEST_ID]]
 
 
 def top_k(ranking: Sequence[tuple[str, float]], k: int) -> list[tuple[str, float]]:
     """The first k entries of a full ranking."""
-    raise NotImplementedError
+    return list(ranking[:k])
 
 
 class DenseAdapter:
@@ -66,21 +81,54 @@ class DenseAdapter:
         chunks: Sequence[embeddings.ChunkRef],
         query_ids: Sequence[str],
     ) -> None:
-        raise NotImplementedError
+        self.matrix = matrix
+        self.query_matrix = query_matrix
+        self.chunks = list(chunks)
+        self.query_ids = list(query_ids)
+        self.aggregation = embeddings.CHUNK_AGGREGATION
 
     def rows_for_doc(self) -> dict[str, list[int]]:
         """Matrix rows for each document, keyed by each ChunkRef's doc_id, as
         embeddings.EmbeddingStore.rows_for_doc does."""
-        raise NotImplementedError
+        rows: dict[str, list[int]] = {}
+        for i, chunk in enumerate(self.chunks):
+            rows.setdefault(chunk.doc_id, []).append(i)
+        return rows
 
 
 def dense_ranking(
     adapter: DenseAdapter, query_id: str, doc_ids: Sequence[str]
 ) -> list[tuple[str, float]]:
     """The full dense ranking for a stored query id as (doc_id, score)."""
-    raise NotImplementedError
+    if (
+        adapter.query_matrix is None
+        or adapter.query_ids is None
+        or adapter.aggregation != embeddings.CHUNK_AGGREGATION
+    ):
+        raise Refusal(LABEL_DENSE_STORE) from None
+    if query_id not in adapter.query_ids:
+        raise Refusal(LABEL_UNKNOWN_QUERY) from None
+    try:
+        ranked = pc.score_corpus_dense(
+            [{"query_id": query_id, "query": ""}], list(doc_ids), adapter
+        )
+    except pc.MissingDocumentVectors as exc:
+        raise Refusal(LABEL_MISSING_DOC_VECTORS, exc.count) from None
+    except Refusal:
+        raise
+    except SystemExit:  # unreachable after the checks above; kept so no id can escape
+        raise Refusal(LABEL_DENSE_STORE) from None
+    return [(doc_id, score) for score, doc_id in ranked[query_id]]
 
 
 def load_dev_queries(path: Path) -> dict[str, str]:
     """Dev query texts keyed by query_id, read with pc.load_queries."""
-    raise NotImplementedError
+    try:
+        rows = pc.load_queries(Path(path))
+    except pc.DuplicateQueryIds as exc:
+        raise Refusal(LABEL_DUPLICATE_IDS, exc.count) from None
+    except Refusal:
+        raise
+    except SystemExit:
+        raise Refusal(LABEL_DEV_QUERIES) from None
+    return {row["query_id"]: row["query"] for row in rows}

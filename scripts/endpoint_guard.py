@@ -16,6 +16,10 @@ reachable_keys are this module's own copy of score_retrieval's, pinned by tests 
 
 from __future__ import annotations
 
+import ipaddress
+import os
+import re
+import socket as _socket
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -26,7 +30,11 @@ LABEL_PORT_INVALID = "refusing to start: the port is not an integer from 1 to 65
 LABEL_KEY_REACHABLE = "refusing to start: a provider key is reachable"
 BLOCKED_MESSAGE = "network call blocked by the endpoint guard"
 
-PROVIDER_KEYS: tuple[str, ...]  # given its value in round 1's logic commit; test 15 pins it
+# Copied from scripts/score_retrieval.py, never imported from it; test 15 compares the two by ast.
+PROVIDER_KEYS = ("VOYAGE_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY")
+
+_LOOPBACK = ("127.0.0.1", "::1")
+_state: dict = {"originals": None, "socket_class": None, "port": None, "bind": None, "blocked": 0}
 
 
 class Refusal(SystemExit):
@@ -37,7 +45,9 @@ class Refusal(SystemExit):
     """
 
     def __init__(self, label: str, count: int | None = None) -> None:
-        raise NotImplementedError
+        super().__init__(label if count is None else f"{label}: {count}")
+        self.label = label
+        self.count = count
 
 
 class NetworkBlocked(RuntimeError):
@@ -47,6 +57,36 @@ class NetworkBlocked(RuntimeError):
     """
 
 
+def _block() -> None:
+    _state["blocked"] += 1
+    raise NetworkBlocked(BLOCKED_MESSAGE)
+
+
+def _connect_allowed(address) -> bool:
+    """A literal loopback address on the entry point's port, and nothing else."""
+    return (
+        isinstance(address, tuple)
+        and len(address) >= 2
+        and address[0] in _LOOPBACK
+        and address[1] == _state["port"]
+    )
+
+
+def _getaddrinfo_allowed(host) -> bool:
+    """A literal loopback address or the literal bind address. Names, localhost included, are not."""
+    return isinstance(host, str) and host in (*_LOOPBACK, _state["bind"])
+
+
+def _is_literal_ip(host) -> bool:
+    if not isinstance(host, str) or not host:
+        return False
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
 def install(bind_host: str, port: int) -> None:
     """Install the guard for a server bound to bind_host on port.
 
@@ -54,26 +94,81 @@ def install(bind_host: str, port: int) -> None:
     LABEL_PORT_INVALID when port is a bool, or is not an int from 1 to 65535. The bool
     check comes first, because bool is a subclass of int.
     """
-    raise NotImplementedError
+    if not _is_literal_ip(bind_host):
+        raise Refusal(LABEL_BIND_NOT_LITERAL) from None
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        raise Refusal(LABEL_PORT_INVALID) from None
+
+    # A second install while guarded keeps the true originals rather than wrapping the guard.
+    if _state["socket_class"] is not None and _socket.socket is _state["socket_class"]:
+        base_socket, base_create, base_gai = _state["originals"]
+    else:
+        base_socket, base_create, base_gai = (
+            _socket.socket, _socket.create_connection, _socket.getaddrinfo
+        )
+
+    class GuardedSocket(base_socket):
+        # Allowed connects go through the base class's own method, so a refusal never reaches it.
+        def connect(self, address):
+            if not _connect_allowed(address):
+                _block()
+            return super().connect(address)
+
+        def connect_ex(self, address):
+            if not _connect_allowed(address):
+                _block()
+            return super().connect_ex(address)
+
+    def guarded_create_connection(address, *args, **kwargs):
+        if not _connect_allowed(address):
+            _block()
+        return base_create(address, *args, **kwargs)
+
+    def guarded_getaddrinfo(host, *args, **kwargs):
+        if not _getaddrinfo_allowed(host):
+            _block()
+        return base_gai(host, *args, **kwargs)
+
+    _state.update(
+        originals=(base_socket, base_create, base_gai),
+        socket_class=GuardedSocket, port=port, bind=bind_host,
+    )
+    _socket.socket = GuardedSocket
+    _socket.create_connection = guarded_create_connection
+    _socket.getaddrinfo = guarded_getaddrinfo
 
 
 def uninstall() -> None:
     """Restore the socket functions install replaced."""
-    raise NotImplementedError
+    originals = _state["originals"]
+    if originals is None:
+        return
+    _socket.socket, _socket.create_connection, _socket.getaddrinfo = originals
+    _state.update(originals=None, socket_class=None, port=None, bind=None)
 
 
 def blocked_count() -> int:
     """How many attempts the guard has blocked in this process."""
-    raise NotImplementedError
+    return _state["blocked"]
 
 
 def reachable_keys(root: Path = REPO_ROOT, environ: Mapping[str, str] | None = None) -> list[str]:
     """Names of provider keys reachable in environ or in root/.env, sorted. Names only."""
-    raise NotImplementedError
+    environ = os.environ if environ is None else environ
+    found = {name for name in PROVIDER_KEYS if environ.get(name, "").strip()}
+    env_file = root / ".env"
+    if env_file.exists():
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            name, sep, value = line.partition("=")
+            name = re.sub(r"^\s*export\s+", "", name).strip()
+            if sep and name in PROVIDER_KEYS and value.strip().strip("'\""):
+                found.add(name)
+    return sorted(found)
 
 
 def refuse_if_keys_reachable(
     root: Path = REPO_ROOT, environ: Mapping[str, str] | None = None
 ) -> None:
     """Raise Refusal(LABEL_KEY_REACHABLE) when any provider key is reachable."""
-    raise NotImplementedError
+    if reachable_keys(root, environ):
+        raise Refusal(LABEL_KEY_REACHABLE) from None
