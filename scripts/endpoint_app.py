@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The endpoint's app and entry point (build step 5, round 2). Logic-free stub for commit 4.
+"""The endpoint's app and entry point (build step 5, round 2).
 
 main() parses --host and --port, installs endpoint_guard before fastapi or uvicorn is
 imported, refuses to start when a provider key is reachable, reads ENDPOINT_CONFIG, runs
@@ -10,21 +10,30 @@ The app serves POST /rank and GET /report and nothing else; step 5 has no genera
 route. A Refusal becomes a 400 body naming its label only. A request validation error and
 an unexpected exception each become a fixed-label body. No id, path or query text reaches
 a body or the server's output.
+
+This module has no `from __future__ import annotations`: FastAPI resolves the route's body
+model, which build_app defines locally, from the annotation object itself.
 """
 
+import argparse
+import dataclasses
+import json
+import os
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import embeddings  # noqa: E402,F401
-import endpoint_guard as eg  # noqa: E402,F401
-import endpoint_ranking as er  # noqa: E402,F401
-import endpoint_startup as es  # noqa: E402,F401
+import numpy as np
 
-# fastapi and uvicorn are imported inside build_app and make_server only, after main()
-# has installed the guard (ruling 6 of 2026-12-05; test 46).
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import embeddings  # noqa: E402
+import endpoint_guard as eg  # noqa: E402
+import endpoint_ranking as er  # noqa: E402
+import endpoint_startup as es  # noqa: E402
+
+# fastapi, pydantic and uvicorn are imported inside build_app and make_server only, after
+# main() has installed the guard (ruling 6 of 2026-12-05; test 46).
 
 CONFIG_ENV = "ENDPOINT_CONFIG"
 KS = (5, 10)
@@ -33,6 +42,10 @@ ROUTES = ("/rank", "/report")
 
 LABEL_CONFIG_UNSET = "refusing to start: ENDPOINT_CONFIG is not set"
 LABEL_CONFIG_RELATIVE = "refusing to start: ENDPOINT_CONFIG is not an absolute path"
+LABEL_STAGE2_MANIFEST = "refusing to start: the stage 2 manifest could not be loaded"
+LABEL_DOCUMENT_MATRIX = "refusing to start: the document matrix could not be loaded"
+LABEL_QUERY_VECTORS = "refusing to start: the dev query vectors could not be loaded"
+LABEL_STARTUP_FAILED = "refusing to start: startup failed"
 LABEL_TEXT_MISMATCH = "query text does not match the stored text"
 LABEL_DENSE_NEEDS_ID = "dense needs a dev query id"
 LABEL_INVALID_REQUEST = "request is not valid"
@@ -56,45 +69,155 @@ class Served:
 def parse_args(argv: Sequence[str]) -> tuple[str, int]:
     """--host and --port. A port that is not an integer refuses under eg.LABEL_PORT_INVALID;
     the port range and the literal-IP host are eg.install's checks."""
-    raise NotImplementedError
+    parser = argparse.ArgumentParser(prog="endpoint_app")
+    parser.add_argument("--host", required=True)
+    parser.add_argument("--port", required=True)
+    args = parser.parse_args(list(argv))
+    try:
+        port = int(args.port, 10)
+    except ValueError:
+        raise eg.Refusal(eg.LABEL_PORT_INVALID) from None
+    return args.host, port
 
 
 def config_path(environ: Mapping[str, str]) -> Path:
     """ENDPOINT_CONFIG as an absolute path, or a Refusal under a fixed label."""
-    raise NotImplementedError
+    value = environ.get(CONFIG_ENV, "")
+    if not value:
+        raise eg.Refusal(LABEL_CONFIG_UNSET) from None
+    path = Path(value)
+    if not path.is_absolute():
+        raise eg.Refusal(LABEL_CONFIG_RELATIVE) from None
+    return path
 
 
 def report_body(startup: es.StartupReport) -> dict:
     """Labels, hashes and counts from the startup report. No path, no id."""
-    raise NotImplementedError
+    return {
+        "artefacts": {a.label: a.sha256 for a in startup.artefacts},
+        "records": dict(startup.record_hashes),
+        "corpus": dataclasses.asdict(startup.corpus),
+        "rows": dataclasses.asdict(startup.rows),
+    }
 
 
 def stage2_chunks(path: Path) -> list[embeddings.ChunkRef]:
     """One ChunkRef per document-matrix row, from the stage 2 manifest's chunks field,
     parsed as endpoint_startup.stage2_rows parses it (66a). Refusals name no key."""
-    raise NotImplementedError
+    try:
+        manifest = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise eg.Refusal(LABEL_STAGE2_MANIFEST) from None
+    chunks = manifest.get("chunks") if isinstance(manifest, dict) else None
+    if not isinstance(chunks, list):
+        raise eg.Refusal(LABEL_STAGE2_MANIFEST) from None
+    try:
+        return [embeddings.ChunkRef.from_dict(c) for c in chunks]
+    except (KeyError, TypeError, ValueError):
+        raise eg.Refusal(LABEL_STAGE2_MANIFEST) from None
+
+
+def _load_matrix(path: Path, rows: int, label: str) -> np.ndarray:
+    """A float32 matrix of rows x QUERY_DIMENSION, as stored: never normalised. The size is
+    checked before any reshape, as in endpoint_startup.check_bound_digest."""
+    try:
+        raw = Path(path).read_bytes()
+    except OSError:
+        raise eg.Refusal(label) from None
+    itemsize = np.dtype(embeddings.DTYPE).itemsize
+    if len(raw) != rows * es.QUERY_DIMENSION * itemsize:
+        raise eg.Refusal(label) from None
+    return np.frombuffer(raw, dtype=embeddings.DTYPE).reshape(rows, es.QUERY_DIMENSION)
 
 
 def load_served(config: Mapping[str, Path], startup: es.StartupReport) -> Served:
     """Repoint the corpus paths first, then load the doc ids, the dev texts and the adapter,
     from the config's corpus_tree, corpus_manifest, dev_queries, document_matrix,
     dev_query_vectors and stage2_manifest."""
-    raise NotImplementedError
+    er.repoint_corpus(config["corpus_tree"], config["corpus_manifest"])
+    doc_ids = er.load_doc_ids()
+    dev_texts = er.load_dev_queries(config["dev_queries"])
+    chunk_keys, query_ids = es.stage2_rows(config["stage2_manifest"])
+    chunks = stage2_chunks(config["stage2_manifest"])
+    if [c.key for c in chunks] != chunk_keys:
+        raise eg.Refusal(LABEL_STAGE2_MANIFEST) from None
+    matrix = _load_matrix(config["document_matrix"], len(chunks), LABEL_DOCUMENT_MATRIX)
+    query_matrix = _load_matrix(config["dev_query_vectors"], len(query_ids), LABEL_QUERY_VECTORS)
+    adapter = er.DenseAdapter(matrix, query_matrix, chunks, query_ids)
+    return Served(doc_ids=doc_ids, dev_texts=dev_texts, adapter=adapter,
+                  report=report_body(startup))
 
 
 def rank(served: Served, system: str, text: str, query_id: str | None) -> dict:
-    """{"ids": {k: [...]}, "scores": {k: [...]}} for each k in KS. Raises eg.Refusal."""
-    raise NotImplementedError
+    """{"ids": {k: [...]}, "scores": {k: [...]}} for each k in KS. Raises eg.Refusal.
+
+    An id outside the dev texts gets er.LABEL_UNKNOWN_QUERY before anything else, so an
+    unknown id and a holdout id are refused alike (spec §2)."""
+    if query_id is not None:
+        stored = served.dev_texts.get(query_id)
+        if stored is None:
+            raise eg.Refusal(er.LABEL_UNKNOWN_QUERY) from None
+        if text != stored:
+            raise eg.Refusal(LABEL_TEXT_MISMATCH) from None
+    if system == "bm25":
+        ranking = er.bm25_ranking(text, served.doc_ids)
+    else:
+        if query_id is None:
+            raise eg.Refusal(LABEL_DENSE_NEEDS_ID) from None
+        ranking = er.dense_ranking(served.adapter, query_id, served.doc_ids)
+    return {"ids": {str(k): [d for d, _ in er.top_k(ranking, k)] for k in KS},
+            "scores": {str(k): [float(s) for _, s in er.top_k(ranking, k)] for k in KS}}
 
 
 def build_app(served: Served):
-    """The FastAPI app. fastapi is imported here, never at module level."""
-    raise NotImplementedError
+    """The FastAPI app. fastapi and pydantic are imported here, never at module level."""
+    from typing import Literal
+
+    from fastapi import FastAPI, Request
+    from fastapi.exceptions import RequestValidationError
+    from fastapi.responses import JSONResponse
+    from pydantic import BaseModel, ConfigDict, Field
+
+    class RankRequest(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        system: Literal["bm25", "dense"]
+        text: str = Field(min_length=1)
+        query_id: str | None = None
+
+    app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request: Request, exc: RequestValidationError):
+        # A fixed body: the default 422 body echoes the input, which can carry text or an id.
+        return JSONResponse(status_code=STATUS_INVALID, content={"error": LABEL_INVALID_REQUEST})
+
+    @app.post("/rank")
+    def rank_route(body: RankRequest):
+        # A Refusal is a SystemExit, which an app exception handler may not see, so it is
+        # caught here and becomes its label. Anything else becomes the fixed 500, its message
+        # neither returned nor logged; there is no exception_handler(Exception).
+        try:
+            result = rank(served, body.system, body.text, body.query_id)
+            return JSONResponse(content=result)
+        except eg.Refusal as refusal:
+            return JSONResponse(status_code=STATUS_REFUSED, content={"error": str(refusal)})
+        except (Exception, SystemExit):
+            return JSONResponse(status_code=STATUS_INTERNAL, content={"error": LABEL_INTERNAL})
+
+    @app.get("/report")
+    def report_route():
+        return JSONResponse(content={**served.report, "guard_blocked": eg.blocked_count()})
+
+    return app
 
 
 def make_server(app, host: str, port: int):
-    """A uvicorn.Server for app on host and port. uvicorn is imported here."""
-    raise NotImplementedError
+    """A uvicorn.Server for app on host and port. uvicorn is imported here. The access log
+    is off; the app's own bodies carry no id, path or query text."""
+    import uvicorn
+
+    config = uvicorn.Config(app, host=host, port=port, access_log=False, log_level="warning")
+    return uvicorn.Server(config)
 
 
 def main(argv: Sequence[str] | None = None, *, environ: Mapping[str, str] | None = None,
@@ -102,7 +225,23 @@ def main(argv: Sequence[str] | None = None, *, environ: Mapping[str, str] | None
     """args, eg.install, the key refusal, ENDPOINT_CONFIG, the checks, the config, load_served,
     build_app, make_server(...).run(). es.StartupRefusal is an Exception, not a SystemExit,
     so main raises SystemExit(str(exc)) from None: the label, reason and counts, no path."""
-    raise NotImplementedError
+    environ = os.environ if environ is None else environ
+    host, port = parse_args(sys.argv[1:] if argv is None else argv)
+    eg.install(host, port)
+    eg.refuse_if_keys_reachable(root, environ)
+    path = config_path(environ)
+    try:
+        startup = es.run_startup_checks(path)
+        config = es.load_config(path)
+        served = load_served(config, startup)
+    except es.StartupRefusal as exc:
+        raise SystemExit(str(exc)) from None
+    except eg.Refusal:
+        raise
+    except (Exception, SystemExit):
+        raise SystemExit(LABEL_STARTUP_FAILED) from None
+    make_server(build_app(served), host, port).run()
+    return 0
 
 
 if __name__ == "__main__":
