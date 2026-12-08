@@ -1,0 +1,10 @@
+# Exclude everything, then admit only what the Dockerfile copies (test 73).
+*
+!requirements.txt
+!scripts/embeddings.py
+!scripts/endpoint_app.py
+!scripts/endpoint_guard.py
+!scripts/endpoint_ranking.py
+!scripts/endpoint_startup.py
+!scripts/endpoint_versions.py
+!scripts/pool_candidates.py
