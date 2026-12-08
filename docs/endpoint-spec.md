@@ -157,6 +157,8 @@ same count. Row order is bound by the query bound digest, not by the order of
 
 *Annotation, 2026-12-05, MF's ruling of 2026-12-05: dense aggregation.* The dense path scores through an adapter built from the two mounted matrices and the stage 2 manifest's chunk keys and `query_ids`, which the two bound digests cover, with chunk aggregation fixed to max in code (`embeddings.CHUNK_AGGREGATION`), so the stage 2 manifest's own aggregation field is not read.
 
+*Annotation, 2026-12-08, MF's ruling of 2026-12-08: the gap between check and load.* `endpoint_startup.run_startup_checks` returns labels, hashes and counts, not paths, and `scripts/endpoint_startup.py` is unchanged in build step 5. The entry point therefore reads the config a second time with `endpoint_startup.load_config` once the checks pass, and loads the corpus manifest, the dev queries, the two matrices and the stage 2 manifest from those paths. Each of those files is read twice, once by the checks and once by the load, and nothing re-verifies the bytes the second read returns. BM25 also reads the corpus tree on every request, after the checks. A file changed after its check would be served unchecked. The gap is accepted for step 5 and stated here, not closed.
+
 ## 4. The prediction
 
 For each transcript query, per system and per k, the prediction is the ordered list of
