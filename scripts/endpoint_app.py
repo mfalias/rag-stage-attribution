@@ -6,10 +6,10 @@ imported, refuses to start when a provider key is reachable, reads ENDPOINT_CONF
 endpoint_startup.run_startup_checks once, repoints the corpus paths, builds the app and
 serves it with uvicorn (spec §2, §3 and §5.3, and their annotations).
 
-The app serves POST /rank and GET /report and nothing else; step 5 has no generation
-route. A Refusal becomes a 400 body naming its label only. A request validation error and
-an unexpected exception each become a fixed-label body. No id, path or query text reaches
-a body or the server's output.
+The app serves POST /rank, GET /report and GET /versions and nothing else; there is no
+generation route. A Refusal becomes a 400 body naming its label only. A request validation
+error and an unexpected exception each become a fixed-label body. No id, path or query text
+reaches a body or the server's output.
 
 This module has no `from __future__ import annotations`: FastAPI resolves the route's body
 model, which build_app defines locally, from the annotation object itself.
@@ -31,6 +31,7 @@ import embeddings  # noqa: E402
 import endpoint_guard as eg  # noqa: E402
 import endpoint_ranking as er  # noqa: E402
 import endpoint_startup as es  # noqa: E402
+import endpoint_versions as ev  # noqa: E402
 
 # fastapi, pydantic and uvicorn are imported inside build_app and make_server only, after
 # main() has installed the guard (ruling 6 of 2026-12-05; test 46).
@@ -38,7 +39,8 @@ import endpoint_startup as es  # noqa: E402
 CONFIG_ENV = "ENDPOINT_CONFIG"
 KS = (5, 10)
 SYSTEMS = ("bm25", "dense")
-ROUTES = ("/rank", "/report")
+ROUTES = ("/rank", "/report", "/versions")
+REQUIREMENTS_PATH = eg.REPO_ROOT / "requirements.txt"  # /app/requirements.txt in the image
 
 LABEL_CONFIG_UNSET = "refusing to start: ENDPOINT_CONFIG is not set"
 LABEL_CONFIG_RELATIVE = "refusing to start: ENDPOINT_CONFIG is not an absolute path"
@@ -207,6 +209,20 @@ def build_app(served: Served):
     @app.get("/report")
     def report_route():
         return JSONResponse(content={**served.report, "guard_blocked": eg.blocked_count()})
+
+    versions_cache: dict = {}
+
+    @app.get("/versions")
+    def versions_route():
+        # Built once, on the first request, from this process's environment and the
+        # requirements.txt beside the code (D1). Any failure is the fixed 500, its message
+        # neither returned nor logged.
+        try:
+            if "record" not in versions_cache:
+                versions_cache["record"] = ev.version_record(REQUIREMENTS_PATH, os.environ)
+            return JSONResponse(content=versions_cache["record"])
+        except (Exception, SystemExit):
+            return JSONResponse(status_code=STATUS_INTERNAL, content={"error": LABEL_INTERNAL})
 
     return app
 
