@@ -1,0 +1,212 @@
+"""Step 7: the image definition (tests 68 to 77, with 71a).
+
+These read the Dockerfile, .dockerignore and requirements.txt as text, and the running
+interpreter's installed distribution metadata. Test 71 imports endpoint_app in a
+subprocess to list the scripts it loads; test 71a parses only the scripts the Dockerfile
+copies. No test builds or runs an image, and nothing under data/, runs/ or judging/ is read.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import os
+import re
+import subprocess
+import sys
+from importlib import metadata
+from pathlib import Path
+
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+
+REPO = Path(__file__).resolve().parent.parent
+SCRIPTS = REPO / "scripts"
+DOCKERFILE = REPO / "Dockerfile"
+DOCKERIGNORE = REPO / ".dockerignore"
+REQUIREMENTS = REPO / "requirements.txt"
+sys.path.insert(0, str(SCRIPTS))
+import endpoint_guard as eg  # noqa: E402
+
+BASE_IMAGE = ("python:3.13.9-slim@sha256:"
+              "326df678c20c78d465db501563f3492d17c42a4afe33a1f2bf5406a1d56b0e86")
+ENTRYPOINT = ["python", "/app/scripts/endpoint_app.py", "--host", "0.0.0.0", "--port", "8000"]
+
+
+def _instructions() -> list[tuple[str, str]]:
+    """(KEYWORD, rest) per logical Dockerfile line; comments and blanks skipped,
+    backslash continuations joined."""
+    logical, buf = [], ""
+    for raw in DOCKERFILE.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not buf and (not line or line.startswith("#")):
+            continue
+        if line.endswith("\\"):
+            buf += line[:-1].strip() + " "
+            continue
+        logical.append(buf + line)
+        buf = ""
+    if buf:
+        logical.append(buf.strip())
+    out = []
+    for item in logical:
+        keyword, _, rest = item.partition(" ")
+        out.append((keyword.upper(), rest.strip()))
+    return out
+
+
+def _copied_scripts() -> list[str]:
+    """Filenames the Dockerfile copies from scripts/, in COPY order."""
+    names = []
+    for keyword, rest in _instructions():
+        if keyword == "COPY":
+            for source in rest.split()[:-1]:
+                if source.startswith("scripts/"):
+                    names.append(Path(source).name)
+    return names
+
+
+def _env() -> dict[str, str]:
+    env = {}
+    for keyword, rest in _instructions():
+        if keyword == "ENV":
+            for pair in rest.split():
+                key, _, value = pair.partition("=")
+                env[key] = value
+    return env
+
+
+def _clean_env() -> dict[str, str]:
+    return {"PATH": os.environ.get("PATH", ""), "PYTHONUTF8": "1"}
+
+
+def test_68_the_base_image_is_pinned_by_digest_and_redeclared_after_from():
+    ins = _instructions()
+    assert ins[0] == ("ARG", f"BASE_IMAGE={BASE_IMAGE}")
+    froms = [i for i, (k, _) in enumerate(ins) if k == "FROM"]
+    assert len(froms) == 1 and ins[froms[0]][1] == "${BASE_IMAGE}"
+    assert ("ARG", "BASE_IMAGE") in ins[froms[0] + 1:]
+
+
+def test_69_env_records_the_base_image_and_commit_and_sets_utf8_mode():
+    ins = _instructions()
+    after_from = ins[[k for k, _ in ins].index("FROM") + 1:]
+    assert ("ARG", "CODE_COMMIT") in after_from
+    env = _env()
+    assert env["BASE_IMAGE_DIGEST"] == "${BASE_IMAGE}"
+    assert env["CODE_COMMIT"] == "${CODE_COMMIT}"
+    assert env["PYTHONUTF8"] == "1"
+
+
+def test_70_requirements_are_copied_to_app_and_installed_no_deps_then_checked():
+    ins = _instructions()
+    copy = ins.index(("COPY", "requirements.txt /app/requirements.txt"))
+    runs = [i for i, (k, r) in enumerate(ins)
+            if k == "RUN" and "pip install --no-deps -r /app/requirements.txt" in r]
+    assert len(runs) == 1 and runs[0] > copy
+    assert "pip check" in ins[runs[0]][1]
+
+
+CLOSURE = """
+import json, sys
+from pathlib import Path
+root = Path(sys.argv[1]).resolve()
+sys.path.insert(0, str(root))
+import endpoint_app
+names = sorted(Path(m.__file__).name for m in list(sys.modules.values())
+               if getattr(m, "__file__", None) and Path(m.__file__).resolve().parent == root)
+print(json.dumps(names))
+"""
+
+
+def test_71_the_copy_list_equals_the_scripts_endpoint_app_loads(tmp_path):
+    out = subprocess.run([sys.executable, "-c", CLOSURE, str(SCRIPTS)],
+                         capture_output=True, text=True, check=True, env=_clean_env(),
+                         cwd=tmp_path)
+    loaded = json.loads(out.stdout.strip().splitlines()[-1])
+    assert sorted(_copied_scripts()) == loaded
+
+
+def test_71a_every_script_a_copied_script_imports_is_copied():
+    copied = set(_copied_scripts())
+    script_names = {p.name for p in SCRIPTS.glob("*.py")}  # filenames only; nothing is read
+    missing = set()
+    for name in sorted(copied):
+        tree = ast.parse((SCRIPTS / name).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                modules = [node.module]
+            else:
+                continue
+            for module in modules:
+                filename = module.split(".")[0] + ".py"
+                if filename in script_names and filename not in copied:
+                    missing.add(filename)
+    assert sorted(missing) == []
+
+
+def test_72_no_provider_key_or_env_file_in_any_layer():
+    banned = (*eg.PROVIDER_KEYS, "API_KEY", ".env")
+    for keyword, rest in _instructions():
+        if keyword in ("ARG", "ENV", "COPY", "ADD", "RUN"):
+            for word in banned:
+                assert word not in rest
+
+
+def test_73_dockerignore_excludes_everything_then_admits_only_what_is_copied():
+    patterns = [line.strip() for line in DOCKERIGNORE.read_text(encoding="utf-8").splitlines()
+                if line.strip() and not line.strip().startswith("#")]
+    assert patterns[0] == "*"
+    assert all(p.startswith("!") for p in patterns[1:])
+    admitted = {p[1:] for p in patterns[1:]}
+    assert admitted == {"requirements.txt"} | {f"scripts/{n}" for n in _copied_scripts()}
+
+
+def _pins() -> dict[str, tuple[str, str]]:
+    pins = {}
+    for line in REQUIREMENTS.read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        name, sep, version = line.partition("==")
+        assert sep, "every requirement is an exact == pin"
+        pins[canonicalize_name(name.strip())] = (name.strip(), version.strip())
+    return pins
+
+
+def test_74_pins_match_installed_versions_and_close_over_their_requirements():
+    pins = _pins()
+    wrong, unpinned = [], set()
+    for canonical, (name, version) in sorted(pins.items()):
+        dist = metadata.distribution(name)
+        if dist.version != version:
+            wrong.append(canonical)
+        for spec in dist.requires or []:
+            requirement = Requirement(spec)
+            if requirement.marker is not None and not requirement.marker.evaluate({"extra": ""}):
+                continue
+            if canonicalize_name(requirement.name) not in pins:
+                unpinned.add(canonicalize_name(requirement.name))
+    assert wrong == []
+    assert sorted(unpinned) == []
+
+
+def test_75_the_entrypoint_serves_on_all_interfaces_at_8000_in_exec_form():
+    ins = _instructions()
+    entry = [rest for keyword, rest in ins if keyword == "ENTRYPOINT"]
+    assert len(entry) == 1 and json.loads(entry[0]) == ENTRYPOINT
+    assert ("EXPOSE", "8000") in ins
+
+
+def test_76_the_build_imports_endpoint_app_after_the_scripts_are_copied():
+    ins = _instructions()
+    copies = [i for i, (k, r) in enumerate(ins) if k == "COPY" and "scripts/" in r]
+    checks = [i for i, (k, r) in enumerate(ins) if k == "RUN" and "import endpoint_app" in r]
+    assert copies and checks and min(checks) > max(copies)
+
+
+def test_77_the_image_runs_as_a_non_root_user():
+    users = [rest for keyword, rest in _instructions() if keyword == "USER"]
+    assert users and users[-1] == "65534:65534"
