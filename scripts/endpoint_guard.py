@@ -20,7 +20,7 @@ import ipaddress
 import os
 import re
 import socket as _socket
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -172,3 +172,16 @@ def refuse_if_keys_reachable(
     """Raise Refusal(LABEL_KEY_REACHABLE) when any provider key is reachable."""
     if reachable_keys(root, environ):
         raise Refusal(LABEL_KEY_REACHABLE) from None
+
+
+def install_client(ports: Iterable[int]) -> None:
+    """Install the guard for the compare program's process (build step 8, ruling of 2026-12-08).
+
+    Allows a connect, connect_ex or create_connection only to a literal loopback address,
+    127.0.0.1 or ::1, on one of ports, and getaddrinfo only for a literal loopback address.
+    A host name, localhost included, is refused. Every other attempt is blocked before it
+    reaches the network and counted in blocked_count(). Refuses under LABEL_PORT_INVALID when
+    ports is empty, or any port is a bool or not an int from 1 to 65535. uninstall() restores
+    the originals. install() is unchanged.
+    """
+    raise NotImplementedError
