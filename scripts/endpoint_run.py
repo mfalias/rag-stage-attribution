@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """The compare program for the endpoint transcript (build step 8): endpoint spec §4 to §6.
 
-Round 1: every step of a run except the writers (transcript.md, manifest.json) and the CLI,
-which come in round 2.
+Rounds 1 and 2: the comparison run, the writers (transcript.md, manifest.json) and the CLI.
 
 run(), in order: the provider-key refusal; the run id; the two ports; the client guard;
 GET /report and GET /versions on both sides; the code commit gate; the §5.2 selection,
@@ -23,8 +22,10 @@ rule is attribute.check_run_id's, copied, and test 89 pins it.
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
+import os
 import re
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -59,7 +60,20 @@ LABEL_SELECTION = "abort: the host selection could not run"
 LABEL_NO_SELECTED = "abort: no dev query was selected"
 FETCH_ERROR_MESSAGE = "the request did not complete"
 LABEL_INTERNAL = "abort: the compare program failed"  # ruling 3c
-_COMMIT = re.compile(r"[0-9a-f]{40}")  # endpoint_versions._COMMIT's pattern, copied (ruling 1a)
+_COMMIT = re.compile(r"[0-9a-f]{40}")
+# endpoint_versions: _COMMIT = re.compile(r"[0-9a-f]{40}")
+_IMAGE_DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+# endpoint_versions: _DIGEST = re.compile(r"(?:[^@\s]+@)?(sha256:[0-9a-f]{64})")
+# _env_match keeps group 1, so the bare sha256:<64 hex> is the only digest form
+# version_record emits.
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+# endpoint_versions: requirements_sha256 is hashlib.sha256(...).hexdigest(), 64 lowercase
+# hex, or None when requirements.txt cannot be read; there is no named pattern for it there.
+_VERSION_NAME = re.compile(r"[A-Za-z0-9_.\-]+")
+# endpoint_versions.compare_versions names: a FIELDS name, <field>.<key> (package keys are
+# requirements.txt names), the host. and container. prefixes, and compare_failed.
+_MANIFEST_FORMS = (("code_commit", _COMMIT), ("base_image_digest", _IMAGE_DIGEST),
+                   ("requirements_sha256", _SHA256))
 EXIT_PARTIAL = 3  # ruling 4b: files may be partly written; nothing is ever removed
 CONFIG_ENV = "ENDPOINT_CONFIG"
 TRANSCRIPT_NAME = "transcript.md"
@@ -460,21 +474,26 @@ def run(run_id: str, *, ports: Mapping[str, int], fetch: Fetch,
         preflight: Callable[[str], None] | None = None) -> int:
     """One compare run, in the order of the module docstring. Returns the exit code.
 
-    preflight is accepted and not yet called: round 2 stub. The round 2 logic calls it
-    straight after the run-id check (rulings 14a and 2c)."""
+    preflight, when given, runs straight after the run-id check (rulings 14a and 2c). write
+    runs inside the try, and a WritePartial from it gives EXIT_PARTIAL (ruling 4b)."""
     try:
         eg.refuse_if_keys_reachable(root, environ)
         check_run_id(run_id)
+        if preflight is not None:
+            preflight(run_id)  # rulings 14a and 2c: before any request
         checked = check_ports(ports)
         install_guard([checked[side] for side in SIDES])
         record = _compare_run(run_id, fetch, select, blocked_count)
+        write(record)  # ruling 4b: inside the try
+    except WritePartial as exc:
+        print(str(exc), file=sys.stderr)
+        return EXIT_PARTIAL
     except (Abort, eg.Refusal) as exc:
         print(str(exc), file=sys.stderr)
         return EXIT_ABORT
     except (Exception, SystemExit) as exc:  # ruling 3c: label and type name only
         print(f"{LABEL_INTERNAL}: {type(exc).__name__}", file=sys.stderr)
         return EXIT_ABORT
-    write(record)  # round 2 settles writer failures, with ruling 14a
     return record.verdict
 
 
@@ -487,21 +506,73 @@ class WritePartial(Exception):
 
 def _write_new(path: Path, text: str) -> None:
     """Write text as UTF-8 to a file that must not exist (mode "x")."""
-    raise NotImplementedError
+    with open(path, "x", encoding="utf-8", newline="") as fh:
+        fh.write(text)
 
 
 def load_dev_ids(path: Path) -> frozenset[str]:
     """The dev suite's query_ids, read in-process as endpoint_startup.check_query_rows reads
     them: UTF-8 JSON, a dict whose query_ids is a list of str. Abort(LABEL_DEV_SUITE)
     otherwise, naming no path."""
-    raise NotImplementedError
+    try:
+        suite = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise Abort(LABEL_DEV_SUITE) from None
+    ids = suite.get("query_ids") if isinstance(suite, dict) else None
+    if not isinstance(ids, list) or not all(isinstance(q, str) for q in ids):
+        raise Abort(LABEL_DEV_SUITE)
+    return frozenset(ids)
 
 
 def check_dev_ids(record: RunRecord, dev_ids: frozenset[str]) -> None:
     """The 2026-09-28 rule: every query id the transcript would print (the rows, the control
     query and the selected ids) is in the dev suite, checked before anything is printed.
     Abort(LABEL_NOT_DEV) otherwise."""
-    raise NotImplementedError
+    printed = ({row.query_id for row in record.rows} | {record.control_query}
+               | set(record.selection.selected))
+    if not printed <= dev_ids:
+        raise Abort(LABEL_NOT_DEV)
+
+
+def _need(ok: bool) -> None:
+    """Abort(LABEL_WHITELIST) unless ok (ruling 5a)."""
+    if not ok:
+        raise Abort(LABEL_WHITELIST)
+
+
+def _sha(value) -> str:
+    _need(isinstance(value, str) and _SHA256.fullmatch(value) is not None)
+    return value
+
+
+def _count(value) -> int:
+    _need(isinstance(value, int) and not isinstance(value, bool) and value >= 0)
+    return value
+
+
+def _stat(value) -> str:
+    _need(isinstance(value, (int, float)) and not isinstance(value, bool)
+          and math.isfinite(value))
+    return repr(float(value))
+
+
+def _query_id(value) -> str:
+    _need(isinstance(value, str) and value != "" and not any(c in value for c in "|\r\n"))
+    return value
+
+
+def _version_names(names) -> str:
+    _need(isinstance(names, list)
+          and all(isinstance(n, str) and _VERSION_NAME.fullmatch(n) for n in names))
+    return ", ".join(names) if names else "none"
+
+
+def _field_names(names) -> str:
+    """Ruling 1a: names from REPORT_FIELD_NAMES are listed; any other name is only counted."""
+    known = [n for n in names if n in REPORT_FIELD_NAMES]
+    other = len(names) - len(known)
+    parts = known + ([f"other fields: {other}"] if other else [])
+    return ", ".join(parts) if parts else "none"
 
 
 def render_transcript(record: RunRecord) -> str:
@@ -532,14 +603,119 @@ def render_transcript(record: RunRecord) -> str:
     Never a document id, query text, path or score list. A label outside the known sets, or
     a sha256, commit, digest or version name of the wrong form, raises Abort(LABEL_WHITELIST)
     (ruling 5a)."""
-    raise NotImplementedError
+    before = record.reports["before"]
+    _need(record.verdict in (EXIT_PASS, EXIT_FAIL))
+    lines = ["# Endpoint transcript", "", "## Run",
+             f"- run id: {check_run_id(record.run_id)}",
+             f"- n: {_count(len(record.selection.selected))}",
+             f"- verdict: {'pass' if record.verdict == EXIT_PASS else 'fail'}",
+             f"- exit code: {record.verdict}", "", "## Versions"]
+    for side in SIDES:
+        commit = record.versions[side].get("code_commit")
+        _need(isinstance(commit, str) and _COMMIT.fullmatch(commit) is not None)
+        lines.append(f"- {side} code_commit: {commit}")
+    for side in SIDES:
+        digest = record.versions[side].get("base_image_digest")
+        _need(digest is None or (isinstance(digest, str)
+                                 and _IMAGE_DIGEST.fullmatch(digest) is not None))
+        lines.append(f"- {side} base_image_digest: {digest if digest is not None else 'null'}")
+    lines += [f"- versions differ: {_version_names(record.version_diff.get('differ'))}",
+              f"- versions null: {_version_names(record.version_diff.get('null'))}",
+              "", "## Startup report",
+              "| label | host sha256 | container sha256 | result |", "|---|---|---|---|"]
+    for field, known in (("artefacts", KNOWN_ARTEFACT_LABELS), ("records", KNOWN_RECORD_LABELS)):
+        host, container = before["host"].get(field), before["container"].get(field)
+        _need(isinstance(host, dict) and isinstance(container, dict))
+        for label in sorted(set(host) | set(container)):
+            _need(label in known)
+            h = _sha(host[label]) if label in host else "-"
+            c = _sha(container[label]) if label in container else "-"
+            flag = "match" if record.label_matches.get(f"{field}.{label}") else "mismatch"
+            lines.append(f"| {label} | {h} | {c} | {flag} |")
+    for side in SIDES:
+        corpus = before[side].get("corpus")
+        _need(isinstance(corpus, dict))
+        lines.append(f"- corpus {side}: checked {_count(corpus.get('checked'))}, "
+                     f"missing {_count(corpus.get('missing'))}, "
+                     f"mismatched {_count(corpus.get('mismatched'))}, "
+                     f"extra {_count(corpus.get('extra'))}, digest {_sha(corpus.get('digest'))}")
+    for side in SIDES:
+        rows = before[side].get("rows")
+        _need(isinstance(rows, dict))
+        lines.append(f"- rows {side}: rows {_count(rows.get('rows'))}, "
+                     f"dev ids {_count(rows.get('dev_ids'))}, "
+                     f"matched {_count(rows.get('matched'))}, "
+                     f"missing {_count(rows.get('missing'))}, extra {_count(rows.get('extra'))}")
+    selection = record.selection
+    lines += [f"- report differences: {_field_names(record.report_differences)}",
+              f"- startup differences: {_field_names(record.startup_differences)}",
+              "", "## Selection",
+              f"- selection: considered {_count(selection.considered)}, "
+              f"selected {_count(len(selection.selected))}, "
+              f"excluded {_count(selection.total_excluded)}"]
+    for condition in ec.EXCLUSION_CONDITIONS:
+        lines.append(f"- excluded {condition}: {_count(selection.excluded.get(condition, 0))}")
+    lines += ["", "## Comparisons",
+              "| query id | system | k | result | host len | container len | host sha256 "
+              "| container sha256 |", "|---|---|---|---|---|---|---|---|"]
+    for row in record.rows:
+        _need(row.system in SYSTEMS and row.k in KS and set(row.refused) <= set(SIDES))
+        head = f"| {_query_id(row.query_id)} | {row.system} | {row.k} |"
+        if row.result is None:
+            lines.append(f"{head} refused ({', '.join(row.refused)}) | - | - | - | - |")
+        else:
+            r = row.result
+            lines.append(f"{head} {'match' if r.match else 'mismatch'} | {_count(r.host_len)} | "
+                         f"{_count(r.container_len)} | {_sha(r.host_sha256)} | "
+                         f"{_sha(r.container_sha256)} |")
+    lines += ["", "## Score reports",
+              "| system | k | n | max abs diff | above threshold | p50 | p95 | p99 |",
+              "|---|---|---|---|---|---|---|---|"]
+    for system in SYSTEMS:
+        for k in KS:
+            rep = record.score_reports.get((system, k))
+            if rep is None:
+                lines.append(f"| {system} | {k} | not computed | - | - | - | - | - |")
+            else:
+                lines.append(f"| {system} | {k} | {_count(rep.n)} | {_stat(rep.max_abs_diff)} | "
+                             f"{_count(rep.count_above)} | {_stat(rep.p50)} | "
+                             f"{_stat(rep.p95)} | {_stat(rep.p99)} |")
+    lines += ["", "## Negative controls",
+              f"- control query: {_query_id(record.control_query)}, k {CONTROL_K}"]
+    if record.controls is None:
+        lines.append("- controls: not run")
+    else:
+        lines += ["| control | result | host len | container len | host sha256 "
+                  "| container sha256 |", "|---|---|---|---|---|---|"]
+        for name in ec.CONTROL_NAMES:
+            c = record.controls[name]
+            lines.append(f"| {name} | {'match' if c.match else 'mismatch'} | "
+                         f"{_count(c.host_len)} | {_count(c.container_len)} | "
+                         f"{_sha(c.host_sha256)} | {_sha(c.container_sha256)} |")
+    guard = record.guard_counts
+    lines += ["", "## Network guard",
+              f"- guard blocked: compare {_count(guard.get('compare'))}, "
+              f"host {_count(guard.get('host'))}, container {_count(guard.get('container'))}"]
+    return "\n".join(lines) + "\n"
 
 
 def render_manifest(record: RunRecord) -> str:
     """manifest.json: {"host": record, "container": record}, each the side's /versions record
     with exactly endpoint_versions.FIELDS as keys. Any other key raises
     Abort(LABEL_WHITELIST)."""
-    raise NotImplementedError
+    manifest = {}
+    for side in SIDES:
+        versions = record.versions.get(side)
+        _need(isinstance(versions, dict) and set(versions) == set(ev.FIELDS))
+        for field, pattern in _MANIFEST_FORMS:  # ruling 4a: null, or exactly what is emitted
+            value = versions[field]
+            _need(value is None
+                  or (isinstance(value, str) and pattern.fullmatch(value) is not None))
+        manifest[side] = versions
+    try:
+        return json.dumps(manifest, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+    except (TypeError, ValueError):
+        raise Abort(LABEL_WHITELIST) from None
 
 
 class TranscriptWriter:
@@ -552,25 +728,84 @@ class TranscriptWriter:
     "x". A failure after the directory exists raises WritePartial."""
 
     def __init__(self, out_root: Path, config_path: Path) -> None:
-        raise NotImplementedError
+        self._out_root = Path(out_root)
+        self._config_path = Path(config_path)
+        self._dev_ids: frozenset[str] | None = None
+
+    def _load_dev_ids(self) -> frozenset[str]:
+        """The dev suite through the host config's dev_suite label, loaded once."""
+        if self._dev_ids is None:
+            import endpoint_startup as es
+
+            try:
+                suite_path = es.load_config(self._config_path)["dev_suite"]
+            except (es.StartupRefusal, KeyError):
+                raise Abort(LABEL_DEV_SUITE) from None
+            self._dev_ids = load_dev_ids(suite_path)
+        return self._dev_ids
 
     def check(self, run_id: str) -> None:
         """Abort(LABEL_RUN_EXISTS) when out_root/run_id already exists. Then load the dev suite
         through the host config's dev_suite label with load_dev_ids, keeping the ids for
         __call__; Abort(LABEL_DEV_SUITE) when the config or the suite cannot be read. Creates
         nothing and makes no request."""
-        raise NotImplementedError
+        run_dir = self._out_root / run_id
+        if run_dir.exists() or run_dir.is_symlink():
+            raise Abort(LABEL_RUN_EXISTS)
+        self._load_dev_ids()
 
     def __call__(self, record: RunRecord) -> None:
         """Uses the ids check loaded, or loads them the same way when check was not called.
         The id-membership check (check_dev_ids) runs here, before anything is created."""
-        raise NotImplementedError
+        check_dev_ids(record, self._load_dev_ids())
+        transcript = render_transcript(record)
+        manifest = render_manifest(record)
+        run_dir = self._out_root / record.run_id
+        try:
+            self._out_root.mkdir(parents=True, exist_ok=True)
+        except OSError:  # ruling 1a: a file in the way, a missing permission, and so on
+            raise Abort(LABEL_RUN_DIR) from None
+        try:
+            run_dir.mkdir()
+        except FileExistsError:
+            raise Abort(LABEL_RUN_EXISTS) from None
+        except OSError:  # ruling 1a
+            raise Abort(LABEL_RUN_DIR) from None
+        try:
+            _write_new(run_dir / TRANSCRIPT_NAME, transcript)
+            _write_new(run_dir / MANIFEST_NAME, manifest)
+        except (Exception, SystemExit):
+            raise WritePartial(LABEL_WRITE_PARTIAL) from None
+
+
+class _Parser(argparse.ArgumentParser):
+    """argparse with every output path cut off (ruling 2b): an argument error raises
+    Abort(LABEL_ARGS) and prints nothing. With add_help=False there is no help action, and
+    no version action is defined, so error() and exit() are the only paths that print."""
+
+    def error(self, message):
+        raise Abort(LABEL_ARGS) from None
+
+    def exit(self, status=0, message=None):
+        raise Abort(LABEL_ARGS) from None
 
 
 def parse_args(argv: Sequence[str]) -> tuple[str, dict[str, int]]:
-    """--run-id, --host-port and --container-port, all required. A port that is not a
-    decimal integer raises Abort(LABEL_PORTS); check_ports does the rest in run()."""
-    raise NotImplementedError
+    """--run-id, --host-port and --container-port, all required. A missing, unknown or
+    abbreviated argument raises Abort(LABEL_ARGS), and argparse prints nothing (ruling 2b).
+    A port that is not a decimal integer of at most 5 characters raises Abort(LABEL_PORTS);
+    check_ports does the rest in run()."""
+    parser = _Parser(prog="endpoint_run", add_help=False, allow_abbrev=False)
+    parser.add_argument("--run-id", required=True)
+    parser.add_argument("--host-port", required=True)
+    parser.add_argument("--container-port", required=True)
+    args = parser.parse_args(list(argv))
+    ports = {}
+    for side, value in (("host", args.host_port), ("container", args.container_port)):
+        if len(value) > 5 or not (value.isascii() and value.isdigit()):  # ruling 2b
+            raise Abort(LABEL_PORTS)
+        ports[side] = int(value, 10)
+    return args.run_id, ports
 
 
 def main(argv: Sequence[str] | None = None, *, environ: Mapping[str, str] | None = None,
@@ -582,7 +817,33 @@ def main(argv: Sequence[str] | None = None, *, environ: Mapping[str, str] | None
     root/docs/endpoint and, unless given, an HttpFetch for the two ports and a select over
     host_selection_inputs. Then it calls run() with the writer as both write and preflight,
     closing an HttpFetch it made. fetch and select are for tests."""
-    raise NotImplementedError
+    environ = os.environ if environ is None else environ
+    made = None
+    try:
+        eg.refuse_if_keys_reachable(root, environ)
+        run_id, ports = parse_args(sys.argv[1:] if argv is None else argv)
+        import endpoint_app as ea
+
+        config_path = ea.config_path(environ)
+        if fetch is None:
+            fetch = made = HttpFetch(ports)
+    except (Abort, eg.Refusal) as exc:
+        print(str(exc), file=sys.stderr)
+        return EXIT_ABORT
+    except (Exception, SystemExit) as exc:  # ruling 2a: ruling 3c applied to main()
+        print(f"{LABEL_INTERNAL}: {type(exc).__name__}", file=sys.stderr)
+        return EXIT_ABORT
+    if select is None:
+        def select():
+            return host_selection_inputs(config_path)
+    writer = TranscriptWriter(Path(root) / "docs" / "endpoint", config_path)
+    try:
+        return run(run_id, ports=ports, fetch=fetch, select=select, write=writer, root=root,
+                   environ=environ, install_guard=install_guard,
+                   blocked_count=blocked_count, preflight=writer.check)
+    finally:
+        if made is not None:
+            made.close()
 
 
 if __name__ == "__main__":
