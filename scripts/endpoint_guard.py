@@ -184,4 +184,58 @@ def install_client(ports: Iterable[int]) -> None:
     ports is empty, or any port is a bool or not an int from 1 to 65535. uninstall() restores
     the originals. install() is unchanged.
     """
-    raise NotImplementedError
+    ports = list(ports)
+    if not ports or any(isinstance(p, bool) or not isinstance(p, int) or not 1 <= p <= 65535
+                        for p in ports):
+        raise Refusal(LABEL_PORT_INVALID) from None
+    allowed = frozenset(ports)
+
+    # A second install while guarded keeps the true originals rather than wrapping the guard.
+    if _state["socket_class"] is not None and _socket.socket is _state["socket_class"]:
+        base_socket, base_create, base_gai = _state["originals"]
+    else:
+        base_socket, base_create, base_gai = (
+            _socket.socket, _socket.create_connection, _socket.getaddrinfo
+        )
+
+    def connect_allowed(address) -> bool:
+        """A literal loopback address on one of the allowed ports, and nothing else."""
+        return (
+            isinstance(address, tuple)
+            and len(address) >= 2
+            and address[0] in _LOOPBACK
+            and isinstance(address[1], int)
+            and not isinstance(address[1], bool)
+            and address[1] in allowed
+        )
+
+    class GuardedSocket(base_socket):
+        # Allowed connects go through the base class's own method, so a refusal never reaches it.
+        def connect(self, address):
+            if not connect_allowed(address):
+                _block()
+            return super().connect(address)
+
+        def connect_ex(self, address):
+            if not connect_allowed(address):
+                _block()
+            return super().connect_ex(address)
+
+    def guarded_create_connection(address, *args, **kwargs):
+        if not connect_allowed(address):
+            _block()
+        return base_create(address, *args, **kwargs)
+
+    def guarded_getaddrinfo(host, *args, **kwargs):
+        # A literal loopback address only: no bind address on the client side, no name.
+        if not (isinstance(host, str) and host in _LOOPBACK):
+            _block()
+        return base_gai(host, *args, **kwargs)
+
+    _state.update(
+        originals=(base_socket, base_create, base_gai),
+        socket_class=GuardedSocket, port=None, bind=None,
+    )
+    _socket.socket = GuardedSocket
+    _socket.create_connection = guarded_create_connection
+    _socket.getaddrinfo = guarded_getaddrinfo
