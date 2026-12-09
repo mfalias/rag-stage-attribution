@@ -251,6 +251,8 @@ rank positions". The transcript therefore prints hashes and counts, never a docu
   transcript could name a holdout-only document.
 - **Order.** The compare program is committed, with fixture tests, before any real run.
 
+*Annotation, 2026-12-09, MF's rulings of 2026-12-08 and 2026-12-09: exit codes, and a write that fails part way.* The compare program exits 0 on a pass, 1 on a fail with both files written, and 2 on an abort with nothing written. Among the aborts, a refused run id, an existing `docs/endpoint/<run-id>/` and an unreadable dev suite are caught before any request, and a printed query id outside the dev suite or a value outside the transcript's field whitelist is caught before the run directory is made. Exit code 3 means a write failed after the run directory was made: the directory and whatever was written into it stay in place, and nothing is removed. The directory is created exclusively and each file is opened with mode "x", so "never overwritten" holds in every case, and a rerun under the same run id aborts because the directory exists.
+
 ## 7. Limits
 
 - **The live query-embedding call is not checked.** Dense is checked on stored query
