@@ -1,5 +1,5 @@
-"""Step 8, round 2: the compare program's writers and CLI (tests 110 to 126, with 110a, 116a,
-116b and 122a).
+"""Step 8, round 2: the compare program's writers and CLI (tests 110 to 126, with 110a, 110b,
+114a, 116a, 116b, 118a, 121a, 121b, 121c, 122a, 122b and 125a).
 
 The field whitelist, the dev-suite check before printing, never-overwrite, the manifest
 shape, the CLI, and one end-to-end run through two FastAPI TestClient apps.
@@ -12,6 +12,7 @@ test_endpoint_run.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import sys
 import types
@@ -98,6 +99,22 @@ def test_110a_the_known_label_sets_equal_endpoint_startups():
         | {"window_store_manifest"})
 
 
+def test_110b_a_clean_run_renders_the_fixed_sections_and_table_headers(tmp_path):
+    # Ruling 3b: the forms render_transcript documents, pinned.
+    _, record = _record(tmp_path)
+    text = erun.render_transcript(record)
+    for line in [
+        "# Endpoint transcript", "## Run", "## Versions", "## Startup report", "## Selection",
+        "## Comparisons", "## Score reports", "## Negative controls", "## Network guard",
+        "| label | host sha256 | container sha256 | result |",
+        "| query id | system | k | result | host len | container len | host sha256 "
+        "| container sha256 |",
+        "| system | k | n | max abs diff | above threshold | p50 | p95 | p99 |",
+        "| control | result | host len | container len | host sha256 | container sha256 |",
+    ]:
+        assert line in text
+
+
 def test_111_the_transcript_carries_no_document_id_query_text_path_or_score_list(tmp_path):
     _, record = _record(tmp_path)
     text = erun.render_transcript(record)
@@ -134,6 +151,31 @@ def test_114_report_and_startup_differences_are_listed_by_field_name(tmp_path):
     assert "- report differences: rows" in text
     assert "- startup differences: corpus" in text
     assert "- verdict: fail" in text and "- exit code: 1" in text
+
+
+def test_114a_refused_rows_unrun_controls_and_uncomputed_reports_render_in_fixed_forms(tmp_path):
+    # Ruling 3b: every container dense answer refused leaves both dense score reports without
+    # pairs and the controls unrun; an unknown /report field is counted, never named.
+    def hook(side, method, path, body):
+        if side == "container" and path == "/rank" and body["system"] == "dense":
+            return 400, {"error": "unknown query id"}
+        return None
+
+    extra = r1._report()
+    extra["kilo"] = 1
+    _, record = _record(tmp_path, hook=hook, reports={"container": extra})
+    text = erun.render_transcript(record)
+    for line in [
+        "| q-alpha | dense | 5 | refused (container) | - | - | - | - |",
+        "| q-bravo | dense | 10 | refused (container) | - | - | - | - |",
+        "| dense | 5 | not computed | - | - | - | - | - |",
+        "| dense | 10 | not computed | - | - | - | - | - |",
+        "- controls: not run",
+        "- report differences: other fields: 1",
+        "- verdict: fail",
+    ]:
+        assert line in text
+    assert "kilo" not in text
 
 
 # --- the dev-suite check (rulings 13a and 2c) -----------------------------------------
@@ -229,6 +271,22 @@ def test_118_the_writer_never_writes_into_a_directory_that_already_exists(tmp_pa
     assert sorted(p.name for p in (out / r1.RUN_ID).iterdir()) == ["kilo.txt"]
 
 
+@pytest.mark.parametrize("where", ["parent_is_a_file", "out_root_is_a_file"])
+def test_118a_a_run_directory_that_cannot_be_made_exits_2_with_nothing_written(
+        tmp_path, capsys, where):
+    # Ruling 1a: an OSError making the directories, other than the run directory existing.
+    blocker = tmp_path / "blocker"
+    blocker.write_text("fixture", encoding="utf-8")
+    out = blocker / "out" if where == "parent_is_a_file" else blocker
+    writer = erun.TranscriptWriter(out, _config(tmp_path, _dev_suite(tmp_path)))
+    before = sorted(p.name for p in tmp_path.iterdir())
+    code, _ = _run_writing(tmp_path, writer)
+    assert code == erun.EXIT_ABORT
+    assert erun.LABEL_RUN_DIR in capsys.readouterr().err
+    assert blocker.read_text(encoding="utf-8") == "fixture"
+    assert sorted(p.name for p in tmp_path.iterdir()) == before
+
+
 def test_119_a_failure_after_the_run_directory_is_made_exits_3_and_removes_nothing(
         tmp_path, monkeypatch, capsys):
     real = erun._write_new
@@ -268,6 +326,57 @@ def test_121_a_version_record_with_a_key_outside_the_fields_aborts_before_writin
     assert str(exc.value) == erun.LABEL_WHITELIST
 
 
+NUMPY_CONFIG = {"Build Dependencies": {"blas": {"name": "fixture", "version": "1"},
+                                       "lapack": {"name": "fixture", "version": "1"}}}
+EMITTED = [
+    ("commit_and_digest", {"CODE_COMMIT": r1.COMMIT, "BASE_IMAGE_DIGEST": r1.DIGEST}, True),
+    ("digest_with_a_name", {"CODE_COMMIT": r1.COMMIT, "BASE_IMAGE_DIGEST": "python@" + r1.DIGEST},
+     True),
+    ("no_digest", {"CODE_COMMIT": r1.COMMIT}, True),
+    ("no_commit", {}, True),
+    ("no_requirements_file", {"CODE_COMMIT": r1.COMMIT}, False),
+]
+
+
+@pytest.mark.parametrize("name, environ, requirements", EMITTED, ids=[e[0] for e in EMITTED])
+def test_121a_every_form_endpoint_versions_emits_passes_the_manifest_whitelist(
+        tmp_path, name, environ, requirements):
+    # Ruling 4a: the allowed forms are exactly what endpoint_versions.version_record emits.
+    path = tmp_path / "requirements.txt"
+    if requirements:
+        path.write_text("pytest==0.0.1\n", encoding="utf-8")
+    emitted = ev.version_record(path, environ, NUMPY_CONFIG)
+    _, record = _record(tmp_path)
+    both = dataclasses.replace(record, versions={"host": emitted, "container": emitted})
+    manifest = json.loads(erun.render_manifest(both))
+    assert manifest["host"] == manifest["container"] == json.loads(json.dumps(emitted))
+
+
+def test_121b_the_manifest_patterns_quote_endpoint_versions():
+    assert erun._COMMIT.pattern == ev._COMMIT.pattern
+    assert ev._DIGEST.pattern.endswith("(" + erun._IMAGE_DIGEST.pattern + ")")
+    assert erun._SHA256.pattern == "[0-9a-f]{64}"
+
+
+BAD_FORMS = [("code_commit", "D" * 40), ("code_commit", "d" * 39), ("code_commit", "d" * 41),
+             ("base_image_digest", "python@" + r1.DIGEST),
+             ("base_image_digest", "sha256:" + "e" * 63),
+             ("base_image_digest", "sha256:" + "e" * 64 + "x"),
+             ("requirements_sha256", "kilo"), ("requirements_sha256", "A" * 64),
+             ("requirements_sha256", "a" * 65)]
+
+
+@pytest.mark.parametrize("field, value", BAD_FORMS)
+def test_121c_a_manifest_value_of_the_wrong_form_aborts_under_the_whitelist_label(
+        tmp_path, field, value):
+    _, record = _record(tmp_path)
+    container = {**record.versions["container"], field: value}
+    bad = dataclasses.replace(record, versions={**record.versions, "container": container})
+    with pytest.raises(erun.Abort) as exc:
+        erun.render_manifest(bad)
+    assert str(exc.value) == erun.LABEL_WHITELIST
+
+
 # --- the CLI --------------------------------------------------------------------------
 
 @pytest.mark.parametrize("bad", ["abc", "8000.0", "", "0x1f"])
@@ -279,6 +388,14 @@ def test_122_a_port_that_is_not_a_decimal_integer_aborts_under_the_ports_label(b
 
 def test_122a_parse_args_returns_the_run_id_and_both_ports():
     assert erun.parse_args(ARGV) == (r1.RUN_ID, {"host": 18001, "container": 18002})
+
+
+@pytest.mark.parametrize("long", ["000018001", "123456"])
+def test_122b_a_port_string_longer_than_5_characters_aborts_under_the_ports_label(long):
+    # Ruling 2b: "000018001" is all digits and int() would read it as 18001; its length bars it.
+    with pytest.raises(erun.Abort) as exc:
+        erun.parse_args(["--run-id", r1.RUN_ID, "--host-port", "18001", "--container-port", long])
+    assert str(exc.value) == erun.LABEL_PORTS
 
 
 @pytest.mark.parametrize("environ, label", [
@@ -315,6 +432,30 @@ def test_125_main_refuses_a_reachable_key_before_reading_its_arguments(tmp_path,
     assert code == erun.EXIT_ABORT
     assert eg.LABEL_KEY_REACHABLE in err
     assert "usage" not in err and FIXTURE_VALUE not in err
+
+
+BAD_ARGV = [
+    ("none", []),
+    ("unknown", ["--kilo"]),
+    ("ports_missing", ["--run-id", r1.RUN_ID]),
+    ("help_short", ["-h"]),
+    ("help_long", ["--help"]),
+    ("abbreviated", ["--run", r1.RUN_ID, "--host-port", "18001", "--container-port", "18002"]),
+]
+
+
+@pytest.mark.parametrize("name, argv", BAD_ARGV, ids=[b[0] for b in BAD_ARGV])
+def test_125a_argparse_output_never_reaches_stdout_or_stderr(tmp_path, capsys, name, argv):
+    # Ruling 2b: an argument error aborts under LABEL_ARGS alone: no usage, no help text and no
+    # echoed argument.
+    fake = r1.FakeSides()
+    code = erun.main(argv, environ={}, root=tmp_path, fetch=fake, select=r1._select(),
+                     install_guard=lambda p: None, blocked_count=lambda: 0)
+    out = capsys.readouterr()
+    assert code == erun.EXIT_ABORT
+    assert out.out == ""
+    assert out.err.strip() == erun.LABEL_ARGS
+    assert fake.log == []
 
 
 # --- end to end -----------------------------------------------------------------------

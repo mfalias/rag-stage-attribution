@@ -79,6 +79,8 @@ LABEL_NOT_DEV = "abort: a query id to be printed is not in the dev suite"
 LABEL_DEV_SUITE = "abort: the dev suite could not be read"
 LABEL_WHITELIST = "abort: a transcript or manifest value is outside the whitelist"
 LABEL_WRITE_PARTIAL = "write failed after the run directory was made; nothing was removed"
+LABEL_RUN_DIR = "abort: the run directory could not be made"  # ruling 1a
+LABEL_ARGS = "abort: the arguments are not valid"  # ruling 2b
 
 
 class Abort(Exception):
