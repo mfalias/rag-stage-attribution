@@ -1,5 +1,5 @@
 """Step 8, round 2: the compare program's writers and CLI (tests 110 to 126, with 110a, 110b,
-114a, 116a, 116b, 118a, 121a, 121b, 121c, 122a, 122b and 125a).
+110c, 114a, 116a, 116b, 118a, 121a, 121b, 121c, 122a, 122b, 125a and 125b).
 
 The field whitelist, the dev-suite check before printing, never-overwrite, the manifest
 shape, the CLI, and one end-to-end run through two FastAPI TestClient apps.
@@ -13,6 +13,7 @@ test_endpoint_run.
 from __future__ import annotations
 
 import dataclasses
+import importlib.metadata
 import json
 import sys
 import types
@@ -113,6 +114,79 @@ def test_110b_a_clean_run_renders_the_fixed_sections_and_table_headers(tmp_path)
         "| control | result | host len | container len | host sha256 | container sha256 |",
     ]:
         assert line in text
+
+
+REQUIREMENTS_FIXTURE = "alpha.bravo==0.0.1\ncharlie_delta==0.0.1\necho-foxtrot==0.0.1\n"
+EVERY_FIELD = {"python.implementation", "python.version", "python.build", "platform.system",
+               "platform.release", "platform.machine", "packages.alpha.bravo",
+               "packages.charlie_delta", "packages.echo-foxtrot", "blas.name", "blas.version",
+               "lapack.name", "lapack.version", "requirements_sha256", "code_commit",
+               "preferred_encoding", "utf8_mode"}
+
+
+class _Unequal:
+    """A value whose comparison raises, so compare_versions records compare_failed."""
+
+    def __eq__(self, other):
+        raise RuntimeError("fixture")
+
+    def __ne__(self, other):
+        raise RuntimeError("fixture")
+
+
+def _metadata(version, missing=()):
+    def lookup(name):
+        if name in missing:
+            raise importlib.metadata.PackageNotFoundError(name)
+        return version
+    return types.SimpleNamespace(version=lookup,
+                                 PackageNotFoundError=importlib.metadata.PackageNotFoundError)
+
+
+def _side_record(monkeypatch, tmp_path, side, n, environ, missing=()):
+    """One ev.version_record output, with the runtime it reads (platform, locale, sys.flags and
+    importlib.metadata, as endpoint_versions looks them up) replaced by placeholders numbered
+    n, so that two calls can differ in every field."""
+    monkeypatch.setattr(ev, "platform", types.SimpleNamespace(
+        python_implementation=lambda: f"Impl{n}", python_version=lambda: f"0.0.{n}",
+        python_build=lambda: (f"build-{n}", f"date-{n}"), system=lambda: f"System{n}",
+        release=lambda: f"release-{n}", machine=lambda: f"machine-{n}"))
+    monkeypatch.setattr(ev, "locale", types.SimpleNamespace(
+        getpreferredencoding=lambda do_setlocale: f"encoding-{n}"))
+    monkeypatch.setattr(ev, "sys", types.SimpleNamespace(flags=types.SimpleNamespace(utf8_mode=n)))
+    monkeypatch.setattr(ev, "metadata", _metadata(f"{n}.0", missing))
+    path = tmp_path / f"requirements-{side}.txt"
+    path.write_text(f"# {side}\n" + REQUIREMENTS_FIXTURE, encoding="utf-8")
+    numpy_config = {"Build Dependencies": {"blas": {"name": f"blas{n}", "version": f"{n}"},
+                                           "lapack": {"name": f"lapack{n}", "version": f"{n}"}}}
+    return ev.version_record(path, environ, numpy_config)
+
+
+def test_110c_every_name_compare_versions_emits_is_printed(tmp_path, monkeypatch):
+    # Round 2 logic revisions, ruling 1a: _version_names covers every name endpoint_versions
+    # can emit: field names, <field>.<key> with ".", "_" and "-" in package names, the side
+    # prefixes of the null list, and compare_failed.
+    _, record = _record(tmp_path)
+    container_env = {"CODE_COMMIT": "e" * 40, "BASE_IMAGE_DIGEST": r1.DIGEST}
+    host = _side_record(monkeypatch, tmp_path, "host", 1, {"CODE_COMMIT": r1.COMMIT})
+    container = _side_record(monkeypatch, tmp_path, "container", 2, container_env)
+    null_leaf = _side_record(monkeypatch, tmp_path, "null-leaf", 2, container_env,
+                             missing=("echo-foxtrot",))
+    failing = {**container, "utf8_mode": _Unequal()}
+    cases = [(container, None), (null_leaf, "container.packages.echo-foxtrot"),
+             (failing, "compare_failed")]
+    for other, expected_null in cases:
+        diff = ev.compare_versions(host, other)
+        if expected_null is None:
+            assert set(diff["differ"]) == EVERY_FIELD
+            assert diff["null"] == []
+        else:
+            assert expected_null in diff["null"]
+        both = dataclasses.replace(record, versions={"host": host, "container": other},
+                                   version_diff=diff)
+        text = erun.render_transcript(both)
+        assert f"- versions differ: {', '.join(diff['differ']) or 'none'}" in text
+        assert f"- versions null: {', '.join(diff['null']) or 'none'}" in text
 
 
 def test_111_the_transcript_carries_no_document_id_query_text_path_or_score_list(tmp_path):
@@ -455,6 +529,27 @@ def test_125a_argparse_output_never_reaches_stdout_or_stderr(tmp_path, capsys, n
     assert code == erun.EXIT_ABORT
     assert out.out == ""
     assert out.err.strip() == erun.LABEL_ARGS
+    assert fake.log == []
+
+
+@pytest.mark.parametrize("error", [RuntimeError, SystemExit])
+def test_125b_an_unexpected_exception_in_main_prints_the_label_and_type_name_only(
+        tmp_path, capsys, monkeypatch, error):
+    # Round 2 logic revisions, ruling 2a: ruling 3c applied to main()'s first try.
+    sentinel = "fixture-sentinel-kilo"
+
+    def failing_config_path(environ):
+        raise error(sentinel)
+
+    monkeypatch.setattr(ea, "config_path", failing_config_path)
+    fake = r1.FakeSides()
+    code = erun.main(ARGV, environ={}, root=tmp_path, fetch=fake, select=r1._select(),
+                     install_guard=lambda p: None, blocked_count=lambda: 0)
+    out = capsys.readouterr()
+    assert code == erun.EXIT_ABORT
+    assert out.out == ""
+    assert out.err == f"{erun.LABEL_INTERNAL}: {error.__name__}\n"  # print() adds the newline
+    assert sentinel not in out.out + out.err
     assert fake.log == []
 
 
