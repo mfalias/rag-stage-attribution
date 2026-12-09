@@ -60,6 +60,25 @@ LABEL_NO_SELECTED = "abort: no dev query was selected"
 FETCH_ERROR_MESSAGE = "the request did not complete"
 LABEL_INTERNAL = "abort: the compare program failed"  # ruling 3c
 _COMMIT = re.compile(r"[0-9a-f]{40}")  # endpoint_versions._COMMIT's pattern, copied (ruling 1a)
+EXIT_PARTIAL = 3  # ruling 4b: files may be partly written; nothing is ever removed
+CONFIG_ENV = "ENDPOINT_CONFIG"
+TRANSCRIPT_NAME = "transcript.md"
+MANIFEST_NAME = "manifest.json"
+REPORT_FIELD_NAMES = ("artefacts", "records", "corpus", "rows")
+# Copied from endpoint_startup, never imported at module level; test 110a pins them.
+KNOWN_ARTEFACT_LABELS = frozenset({
+    "dev_queries", "document_matrix", "dev_query_vectors", "window_store_manifest",
+    "window_vectors", "window_texts", "document_bound_digest", "query_bound_digest"})
+KNOWN_RECORD_LABELS = frozenset({
+    "dev_queries_step_record", "compare_manifest_record", "compare_queries_record",
+    "window_build_record", "stage1_embedding_manifest", "dense_selections_record",
+    "corpus_manifest", "dev_suite", "stage2_manifest"})
+
+LABEL_RUN_EXISTS = "abort: the run directory already exists"
+LABEL_NOT_DEV = "abort: a query id to be printed is not in the dev suite"
+LABEL_DEV_SUITE = "abort: the dev suite could not be read"
+LABEL_WHITELIST = "abort: a transcript or manifest value is outside the whitelist"
+LABEL_WRITE_PARTIAL = "write failed after the run directory was made; nothing was removed"
 
 
 class Abort(Exception):
@@ -435,8 +454,12 @@ def run(run_id: str, *, ports: Mapping[str, int], fetch: Fetch,
         write: Callable[[RunRecord], None], root: Path = eg.REPO_ROOT,
         environ: Mapping[str, str] | None = None,
         install_guard: Callable[[Iterable[int]], None] = eg.install_client,
-        blocked_count: Callable[[], int] = eg.blocked_count) -> int:
-    """One compare run, in the order of the module docstring. Returns the exit code."""
+        blocked_count: Callable[[], int] = eg.blocked_count,
+        preflight: Callable[[str], None] | None = None) -> int:
+    """One compare run, in the order of the module docstring. Returns the exit code.
+
+    preflight is accepted and not yet called: round 2 stub. The round 2 logic calls it
+    straight after the run-id check (rulings 14a and 2c)."""
     try:
         eg.refuse_if_keys_reachable(root, environ)
         check_run_id(run_id)
@@ -451,3 +474,114 @@ def run(run_id: str, *, ports: Mapping[str, int], fetch: Fetch,
         return EXIT_ABORT
     write(record)  # round 2 settles writer failures, with ruling 14a
     return record.verdict
+
+
+# --- round 2: the writers and the CLI (stubs) ------------------------------------------
+
+class WritePartial(Exception):
+    """A write that failed after the run directory was made: exit EXIT_PARTIAL, nothing
+    removed. The message is LABEL_WRITE_PARTIAL alone."""
+
+
+def _write_new(path: Path, text: str) -> None:
+    """Write text as UTF-8 to a file that must not exist (mode "x")."""
+    raise NotImplementedError
+
+
+def load_dev_ids(path: Path) -> frozenset[str]:
+    """The dev suite's query_ids, read in-process as endpoint_startup.check_query_rows reads
+    them: UTF-8 JSON, a dict whose query_ids is a list of str. Abort(LABEL_DEV_SUITE)
+    otherwise, naming no path."""
+    raise NotImplementedError
+
+
+def check_dev_ids(record: RunRecord, dev_ids: frozenset[str]) -> None:
+    """The 2026-09-28 rule: every query id the transcript would print (the rows, the control
+    query and the selected ids) is in the dev suite, checked before anything is printed.
+    Abort(LABEL_NOT_DEV) otherwise."""
+    raise NotImplementedError
+
+
+def render_transcript(record: RunRecord) -> str:
+    """transcript.md from the field whitelist (spec §6 and the 2026-12-08 rulings), in this
+    order and form:
+
+    # Endpoint transcript
+    ## Run: "- run id: R", "- n: N", "- verdict: pass|fail", "- exit code: 0|1"
+    ## Versions: "- host code_commit: C", "- container code_commit: C",
+      "- host base_image_digest: D|null", "- container base_image_digest: D|null",
+      "- versions differ: a, b|none", "- versions null: a, b|none"
+    ## Startup report: "| label | host sha256 | container sha256 | match|mismatch |" per
+      artefact and record label; "- corpus host: checked N, missing N, mismatched N, extra N,
+      digest H" and the same for container; "- rows host: rows N, dev ids N, matched N,
+      missing N, extra N" and container; "- report differences: names|none";
+      "- startup differences: names|none"; names outside REPORT_FIELD_NAMES counted as
+      "other fields: N" (ruling 1a)
+    ## Selection: "- selection: considered N, selected N, excluded N" and
+      "- excluded <condition>: N" per condition
+    ## Comparisons: "| query id | system | k | match|mismatch | host len | container len |
+      host sha256 | container sha256 |", or "| q | s | k | refused (sides) | - | - | - | - |"
+    ## Score reports: "| system | k | n | max abs diff | above threshold | p50 | p95 | p99 |",
+      or "not computed" for a key with no pairs
+    ## Negative controls: "- control query: Q, k 10", then "| name | match|mismatch | host len |
+      container len | host sha256 | container sha256 |" per control, or "- controls: not run"
+    ## Network guard: "- guard blocked: compare N, host N, container N"
+
+    Never a document id, query text, path or score list. A label outside the known sets, or
+    a sha256, commit, digest or version name of the wrong form, raises Abort(LABEL_WHITELIST)
+    (ruling 5a)."""
+    raise NotImplementedError
+
+
+def render_manifest(record: RunRecord) -> str:
+    """manifest.json: {"host": record, "container": record}, each the side's /versions record
+    with exactly endpoint_versions.FIELDS as keys. Any other key raises
+    Abort(LABEL_WHITELIST)."""
+    raise NotImplementedError
+
+
+class TranscriptWriter:
+    """Writes docs/endpoint/<run-id>/transcript.md and manifest.json, never overwriting.
+
+    check(run_id) is run()'s preflight (rulings 14a and 2c). __call__ renders both documents
+    in memory and runs check_dev_ids against the dev suite check loaded, all before anything
+    is created. It then creates the run directory exclusively (Abort(LABEL_RUN_EXISTS) if it
+    appeared since the check) and writes transcript.md, then manifest.json, each with mode
+    "x". A failure after the directory exists raises WritePartial."""
+
+    def __init__(self, out_root: Path, config_path: Path) -> None:
+        raise NotImplementedError
+
+    def check(self, run_id: str) -> None:
+        """Abort(LABEL_RUN_EXISTS) when out_root/run_id already exists. Then load the dev suite
+        through the host config's dev_suite label with load_dev_ids, keeping the ids for
+        __call__; Abort(LABEL_DEV_SUITE) when the config or the suite cannot be read. Creates
+        nothing and makes no request."""
+        raise NotImplementedError
+
+    def __call__(self, record: RunRecord) -> None:
+        """Uses the ids check loaded, or loads them the same way when check was not called.
+        The id-membership check (check_dev_ids) runs here, before anything is created."""
+        raise NotImplementedError
+
+
+def parse_args(argv: Sequence[str]) -> tuple[str, dict[str, int]]:
+    """--run-id, --host-port and --container-port, all required. A port that is not a
+    decimal integer raises Abort(LABEL_PORTS); check_ports does the rest in run()."""
+    raise NotImplementedError
+
+
+def main(argv: Sequence[str] | None = None, *, environ: Mapping[str, str] | None = None,
+         root: Path = eg.REPO_ROOT, fetch: Fetch | None = None, select=None,
+         install_guard: Callable[[Iterable[int]], None] = eg.install_client,
+         blocked_count: Callable[[], int] = eg.blocked_count) -> int:
+    """The CLI. The provider-key refusal first, then the arguments, then ENDPOINT_CONFIG
+    through endpoint_app.config_path (ruling 6a). It builds a TranscriptWriter over
+    root/docs/endpoint and, unless given, an HttpFetch for the two ports and a select over
+    host_selection_inputs. Then it calls run() with the writer as both write and preflight,
+    closing an HttpFetch it made. fetch and select are for tests."""
+    raise NotImplementedError
+
+
+if __name__ == "__main__":
+    sys.exit(main())

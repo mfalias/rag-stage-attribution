@@ -1,0 +1,356 @@
+"""Step 8, round 2: the compare program's writers and CLI (tests 110 to 126, with 110a, 116a,
+116b and 122a).
+
+The field whitelist, the dev-suite check before printing, never-overwrite, the manifest
+shape, the CLI, and one end-to-end run through two FastAPI TestClient apps.
+
+Synthetic fixtures only, with placeholder tokens (alpha, bravo, kilo): no real document id,
+query id, query text, path, key or endpoint. Every dev suite, config, transcript and
+manifest here is a fixture under tmp_path. The round 1 fixtures are reused from
+test_endpoint_run.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
+TESTS = Path(__file__).resolve().parent
+SCRIPTS = TESTS.parent / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+sys.path.insert(0, str(TESTS))
+import endpoint_app as ea  # noqa: E402
+import endpoint_compare as ec  # noqa: E402
+import endpoint_guard as eg  # noqa: E402
+import endpoint_ranking as erk  # noqa: E402
+import endpoint_run as erun  # noqa: E402
+import endpoint_startup as es  # noqa: E402
+import endpoint_versions as ev  # noqa: E402
+import test_endpoint_run as r1  # noqa: E402  (fixtures only; its tests stay in its own module)
+
+FIXTURE_VALUE = "fixture-not-a-key"
+ARGV = ["--run-id", r1.RUN_ID, "--host-port", "18001", "--container-port", "18002"]
+
+
+def _record(tmp_path, **kwargs):
+    """A RunRecord from a round 1 run over the in-memory sides."""
+    code, _, written, _ = r1._run(tmp_path, **kwargs)
+    return code, written[0]
+
+
+def _dev_suite(tmp_path, ids=tuple(r1.TEXTS)):
+    path = tmp_path / "dev-suite.json"
+    path.write_text(json.dumps({"query_ids": list(ids)}), encoding="utf-8")
+    return path
+
+
+def _config(tmp_path, dev_suite):
+    """A host config with every endpoint_startup.CONFIG_LABELS label; only dev_suite is read."""
+    data = {label: str(tmp_path / f"unused-{label}") for label in es.CONFIG_LABELS}
+    data["dev_suite"] = str(dev_suite)
+    path = tmp_path / "host-config.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def _run_writing(tmp_path, writer, **kwargs):
+    fake = r1.FakeSides(hook=kwargs.pop("hook", None))
+    code = erun.run(r1.RUN_ID, ports=r1.PORTS, fetch=fake, select=r1._select(), write=writer,
+                    root=tmp_path, environ={}, install_guard=lambda p: None,
+                    blocked_count=lambda: 0, preflight=writer.check)
+    return code, fake
+
+
+# --- the field whitelist ---------------------------------------------------------------
+
+def test_110_the_transcript_holds_every_ruled_field(tmp_path):
+    code, record = _record(tmp_path)
+    text = erun.render_transcript(record)
+    top5 = ec.ids_sha256(r1.DOCS[:5])
+    for line in [
+        f"- run id: {r1.RUN_ID}", "- n: 2", "- verdict: pass", "- exit code: 0",
+        f"- host code_commit: {r1.COMMIT}", f"- container code_commit: {r1.COMMIT}",
+        "- host base_image_digest: null", f"- container base_image_digest: {r1.DIGEST}",
+        "- versions differ: none", "- versions null: none",
+        f"| dev_queries | {r1.SHA_A} | {r1.SHA_A} | match |",
+        f"| dev_suite | {r1.SHA_C} | {r1.SHA_C} | match |",
+        f"- corpus host: checked 12, missing 0, mismatched 0, extra 0, digest {r1.SHA_A}",
+        "- rows container: rows 3, dev ids 3, matched 3, missing 0, extra 0",
+        "- report differences: none", "- startup differences: none",
+        "- selection: considered 3, selected 2, excluded 1", "- excluded same_top_k: 1",
+        f"| q-alpha | bm25 | 5 | match | 5 | 5 | {top5} | {top5} |",
+        "| bm25 | 10 | 20 |", "- control query: q-alpha, k 10",
+        "| bm25_vs_dense | mismatch |", "| swapped_ranks | mismatch |",
+        "- guard blocked: compare 0, host 0, container 0",
+    ]:
+        assert line in text
+    assert code == erun.EXIT_PASS
+
+
+def test_110a_the_known_label_sets_equal_endpoint_startups():
+    assert erun.KNOWN_RECORD_LABELS == frozenset(es.RECORD_LABELS)
+    assert erun.KNOWN_ARTEFACT_LABELS == (
+        frozenset(a for a, _, _ in es.ARTEFACT_SOURCES) | es.NO_OUTCOME_LABELS
+        | {"window_store_manifest"})
+
+
+def test_111_the_transcript_carries_no_document_id_query_text_path_or_score_list(tmp_path):
+    _, record = _record(tmp_path)
+    text = erun.render_transcript(record)
+    for token in [*r1.DOCS, *r1.TEXTS.values(), str(tmp_path), "12.0", "11.0", "0.9"]:
+        assert token not in text
+
+
+@pytest.mark.parametrize("field", ["artefacts", "records"])
+def test_112_a_label_outside_the_known_sets_aborts_before_anything_is_written(tmp_path, field):
+    report = r1._report(**{field: {**r1._report()[field], "kilo_label": r1.SHA_A}})
+    _, record = _record(tmp_path, reports={"host": report, "container": report})
+    with pytest.raises(erun.Abort) as exc:
+        erun.render_transcript(record)
+    assert str(exc.value) == erun.LABEL_WHITELIST
+
+
+@pytest.mark.parametrize("field, value", [
+    ("artefacts", {"dev_queries": "kilo", "document_matrix": r1.SHA_B}),
+    ("corpus", {"checked": 12, "missing": 0, "mismatched": 0, "extra": 0, "digest": "kilo"})])
+def test_113_a_hash_of_the_wrong_form_aborts_before_anything_is_written(tmp_path, field, value):
+    report = r1._report(**{field: value})
+    _, record = _record(tmp_path, reports={"host": report, "container": report})
+    with pytest.raises(erun.Abort) as exc:
+        erun.render_transcript(record)
+    assert str(exc.value) == erun.LABEL_WHITELIST
+
+
+def test_114_report_and_startup_differences_are_listed_by_field_name(tmp_path):
+    rows = {"rows": 3, "dev_ids": 3, "matched": 2, "missing": 1, "extra": 0}
+    corpus = {"checked": 12, "missing": 0, "mismatched": 0, "extra": 1, "digest": r1.SHA_A}
+    _, record = _record(tmp_path, reports={"container": r1._report(rows=rows)},
+                        select=r1._select(startup=r1._startup(corpus=corpus)))
+    text = erun.render_transcript(record)
+    assert "- report differences: rows" in text
+    assert "- startup differences: corpus" in text
+    assert "- verdict: fail" in text and "- exit code: 1" in text
+
+
+# --- the dev-suite check (rulings 13a and 2c) -----------------------------------------
+
+@pytest.mark.parametrize("missing", ["q-alpha", "q-bravo"])
+def test_115_a_query_id_outside_the_dev_suite_aborts_before_anything_is_written(
+        tmp_path, missing):
+    _, record = _record(tmp_path)
+    with pytest.raises(erun.Abort) as exc:
+        erun.check_dev_ids(record, frozenset(r1.TEXTS) - {missing})
+    assert str(exc.value) == erun.LABEL_NOT_DEV
+    dev_suite = _dev_suite(tmp_path, ids=[q for q in r1.TEXTS if q != missing])
+    writer = erun.TranscriptWriter(tmp_path / "out", _config(tmp_path, dev_suite))
+    with pytest.raises(erun.Abort) as exc:
+        writer(record)
+    assert str(exc.value) == erun.LABEL_NOT_DEV
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("content", [None, "[]", '{"query_ids": [7]}'])
+def test_116_a_dev_suite_that_cannot_be_read_aborts_before_anything_is_written(
+        tmp_path, content):
+    _, record = _record(tmp_path)
+    dev_suite = tmp_path / "dev-suite.json"
+    if content is not None:
+        dev_suite.write_text(content, encoding="utf-8")
+    writer = erun.TranscriptWriter(tmp_path / "out", _config(tmp_path, dev_suite))
+    with pytest.raises(erun.Abort) as exc:
+        writer(record)
+    assert str(exc.value) == erun.LABEL_DEV_SUITE
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("content", [None, "[]", '{"query_ids": [7]}'])
+def test_116a_an_unreadable_dev_suite_aborts_at_the_start_before_any_request(
+        tmp_path, capsys, content):
+    # Ruling 2c: the preflight loads the dev suite, so a bad suite stops the run before /report.
+    dev_suite = tmp_path / "dev-suite.json"
+    if content is not None:
+        dev_suite.write_text(content, encoding="utf-8")
+    out = tmp_path / "out"
+    writer = erun.TranscriptWriter(out, _config(tmp_path, dev_suite))
+    code, fake = _run_writing(tmp_path, writer)
+    assert code == erun.EXIT_ABORT
+    assert fake.log == []
+    assert not out.exists()
+    assert erun.LABEL_DEV_SUITE in capsys.readouterr().err
+
+
+SUITES = [('{"query_ids": ["q-alpha", "q-bravo"]}', True), ("[]", False),
+          ('{"query_ids": [7]}', False), ('{"query_ids": "q-alpha"}', False), ("{}", False)]
+
+
+@pytest.mark.parametrize("content, valid", SUITES)
+def test_116b_load_dev_ids_accepts_exactly_the_shapes_endpoint_startup_accepts(
+        tmp_path, content, valid):
+    path = tmp_path / "dev-suite.json"
+    path.write_text(content, encoding="utf-8")
+    ids = ["q-alpha", "q-bravo"]
+    if valid:
+        assert erun.load_dev_ids(path) == frozenset(ids)
+        assert es.check_query_rows(ids, path).matched == 2
+    else:
+        with pytest.raises(erun.Abort) as exc:
+            erun.load_dev_ids(path)
+        assert str(exc.value) == erun.LABEL_DEV_SUITE
+        with pytest.raises(es.StartupRefusal):
+            es.check_query_rows(ids, path)
+
+
+# --- never overwrite (ruling 14a) and writer failure (ruling 4b) ----------------------
+
+def test_117_an_existing_run_directory_aborts_at_the_start_before_any_request(tmp_path, capsys):
+    out = tmp_path / "out"
+    (out / r1.RUN_ID).mkdir(parents=True)
+    writer = erun.TranscriptWriter(out, _config(tmp_path, _dev_suite(tmp_path)))
+    code, fake = _run_writing(tmp_path, writer)
+    assert code == erun.EXIT_ABORT
+    assert fake.log == []
+    assert list((out / r1.RUN_ID).iterdir()) == []
+    assert erun.LABEL_RUN_EXISTS in capsys.readouterr().err
+
+
+def test_118_the_writer_never_writes_into_a_directory_that_already_exists(tmp_path):
+    _, record = _record(tmp_path)
+    out = tmp_path / "out"
+    (out / r1.RUN_ID).mkdir(parents=True)
+    (out / r1.RUN_ID / "kilo.txt").write_text("fixture", encoding="utf-8")
+    writer = erun.TranscriptWriter(out, _config(tmp_path, _dev_suite(tmp_path)))
+    with pytest.raises(erun.Abort) as exc:
+        writer(record)
+    assert str(exc.value) == erun.LABEL_RUN_EXISTS
+    assert sorted(p.name for p in (out / r1.RUN_ID).iterdir()) == ["kilo.txt"]
+
+
+def test_119_a_failure_after_the_run_directory_is_made_exits_3_and_removes_nothing(
+        tmp_path, monkeypatch, capsys):
+    real = erun._write_new
+
+    def failing(path, text):
+        if path.name == erun.MANIFEST_NAME:
+            raise OSError("fixture failure doc-alpha")
+        real(path, text)
+
+    monkeypatch.setattr(erun, "_write_new", failing)
+    out = tmp_path / "out"
+    writer = erun.TranscriptWriter(out, _config(tmp_path, _dev_suite(tmp_path)))
+    code, _ = _run_writing(tmp_path, writer)
+    err = capsys.readouterr().err
+    assert code == erun.EXIT_PARTIAL
+    assert sorted(p.name for p in (out / r1.RUN_ID).iterdir()) == [erun.TRANSCRIPT_NAME]
+    assert erun.LABEL_WRITE_PARTIAL in err
+    assert "doc-alpha" not in err and "Traceback" not in err
+
+
+# --- the manifest ---------------------------------------------------------------------
+
+def test_120_the_manifest_is_the_two_version_records_and_nothing_else(tmp_path):
+    _, record = _record(tmp_path)
+    manifest = json.loads(erun.render_manifest(record))
+    assert set(manifest) == {"host", "container"}
+    assert manifest["host"] == r1._versions()
+    assert manifest["container"] == r1._versions(base_image_digest=r1.DIGEST)
+    assert all(set(manifest[side]) == set(ev.FIELDS) for side in manifest)
+
+
+def test_121_a_version_record_with_a_key_outside_the_fields_aborts_before_writing(tmp_path):
+    container = {**r1._versions(base_image_digest=r1.DIGEST), "kilo": "fixture"}
+    _, record = _record(tmp_path, versions={"container": container})
+    with pytest.raises(erun.Abort) as exc:
+        erun.render_manifest(record)
+    assert str(exc.value) == erun.LABEL_WHITELIST
+
+
+# --- the CLI --------------------------------------------------------------------------
+
+@pytest.mark.parametrize("bad", ["abc", "8000.0", "", "0x1f"])
+def test_122_a_port_that_is_not_a_decimal_integer_aborts_under_the_ports_label(bad):
+    with pytest.raises(erun.Abort) as exc:
+        erun.parse_args(["--run-id", r1.RUN_ID, "--host-port", bad, "--container-port", "18002"])
+    assert str(exc.value) == erun.LABEL_PORTS
+
+
+def test_122a_parse_args_returns_the_run_id_and_both_ports():
+    assert erun.parse_args(ARGV) == (r1.RUN_ID, {"host": 18001, "container": 18002})
+
+
+@pytest.mark.parametrize("environ, label", [
+    ({}, ea.LABEL_CONFIG_UNSET),
+    ({"ENDPOINT_CONFIG": "relative/host-config.json"}, ea.LABEL_CONFIG_RELATIVE)])
+def test_123_endpoint_config_unset_or_relative_aborts_before_any_request(
+        tmp_path, capsys, environ, label):
+    fake = r1.FakeSides()
+    code = erun.main(ARGV, environ=environ, root=tmp_path, fetch=fake, select=r1._select(),
+                     install_guard=lambda p: None, blocked_count=lambda: 0)
+    assert code == erun.EXIT_ABORT
+    assert fake.log == []
+    assert label in capsys.readouterr().err
+    assert not (tmp_path / "docs").exists()
+
+
+@pytest.mark.parametrize("refuse, expected", [(False, 0), (True, 1)])
+def test_124_main_writes_both_files_under_docs_endpoint_and_returns_the_verdict(
+        tmp_path, refuse, expected):
+    config = _config(tmp_path, _dev_suite(tmp_path))
+    hook = (r1._on("container", "/rank", answer=(400, {"error": "unknown query id"}),
+                   query="q-bravo", system="dense") if refuse else None)
+    code = erun.main(ARGV, environ={"ENDPOINT_CONFIG": str(config)}, root=tmp_path,
+                     fetch=r1.FakeSides(hook=hook), select=r1._select(),
+                     install_guard=lambda p: None, blocked_count=lambda: 0)
+    run_dir = tmp_path / "docs" / "endpoint" / r1.RUN_ID
+    assert code == expected
+    assert sorted(p.name for p in run_dir.iterdir()) == [erun.MANIFEST_NAME, erun.TRANSCRIPT_NAME]
+
+
+def test_125_main_refuses_a_reachable_key_before_reading_its_arguments(tmp_path, capsys):
+    code = erun.main(["--kilo"], environ={"OPENAI_API_KEY": FIXTURE_VALUE}, root=tmp_path)
+    err = capsys.readouterr().err
+    assert code == erun.EXIT_ABORT
+    assert eg.LABEL_KEY_REACHABLE in err
+    assert "usage" not in err and FIXTURE_VALUE not in err
+
+
+# --- end to end -----------------------------------------------------------------------
+
+def test_126_end_to_end_through_two_testclient_apps(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("CODE_COMMIT", r1.COMMIT)
+    monkeypatch.delenv("BASE_IMAGE_DIGEST", raising=False)
+    monkeypatch.setattr(eg, "blocked_count", lambda: 0)
+    monkeypatch.setattr(erk, "bm25_ranking", lambda text, ids: r1._bm25())
+    monkeypatch.setattr(erk, "dense_ranking",
+                        lambda adapter, qid, ids: r1.RANKINGS[qid]["dense"])
+    served = ea.Served(doc_ids=list(r1.DOCS), dev_texts=dict(r1.TEXTS),
+                       adapter=types.SimpleNamespace(query_ids=list(r1.TEXTS)),
+                       report=r1._startup())
+    clients = {side: TestClient(ea.build_app(served)) for side in erun.SIDES}
+
+    def fetch(side, method, path, body=None):
+        response = clients[side].request(method, path, json=body)
+        try:
+            parsed = response.json()
+        except ValueError:
+            parsed = None
+        return response.status_code, parsed
+
+    config = _config(tmp_path, _dev_suite(tmp_path))
+    code = erun.main(ARGV, environ={"ENDPOINT_CONFIG": str(config)}, root=tmp_path,
+                     fetch=fetch, select=r1._select(), install_guard=lambda p: None,
+                     blocked_count=lambda: 0)
+    run_dir = tmp_path / "docs" / "endpoint" / r1.RUN_ID
+    transcript = (run_dir / erun.TRANSCRIPT_NAME).read_text(encoding="utf-8")
+    manifest_text = (run_dir / erun.MANIFEST_NAME).read_text(encoding="utf-8")
+    manifest = json.loads(manifest_text)
+    assert code == erun.EXIT_PASS
+    assert "- verdict: pass" in transcript
+    assert manifest["host"] == manifest["container"] == clients["host"].get("/versions").json()
+    for token in [*r1.DOCS, *r1.TEXTS.values(), str(tmp_path)]:
+        assert token not in transcript and token not in manifest_text
