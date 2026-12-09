@@ -159,6 +159,8 @@ same count. Row order is bound by the query bound digest, not by the order of
 
 *Annotation, 2026-12-08, MF's ruling of 2026-12-08: the gap between check and load.* `endpoint_startup.run_startup_checks` returns labels, hashes and counts, not paths, and `scripts/endpoint_startup.py` is unchanged in build step 5. The entry point therefore reads the config a second time with `endpoint_startup.load_config` once the checks pass, and loads the corpus manifest, the dev queries, the two matrices and the stage 2 manifest from those paths. Each of those files is read twice, once by the checks and once by the load, and nothing re-verifies the bytes the second read returns. BM25 also reads the corpus tree on every request, after the checks. A file changed after its check would be served unchecked. The gap is accepted for step 5 and stated here, not closed.
 
+*Annotation, 2026-12-09, MF's ruling of 2026-12-08: the code commit gate.* The compare program aborts with exit code 2, writing nothing, when either side's `code_commit` is null or the two sides' values differ, so a pass cannot compare two different builds of the code. This is the one exception to "a difference is reported and does not refuse" above. Every other field of 6a and 19a is still reported only, through `endpoint_versions.compare_versions`. The host run sets `CODE_COMMIT`; the container's value comes from the build argument baked into the image.
+
 ## 4. The prediction
 
 For each transcript query, per system and per k, the prediction is the ordered list of
@@ -193,6 +195,8 @@ which goes wrong in its high tail, so it reports the upper percentiles instead.
 
 The two thresholds are Claude Code's proposal of 2026-12-03, ruled by MF. They do not
 come from any earlier entry. Changing them after a run needs a dated annotation here.
+
+*Annotation, 2026-12-08, MF's ruling of 2026-12-08: one score report per system and k.* The score report of §5.1 is computed once for each (system, k), over the host and container score pairs of every selected query at that k, so a difference confined to ranks 6 to 10 is not averaged into the top-5 figures. That gives four reports: BM25 at k 5 and 10, and dense at k 5 and 10. The thresholds and the nearest-rank percentiles are unchanged; `score_report` is called with one (system, k)'s pairs at a time.
 
 ### 5.2 Against a pass that proves nothing
 
