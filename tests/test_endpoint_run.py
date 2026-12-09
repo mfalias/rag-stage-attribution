@@ -1,5 +1,5 @@
-"""Step 8, round 1: the compare program (tests 78 to 109, with 91a, 93a, 99a, 99b, 103a,
-106a, 106b and 106c).
+"""Step 8, round 1: the compare program (tests 78 to 109, with 91a, 93a, 93b, 99a, 99b,
+99c, 101a, 103a, 103b, 104a, 105a, 106a, 106b and 106c).
 
 The client guard, the run-id rule, the /report cross-check, the code commit gate, selection
 to requests, the control choice, refusals, aborts and exit codes. The writers and the CLI
@@ -460,6 +460,14 @@ def test_93a_equal_commits_pass_and_other_version_differences_do_not_abort():
     assert erun.check_code_commit(_versions(), container) == COMMIT
 
 
+@pytest.mark.parametrize("value", ["D" * 40, "g" * 40, "d" * 39, "d" * 41, 7, ""])
+def test_93b_a_code_commit_that_is_not_40_lowercase_hex_counts_as_null(value):
+    # Ruling 1a: the same invalid value on both sides is still null, not a match.
+    with pytest.raises(erun.Abort) as exc:
+        erun.check_code_commit(_versions(code_commit=value), _versions(code_commit=value))
+    assert str(exc.value) == erun.LABEL_CODE_COMMIT_NULL
+
+
 # --- selection to requests, and the control choice ------------------------------------
 
 def test_94_one_request_per_selected_query_and_system_carrying_its_text_and_id():
@@ -564,6 +572,15 @@ def test_99b_a_well_formed_answer_parses_to_int_keyed_lists():
     assert parsed["scores"][5] == [12.0, 11.0, 10.0, 9.0, 8.0]
 
 
+def test_99c_a_list_longer_than_k_is_parsed_not_refused():
+    # Ruling 2b: compare_lists, not parse_rank, turns a list longer than k into a mismatch.
+    body = _rank_body(RANKINGS["q-alpha"]["bm25"])
+    body["ids"]["5"], body["scores"]["5"] = body["ids"]["10"][:6], body["scores"]["10"][:6]
+    parsed = erun.parse_rank(200, body)
+    assert parsed is not None
+    assert parsed["ids"][5] == DOCS[:6]
+
+
 def test_100_one_score_report_per_system_and_k_keeps_ranks_6_to_10_out_of_top_5(tmp_path):
     def hook(side, method, path, body):
         if side == "container" and path == "/rank" and body["system"] == "bm25":
@@ -614,6 +631,7 @@ ABORTS = [  # (name, kwargs, label, whether /rank calls may already have been ma
      erun.LABEL_CODE_COMMIT_DIFFER, False),
     ("selection_refused", dict(select=_refused_select), erun.LABEL_SELECTION, False),
     ("zero_selected", dict(select=_select(SAME_TOP_K)), erun.LABEL_NO_SELECTED, False),
+    ("no_queries_considered", dict(select=_select({})), erun.LABEL_SELECTION, False),
     ("timeout_during_rank", dict(hook=lambda: _on("container", "/rank", nth=4)),
      erun.LABEL_SIDE_DOWN, True),
     ("down_after_run", dict(hook=lambda: _on("host", "/report", nth=2)),
@@ -635,6 +653,36 @@ def test_101_every_abort_exits_2_writes_nothing_and_prints_its_label(
     assert label in capsys.readouterr().err
     if not ranked:
         assert all(path != "/rank" for _, _, path, _ in fake.log)
+
+
+class _FixtureFailure(Exception):
+    """An exception no step of run() expects."""
+
+
+UNEXPECTED = [("exception_at_versions", "host", "/versions", _FixtureFailure),
+              ("system_exit_at_rank", "container", "/rank", SystemExit)]
+
+
+@pytest.mark.parametrize("name, side, path, error", UNEXPECTED, ids=[u[0] for u in UNEXPECTED])
+def test_101a_an_unexpected_exception_exits_2_printing_the_label_and_type_name_only(
+        tmp_path, capsys, name, side, path, error):
+    # Ruling 3c: stderr gets LABEL_INTERNAL and the type name, never the message or a traceback.
+    message = "fixture message doc-alpha q-alpha"
+
+    def hook(s, method, p, body):
+        if s == side and p == path:
+            raise error(message)
+        return None
+
+    code, _, written, _ = _run(tmp_path, hook=hook)
+    out = capsys.readouterr()
+    assert code == erun.EXIT_ABORT
+    assert written == []
+    assert list(tmp_path.iterdir()) == []
+    assert erun.LABEL_INTERNAL in out.err
+    assert error.__name__ in out.err
+    for text in (message, "doc-alpha", "q-alpha", "Traceback"):
+        assert text not in out.out + out.err
 
 
 @pytest.mark.parametrize("where", ["environ", "env_file"])
@@ -678,6 +726,25 @@ def test_103a_a_refused_control_list_leaves_the_controls_unrun_and_fails(tmp_pat
     assert written[0].controls is None
 
 
+def _short_at_10(ranking):
+    body = _rank_body(ranking)
+    body["ids"]["10"].pop()
+    body["scores"]["10"].pop()
+    return body
+
+
+@pytest.mark.parametrize("side, system", [("host", "bm25"), ("container", "dense")])
+def test_103b_a_control_list_shorter_than_10_leaves_the_controls_unrun_and_fails(
+        tmp_path, side, system):
+    # Ruling 5a: answered 200 but too short to run the controls, as for a refused list.
+    hook = _on(side, "/rank", answer=(200, _short_at_10(RANKINGS["q-alpha"][system])),
+               query="q-alpha", system=system)
+    code, _, written, _ = _run(tmp_path, hook=hook)
+    assert code == erun.EXIT_FAIL
+    assert written[0].controls is None
+    assert all(r.result is not None for r in written[0].rows)
+
+
 def test_104_a_clean_run_passes_with_exit_0_and_calls_the_writer_once(tmp_path):
     code, fake, written, guard_calls = _run(tmp_path)
     assert code == erun.EXIT_PASS
@@ -699,6 +766,19 @@ def test_104_a_clean_run_passes_with_exit_0_and_calls_the_writer_once(tmp_path):
     assert {side for side, _, _, _ in fake.log[-2:]} == set(erun.SIDES)
 
 
+def test_104a_the_record_holds_both_report_fetches_before_and_after(tmp_path):
+    # Ruling 4a: reports = {"before": {host, container}, "after": {host, container}}.
+    hook = _on("container", "/report", nth=2, answer=(200, _report(guard_blocked=3)))
+    code, _, written, _ = _run(tmp_path, hook=hook)
+    reports = written[0].reports
+    assert set(reports) == {"before", "after"}
+    assert all(set(reports[when]) == set(erun.SIDES) for when in reports)
+    assert reports["before"]["host"] == reports["after"]["host"] == _report()
+    assert reports["before"]["container"]["guard_blocked"] == 0
+    assert reports["after"]["container"]["guard_blocked"] == 3
+    assert code == erun.EXIT_FAIL
+
+
 def test_105_one_mismatched_list_fails_the_run_with_exit_1(tmp_path):
     body = _rank_body(RANKINGS["q-bravo"]["bm25"])
     ids = body["ids"]["10"]
@@ -708,6 +788,19 @@ def test_105_one_mismatched_list_fails_the_run_with_exit_1(tmp_path):
     assert code == erun.EXIT_FAIL
     assert [(r.query_id, r.system, r.k) for r in written[0].rows if not r.result.match] == [
         ("q-bravo", "bm25", 10)]
+
+
+def test_105a_a_list_longer_than_k_gives_a_mismatched_row_and_exit_1(tmp_path):
+    # Ruling 2b: parsed, not refused, and compare_lists makes it a mismatch.
+    body = _rank_body(RANKINGS["q-bravo"]["bm25"])
+    body["ids"]["5"], body["scores"]["5"] = body["ids"]["10"][:6], body["scores"]["10"][:6]
+    hook = _on("container", "/rank", answer=(200, body), query="q-bravo", system="bm25")
+    code, _, written, _ = _run(tmp_path, hook=hook)
+    rows = written[0].rows
+    assert code == erun.EXIT_FAIL
+    assert all(r.result is not None for r in rows)
+    assert [(r.query_id, r.system, r.k, r.result.container_len)
+            for r in rows if not r.result.match] == [("q-bravo", "bm25", 5, 6)]
 
 
 def test_106_a_report_field_that_differs_fails_the_run_with_exit_1(tmp_path):
