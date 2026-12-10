@@ -1,6 +1,6 @@
 """Build step 10: the generation client and its guard (endpoint spec §10).
 
-Tests 1 to 42, with 6b, 10b, 10c, 12b, 12c, 23b, 38a to 38n, and 43a to 43e, against
+Tests 1 to 42, with 3b, 4b, 6b, 10b, 10c, 12b, 12c, 23b, 38a to 38n, and 43a to 43e, against
 scripts/endpoint_generate.py and endpoint_guard.install_generation_client. Synthetic
 fixtures only, with neutral tokens. FakeClient makes the calls generate.py makes:
 messages.count_tokens(model=, system=, messages=, thinking=) returning an object with
@@ -271,6 +271,18 @@ def test_03_a_base_url_refuses(world, capsys):
     assert world.factories == []
 
 
+@pytest.mark.parametrize("name", ["ANTHROPIC_CUSTOM_HEADERS", "ANTHROPIC_LOG"])
+def test_03b_an_sdk_variable_that_changes_a_request_refuses(world, capsys, name):
+    label = {"ANTHROPIC_CUSTOM_HEADERS": egen.LABEL_CUSTOM_HEADERS_SET,
+             "ANTHROPIC_LOG": egen.LABEL_LOG_SET}[name]
+    world.environ[name] = {"ANTHROPIC_CUSTOM_HEADERS": "x-kilo: alpha",
+                           "ANTHROPIC_LOG": "debug"}[name]
+    assert _run(world) == 2
+    assert label in _output(capsys)
+    assert world.factories == [] and world.events == []
+    assert _nothing_written(world)
+
+
 @pytest.mark.parametrize("case", ["unset", "relative", "missing_key"])
 def test_04_a_bad_config_refuses_under_its_label(world, capsys, case):
     if case == "unset":
@@ -286,6 +298,19 @@ def test_04_a_bad_config_refuses_under_its_label(world, capsys, case):
         label = egen.LABEL_CONFIG_KEY
     assert _run(world) == 2
     assert label in _output(capsys)
+    assert world.factories == [] and world.events == []
+
+
+@pytest.mark.parametrize("case", ["missing_file", "not_json"])
+def test_04b_a_config_that_cannot_be_read_refuses(world, capsys, case):
+    if case == "missing_file":
+        world.environ[egen.CONFIG_ENV] = str(world.tmp / "no-such-config.json")
+    else:
+        world.config.write_text("{kilo", encoding="utf-8")
+    assert _run(world) == 2
+    out = _output(capsys)
+    assert egen.LABEL_CONFIG_UNREADABLE in out
+    assert str(world.tmp) not in out
     assert world.factories == [] and world.events == []
 
 
@@ -858,7 +883,8 @@ def test_40_stdout_carries_no_id_query_text_or_answer_text(world, capsys):
 
 def test_41_importing_the_client_loads_no_provider_sdk_and_reads_no_key_or_config():
     watched = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
-               "ENDPOINT_GENERATE_CONFIG", "VOYAGE_API_KEY", "OPENAI_API_KEY"]
+               "ANTHROPIC_CUSTOM_HEADERS", "ANTHROPIC_LOG", "ENDPOINT_GENERATE_CONFIG",
+               "VOYAGE_API_KEY", "OPENAI_API_KEY"]
     code = "\n".join([
         "import json, os, sys",
         "sys.path.insert(0, sys.argv[1])",
