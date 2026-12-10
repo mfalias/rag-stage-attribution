@@ -309,6 +309,8 @@ The client refuses at the first failure, with nothing written, exit 2 (§10.8):
 
 With `--estimate-only`, it then runs `generate.estimate_pass`, prints the estimate, the ceiling and the verdict, writes no record, and stops. Otherwise it runs `generate.generate_pass` and writes the record.
 
+*Annotation, 2026-12-10, MF's rulings of 2026-12-10 on the logic plan (3a, widened, and 7b): further refusals at steps 1 and 2.* Step 1 also refuses, with nothing written and exit 2, when `ANTHROPIC_CUSTOM_HEADERS` or `ANTHROPIC_LOG` is set. The SDK reads the first even when `api_key=` and `base_url=` are passed, and merges it into every request's headers; it reads the second when it is imported, and at `debug` or `info` it logs requests to stderr. Step 1 runs before `anthropic` is imported, so on a run refused for `ANTHROPIC_LOG` the SDK sets up no logging. Step 2 also refuses when the config file cannot be read or is not valid JSON. The text above is not edited.
+
 ### 10.4 Spend
 
 Unchanged from `scripts/generate.py` and attribution-spec §7.1:
@@ -328,6 +330,8 @@ The replay cache key covers the full request, window text included. A window cut
 A new `endpoint_guard` function, for the client's process only (plan 4a). It allows a connect, connect_ex or create_connection only to a literal loopback address, 127.0.0.1 or ::1, on the endpoint's port, and to the addresses getaddrinfo returned for the one provider host, on port 443. It allows getaddrinfo only for a literal loopback address and that host name. Every other attempt is blocked before it reaches the network and counted, and `blocked_count()` goes in the record. `install` and `install_client` are unchanged.
 
 *Annotation, 2026-12-10, MF's rulings of 2026-12-10 on the tests-stage draft (1c, then a) and on its follow-up (1b, 2a): create_connection by host name.* httpcore's sync connection (`httpcore/_sync/connection.py`, `_connect`) calls its backend's `connect_tcp` with `host` set to the connection origin's host, and the sync backend (`httpcore/_backends/sync.py`, `connect_tcp`) passes `(host, port)` to `socket.create_connection`. The endpoint's guard checks a create_connection target for a literal loopback address on the entry port before calling the original, so it would block a target given as a host name. The client's guard therefore lets a create_connection proceed when its target is the provider host on port 443, and blocks and counts every other target that is not a literal loopback address on the given port. The standard library's `create_connection`, in the `socket.py` of the Python the repo's `.venv` runs (3.13.9), resolves its target with the module's `getaddrinfo` and connects with the module's `socket` class, both of which the guard replaces, so the lookup and each connect still meet the rule above: only an address getaddrinfo returned for the provider host, on port 443, is connected. Tests 38i and 38j pin both cases. The text above is not edited.
+
+*Annotation, 2026-12-10, MF's rulings of 2026-12-10 on the logic plan (1a): the provider client's transport.* The provider client's transport is `httpx2.HTTPTransport` (`httpx2/_transports/default.py`), which opens connections through `httpcore2.ConnectionPool`, not through `httpcore`; the annotation above reasons from httpcore's files. httpcore2's sync connection (`httpcore2/_sync/connection.py`, `_connect`) calls its backend's `connect_tcp` with `host` set to the connection origin's host, and the sync backend (`httpcore2/_backends/sync.py`, `connect_tcp`) passes `(host, port)` to `socket.create_connection`, as httpcore's does. httpcore2 and httpx2 import `socket` only as a module and bind no socket function by name, so the guard's replacements are the functions called, and the annotation above holds for the provider client. The text above is not edited.
 
 ### 10.6 The record
 
@@ -362,12 +366,20 @@ Every refusal prints a fixed label, with a count where one applies, and never a 
 - "abort: a shown document does not match the corpus manifest"
 - "abort: a shown document is not valid UTF-8"
 
+*Annotation, 2026-12-10, MF's rulings of 2026-12-10 on the logic plan (3a, 7b): labels added.*
+
+- "abort: ANTHROPIC_CUSTOM_HEADERS is set"
+- "abort: ANTHROPIC_LOG is set"
+- "refusing to start: the generation config could not be read"
+
 ### 10.10 Known and left open
 
 - `endpoint_guard.PROVIDER_KEYS` does not name `ANTHROPIC_AUTH_TOKEN`, which `generate.py` treats as a key. This is recorded as known and left for task 11 (plan 6b). The client itself refuses when that variable is set (draft 4a).
 - The client does not import `scripts/answering_passages.py` (draft 10b). That module's `doc_text` reads `ROOT / "data" / "corpus"`, the live tree, from a module global at call time, and a missing file there raises `SystemExit` with a message naming the path. The client's `doc_text` (§10.12) reads the verified tree from config, with the same read semantics, and its missing-file refusal names no path and no id.
 - The gap between check and load (§3 annotation of 2026-12-08) carries over to the rankings the client receives. It does not apply to the shown documents' text, which is read once.
 - Not covered: any live run itself (its own go) and request logging (§8).
+
+*Annotation, 2026-12-10, MF's rulings of 2026-12-10 on the logic plan (5a, 8a) and on its follow-up (1b): spend that reaches no record, and the SDK's shadow warning.* `generate.generate_pass` returns its spend only when it returns. An exception other than `BudgetExceeded` (a provider error, `NetworkBlocked` mid-pass, or a replay-cache collision) escapes it, and the spend made before it reaches no record and no `recorded_spend()`. `generate.main` has the same gap, and `scripts/generate.py` is not changed (plan 2b). If the run directory cannot be created after `generate_pass` has returned, the client exits 3 under "abort: a write failed after the run directory was made", though no directory was made, because the spend is real and its record failed. When a profile, a config directory, the federation variables or an on-disk active config is present, the SDK logs a one-shot warning (`log.warning` on the `anthropic.lib.credentials._auth` logger) that names `ANTHROPIC_API_KEY` and says it takes precedence over the SDK's profile and federation auto-discovery; the warning carries no key, path or id, and the client neither refuses nor silences it. The text above is not edited.
 
 ### 10.11 The generation config
 
