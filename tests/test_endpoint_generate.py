@@ -1,6 +1,6 @@
 """Build step 10: the generation client and its guard (endpoint spec §10).
 
-Tests 1 to 42, with 3b, 4b, 6b, 10b, 10c, 12b, 12c, 23b, 38a to 38n, and 43a to 43e, against
+Tests 1 to 42, with 3b, 4b, 6b, 9b, 10b, 10c, 12b, 12c, 23b, 36b, 38a to 38n, and 43a to 43e, against
 scripts/endpoint_generate.py and endpoint_guard.install_generation_client. Synthetic
 fixtures only, with neutral tokens. FakeClient makes the calls generate.py makes:
 messages.count_tokens(model=, system=, messages=, thinking=) returning an object with
@@ -355,6 +355,23 @@ def test_09_a_selections_record_ranking_to_fewer_than_k_refuses(world, capsys):
     assert egen.LABEL_SELECTIONS_K in _output(capsys)
 
 
+@pytest.mark.parametrize("case", ["missing_file", "not_json", "missing_field"])
+def test_09b_a_selections_record_that_cannot_be_read_refuses(world, capsys, case):
+    if case == "missing_file":
+        world.selections.unlink()
+    elif case == "not_json":
+        world.selections.write_text("{kilo", encoding="utf-8")
+    else:
+        record = json.loads(world.selections.read_text(encoding="utf-8"))
+        del record["selections"][0]["doc_id"]
+        world.selections.write_text(json.dumps(record), encoding="utf-8")
+    assert _run(world) == 2
+    out = _output(capsys)
+    assert egen.LABEL_SELECTIONS_UNREADABLE in out
+    assert str(world.tmp) not in out
+    assert world.factories == [] and world.events == []
+
+
 # --- §10.3 steps 6 and 8: dev query texts and rankings ------------------------------------
 
 
@@ -689,6 +706,24 @@ def test_36_a_write_failure_after_the_directory_is_made_exits_3_and_removes_noth
     assert _run(world) == 3
     assert egen.LABEL_WRITE_FAILED in _output(capsys)
     assert (world.runs / RUN_ID).is_dir()
+
+
+@pytest.mark.parametrize("where", ["create", "rank"])
+def test_36b_an_unexpected_failure_prints_one_label_and_nothing_of_it(world, capsys, where):
+    token = "q-kilo-unexpected"
+
+    def failing(*args, **kwargs):
+        raise RuntimeError(f"a failure that names {token}")
+
+    if where == "create":
+        world.client.messages.create = failing
+    else:
+        world.endpoint.rank = failing
+    assert _run(world) == 2
+    out = _output(capsys)
+    assert egen.LABEL_UNEXPECTED in out
+    assert token not in out and "Traceback" not in out
+    assert _nothing_written(world)
 
 
 def test_37_the_guard_goes_in_before_the_endpoint_and_its_count_is_recorded(world):

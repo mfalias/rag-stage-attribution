@@ -60,6 +60,7 @@ LABEL_RUN_DIR_EXISTS = "abort: the run directory exists"
 LABEL_NOT_FROZEN = "abort: the frozen prompt check refused"
 LABEL_SELECTIONS_SYSTEM = "abort: the selections record is for another system"
 LABEL_SELECTIONS_K = "abort: the selections record ranks to fewer than k"
+LABEL_SELECTIONS_UNREADABLE = "abort: the selections record could not be read"
 LABEL_STEP_RECORD = "abort: the dev-queries step record did not complete or holds no sha256"
 LABEL_DEV_SHAPE = "abort: the dev query file is not in the expected shape"
 LABEL_DEV_DUPLICATES = "abort: the dev query file repeats query ids"  # ": <count>" appended
@@ -68,6 +69,7 @@ LABEL_PREFLIGHT_REFUSED = "abort: the preflight refused the run"
 LABEL_WRITE_FAILED = "abort: a write failed after the run directory was made"
 LABEL_SIDE_DOWN = "abort: a request did not complete (connection error or timeout)"  # endpoint_run, copied
 LABEL_VERSIONS = "abort: GET /versions did not answer 200"  # endpoint_run, copied
+LABEL_UNEXPECTED = "abort: the run failed unexpectedly; any spend before the failure is not recorded"
 # Results.
 LABEL_DEV_HASH_MATCH = "dev query texts: hash match"
 LABEL_ESTIMATE_PASS = "estimate only: preflight pass"
