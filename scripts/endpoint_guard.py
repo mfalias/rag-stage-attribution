@@ -239,3 +239,25 @@ def install_client(ports: Iterable[int]) -> None:
     _socket.socket = GuardedSocket
     _socket.create_connection = guarded_create_connection
     _socket.getaddrinfo = guarded_getaddrinfo
+
+
+LABEL_PROVIDER_HOST_INVALID = "refusing to start: the provider host is not a host name"
+
+
+def install_generation_client(ports: Iterable[int], provider_host: str) -> None:
+    """Install the guard for the generation client's process (endpoint spec §10.5).
+
+    Plan ruling 4a, and the §10.5 annotation of 2026-12-10. Allows a connect or connect_ex
+    only to a literal loopback address, 127.0.0.1 or ::1, on one of ports, and to an address
+    getaddrinfo returned for provider_host, on port 443; getaddrinfo only for a literal
+    loopback address and provider_host. A create_connection proceeds when its target is a
+    literal loopback address on one of ports, or provider_host on port 443, and its own
+    lookup and connects then meet the rules above. Every other attempt is blocked before it
+    reaches the network and counted in blocked_count(). Refuses under LABEL_PORT_INVALID as
+    install_client does, and under LABEL_PROVIDER_HOST_INVALID when provider_host is empty,
+    a literal IP or localhost. uninstall() restores the originals. install() and
+    install_client() are unchanged.
+
+    STUB for build step 10's tests stage.
+    """
+    raise NotImplementedError
