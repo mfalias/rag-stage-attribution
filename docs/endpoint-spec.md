@@ -47,6 +47,8 @@ a container.
 
 *Annotation, 2026-12-05, MF's ruling of 2026-12-05: generation until the addendum.* Until the generation addendum is written, the endpoint's entry point refuses to start when a provider key is reachable, and the keyed generation path described here and in §3 is not built in build step 5. The addendum settles how a keyed generation run starts.
 
+*Annotation, 2026-12-10, MF's plan ruling 1b of 2026-12-10: generation, after the addendum.* §10 is the generation addendum. In this section, "the endpoint's generation path" and "Generation serves the text" mean a separate keyed client, `scripts/endpoint_generate.py`, which takes rankings from the keyless endpoint and generates through `scripts/generate.py`'s functions. The endpoint has no generation route. Its entry point keeps refusing to start when a provider key is reachable, now with no end date rather than until the addendum. The annotation above is not edited.
+
 ## 3. Image, mounts, keys and startup
 
 - **The image** holds code and the dependencies of `requirements.txt` only, installed
@@ -221,6 +223,8 @@ container's environment. **The transcript does not cover the generation path.**
 
 *Annotation, 2026-12-05, MF's rulings of 2026-12-04 and 2026-12-05: the endpoint's network guard.* The endpoint installs its own network guard in its entry point, before FastAPI and uvicorn are imported. `scripts/score_retrieval.py` is unchanged, and the endpoint never imports it: its guard blocks every connection, and uvicorn cannot serve under it. The endpoint's guard allows a connect only to a literal loopback address, 127.0.0.1 or ::1, on the port given at the entry point, and allows getaddrinfo only for a literal loopback address and the literal bind address. A host name, localhost included, is refused. Every other connect, connect_ex, create_connection and getaddrinfo is blocked before it reaches the network and counted, and the count is printed in the transcript (§6). The container's port is published on the host's 127.0.0.1 only. Until the generation addendum is written, the entry point refuses to start when a provider key is reachable; the addendum must settle how a keyed generation run starts under this refusal and the guard.
 
+*Annotation, 2026-12-10, MF's plan rulings 1b and 4a of 2026-12-10: the key refusal and the guard, after the addendum.* §10 settles how a keyed generation run starts: in a separate client process under its own guard (§10.5), never in the endpoint's process. The endpoint's key refusal and its guard stay as the 2026-12-05 annotation describes them, with no end date, and test 15 is unchanged. The transcript stays keyless at $0 and still does not cover the generation path. The annotation above is not edited.
+
 ## 6. The transcript
 
 **Dev queries can retrieve holdout-only documents.** The vault's `decisions/portfolio.md`
@@ -275,3 +279,105 @@ Reserved. Specified for the plan's request-logging criterion before that build s
 - A holdout pass (attribution-spec §8).
 - **Changing `PLAN.md`.** The plan's Now #3 criterion wording gets a dated annotation at
   the plan refresh (task 12), not an edit.
+
+## 10. Addendum, 2026-12-10: generation
+
+*MF's rulings of 2026-12-10, in three rounds: on the build step 10 plan (1b to 11a, cited here as plan 1b and so on), on the addendum draft (1a, 2a, 3, 4a to 9a and 10b, cited as draft 2a and so on), and on the revised draft (1a to 6a, cited as revision 1a and so on).*
+
+### 10.1 What this amends
+
+§2's generation path is a separate keyed client, `scripts/endpoint_generate.py`, not a route of the endpoint (plan 1b, plan 3a). The endpoint is unchanged: it serves POST /rank, GET /report and GET /versions, refuses to start when a provider key is reachable, and runs under the guard of the §5.3 annotation of 2026-12-05. `scripts/endpoint_run.py` and `scripts/generate.py` are unchanged (plan 2b, plan 3a). Test 15 is unchanged.
+
+### 10.2 Two processes
+
+The endpoint runs keyless, on the host or in the container, published on 127.0.0.1 only. The client runs on the host, in its own process, and is the only process given a provider key, through its run-time environment. No key is in the image (§3), and the container never receives one. The client takes its rankings from either side, on the port it is given, and records which side through the endpoint's GET /versions (plan 7a).
+
+### 10.3 The order of a run
+
+The client refuses at the first failure, with nothing written, exit 2 (§10.8):
+
+1. no `ANTHROPIC_API_KEY` in its environment, `ANTHROPIC_AUTH_TOKEN` also set, or `ANTHROPIC_BASE_URL` set (draft 4a, draft 5a);
+2. the generation config is unset, not an absolute path, or missing a key (§10.11);
+3. the run id fails the run-id rule, copied from `attribute.check_run_id` with a pinning test (draft 6a), or `runs/<run-id>/` exists;
+4. `generate.check_frozen()` refuses;
+5. the selections record's system differs from `--system`, or it ranks to fewer than `--k`;
+6. the dev query texts. The client reads the dev query file named in config, `data/stage2/dev-queries.jsonl`, and checks its sha256 in-process against `output.sha256` in the dev-queries step record named in config, as the endpoint does at startup. It prints only the match result, and refuses on a mismatch before contacting the endpoint (draft 2a). A query in the selections record with no text in that file refuses (revision 5a);
+7. the client installs its guard (§10.5);
+8. it reads GET /versions, then sends POST /rank for each query in the selections record, with the query's id and its text from step 6. Any refusal from the endpoint refuses the whole run. Any query whose top-k ids, in order, differ from the selections record's top-k refuses the whole run (plan 5a);
+9. the shown documents. For each document in any query's top-k, the client reads `<doc_id>.txt` from the verified corpus tree named in config and checks its bytes' sha256 against that id's entry in the corpus manifest named in config. A document missing from the tree, absent from the manifest, or failing its hash refuses before the estimate (draft 3). Text comes from the client's own `doc_text` (§10.12), never from `answering_passages` (draft 10b);
+10. it builds items with `generate.items_from_selections`, passing the client's `doc_text`. The k = 5 context is the first five windows of the k = 10 record.
+
+With `--estimate-only`, it then runs `generate.estimate_pass`, prints the estimate, the ceiling and the verdict, writes no record, and stops. Otherwise it runs `generate.generate_pass` and writes the record.
+
+### 10.4 Spend
+
+Unchanged from `scripts/generate.py` and attribution-spec §7.1:
+
+- a ceiling above $0 and at most $8.00 per pass;
+- a worst-case `count_tokens` estimate before the first call;
+- a preflight against the ceiling and against the $60.00 total, counting `recorded_spend()`;
+- the live tracker stops the run at 1.2 times the ceiling;
+- the replay cache at `data/replay`, keyed on (model id, request hash). A cached answer costs $0 and makes no call.
+
+A live pass follows MF's ruling of 2026-09-29: an estimate-only run, its report, then a separate spend go that names the estimate. Build step 10 makes no `count_tokens` and no `create` call (plan 9a). Every estimate-only or live run is its own go.
+
+The replay cache key covers the full request, window text included. A window cut from a document whose text differs from the text an earlier run used will not hash-match that run's cache entry, so its call is new spend. The estimate counts it, because `estimate_pass` estimates every uncached request.
+
+### 10.5 The client's guard
+
+A new `endpoint_guard` function, for the client's process only (plan 4a). It allows a connect, connect_ex or create_connection only to a literal loopback address, 127.0.0.1 or ::1, on the endpoint's port, and to the addresses getaddrinfo returned for the one provider host, on port 443. It allows getaddrinfo only for a literal loopback address and that host name. Every other attempt is blocked before it reaches the network and counted, and `blocked_count()` goes in the record. `install` and `install_client` are unchanged.
+
+### 10.6 The record
+
+`runs/<run-id>/run.json`, where `recorded_spend()` reads it. The directory is created exclusively and the file is opened with mode "x", so a record is never overwritten. The record is written whenever `generate_pass` returns, a tracker stop included, so every recorded spend reaches `recorded_spend()`. It carries every field of `generate.main()`'s record, with `spec` naming this section, plus `endpoint_port`, `endpoint_versions` (the GET /versions body, which names the side), `ranking_check` (queries compared and matched, as counts) and `guard_blocked`. The client builds the record itself, and `generate.py` is not changed (plan 2b). It also carries `checks`: the dev query file's hash match result, the corpus manifest's sha256 (printed under a fixed label, as the endpoint prints a committed file's sha256 under MF's ruling 46c of 2026-12-04), and the count of shown documents checked.
+
+### 10.7 Run id
+
+`<date>-endpoint-gen-<system>-k<k>-dev`, with the date in UTC as `generate.py` takes it (plan 8a).
+
+### 10.8 Exit codes
+
+- 0: the pass completed, or an estimate-only preflight passed.
+- 1: the tracker stopped the run with the record written, or an estimate-only preflight refused.
+- 2: an abort with nothing written. This covers every refusal in §10.3, and a live preflight refusal.
+- 3: a write failed after the run directory was made. The directory and whatever was written stay in place, and nothing is removed.
+
+### 10.9 Output and the holdout
+
+The client's printed output carries labels and counts only: no query id, document id, query text or answer text. The record carries ids and answers, as `generate.py`'s does. Dev only: the endpoint refuses any id outside the dev suite with one identical error (§2), and under §10.3 step 8 that refusal refuses the whole run.
+
+Every refusal prints a fixed label, with a count where one applies, and never a path, a document id, a query id or text. The labels this addendum adds are below. Every other refusal (the keys, the run id, the run directory, check_frozen, the selections record, the ceiling and the preflight) follows the same rule.
+
+- "refusing to start: the generation config is not set"
+- "refusing to start: the generation config is not an absolute path"
+- "refusing to start: the generation config is missing a key"
+- "abort: the dev query texts do not match their recorded hash"
+- "abort: a selected query has no dev query text"
+- "abort: the endpoint refused a query"
+- "abort: an endpoint ranking differs from the selections record"
+- "abort: a shown document is missing from the verified tree"
+- "abort: a shown document is not in the corpus manifest"
+- "abort: a shown document does not match the corpus manifest"
+- "abort: a shown document is not valid UTF-8"
+
+### 10.10 Known and left open
+
+- `endpoint_guard.PROVIDER_KEYS` does not name `ANTHROPIC_AUTH_TOKEN`, which `generate.py` treats as a key. This is recorded as known and left for task 11 (plan 6b). The client itself refuses when that variable is set (draft 4a).
+- The client does not import `scripts/answering_passages.py` (draft 10b). That module's `doc_text` reads `ROOT / "data" / "corpus"`, the live tree, from a module global at call time, and a missing file there raises `SystemExit` with a message naming the path. The client's `doc_text` (§10.12) reads the verified tree from config, with the same read semantics, and its missing-file refusal names no path and no id.
+- The gap between check and load (§3 annotation of 2026-12-08) carries over to the rankings the client receives. It does not apply to the shown documents' text, which is read once.
+- Not covered: any live run itself (its own go) and request logging (§8).
+
+### 10.11 The generation config
+
+The client reads its config from the file named by the environment variable `ENDPOINT_GENERATE_CONFIG`, which must be an absolute path. The file is JSON with exactly four keys, each an absolute path:
+
+- `corpus_tree`, the verified corpus tree;
+- `corpus_manifest`;
+- `dev_queries`, `data/stage2/dev-queries.jsonl`;
+- `dev_queries_step_record`, the dev-queries step record holding `output.sha256`.
+
+No absolute path is committed. The config lives outside the repo, beside the endpoint's run configs.
+
+### 10.12 The client's `doc_text`
+
+`doc_text(doc_id)` reads `<doc_id>.txt` from the configured `corpus_tree` with the semantics of `Path.read_text(encoding="utf-8")`: strict UTF-8 decoding and the newline translation of text mode. It reads the file's bytes once. It hashes those bytes for the check in §10.3 step 9, then decodes the same bytes through `io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")`, which gives the result `read_text` would. Two things differ from `answering_passages.doc_text` (draft 10b): a missing file refuses under a fixed label naming no path and no id (§10.9), and its exit code follows §10.8. Tests on synthetic files pin the semantics.
