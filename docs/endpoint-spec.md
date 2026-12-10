@@ -311,6 +311,8 @@ With `--estimate-only`, it then runs `generate.estimate_pass`, prints the estima
 
 *Annotation, 2026-12-10, MF's rulings of 2026-12-10 on the logic plan (3a, widened, and 7b): further refusals at steps 1 and 2.* Step 1 also refuses, with nothing written and exit 2, when `ANTHROPIC_CUSTOM_HEADERS` or `ANTHROPIC_LOG` is set. The SDK reads the first even when `api_key=` and `base_url=` are passed, and merges it into every request's headers; it reads the second when it is imported, and at `debug` or `info` it logs requests to stderr. Step 1 runs before `anthropic` is imported, so on a run refused for `ANTHROPIC_LOG` the SDK sets up no logging. Step 2 also refuses when the config file cannot be read or is not valid JSON. The text above is not edited.
 
+*Annotation, 2026-12-10, MF's rulings of 2026-12-10 on the logic draft (1a) and on its follow-up (1a): a further refusal at step 5.* Step 5 also refuses, with nothing written and exit 2, when the selections record cannot be read, is not valid JSON, or has a row missing or mistyping a field, under "abort: the selections record could not be read". The text above is not edited.
+
 ### 10.4 Spend
 
 Unchanged from `scripts/generate.py` and attribution-spec §7.1:
@@ -372,6 +374,11 @@ Every refusal prints a fixed label, with a count where one applies, and never a 
 - "abort: ANTHROPIC_LOG is set"
 - "refusing to start: the generation config could not be read"
 
+*Annotation, 2026-12-10, MF's rulings of 2026-12-10 on the logic draft (1a, 2a, widened): labels added.*
+
+- "abort: the selections record could not be read"
+- "abort: the run failed unexpectedly; any spend before the failure is not recorded"
+
 ### 10.10 Known and left open
 
 - `endpoint_guard.PROVIDER_KEYS` does not name `ANTHROPIC_AUTH_TOKEN`, which `generate.py` treats as a key. This is recorded as known and left for task 11 (plan 6b). The client itself refuses when that variable is set (draft 4a).
@@ -380,6 +387,8 @@ Every refusal prints a fixed label, with a count where one applies, and never a 
 - Not covered: any live run itself (its own go) and request logging (§8).
 
 *Annotation, 2026-12-10, MF's rulings of 2026-12-10 on the logic plan (5a, 8a) and on its follow-up (1b): spend that reaches no record, and the SDK's shadow warning.* `generate.generate_pass` returns its spend only when it returns. An exception other than `BudgetExceeded` (a provider error, `NetworkBlocked` mid-pass, or a replay-cache collision) escapes it, and the spend made before it reaches no record and no `recorded_spend()`. `generate.main` has the same gap, and `scripts/generate.py` is not changed (plan 2b). If the run directory cannot be created after `generate_pass` has returned, the client exits 3 under "abort: a write failed after the run directory was made", though no directory was made, because the spend is real and its record failed. When a profile, a config directory, the federation variables or an on-disk active config is present, the SDK logs a one-shot warning (`log.warning` on the `anthropic.lib.credentials._auth` logger) that names `ANTHROPIC_API_KEY` and says it takes precedence over the SDK's profile and federation auto-discovery; the warning carries no key, path or id, and the client neither refuses nor silences it. The text above is not edited.
+
+*Annotation, 2026-12-10, MF's rulings of 2026-12-10 on the logic draft (2a, widened): an unexpected failure.* After step 1, any exception the client does not expect, including `NetworkBlocked` from the endpoint calls and anything `generate.generate_pass` raises other than `BudgetExceeded`, is caught and reported under one fixed label, "abort: the run failed unexpectedly; any spend before the failure is not recorded", with exit 2. Nothing from the exception is printed and no traceback is shown, because either can carry a query id. Spend made before such a failure still reaches no record and no `recorded_spend()`, as the annotation above states. Unlike §10.8's other exit-2 refusals, this one can follow spend, which is why its label says so. The text above is not edited.
 
 ### 10.11 The generation config
 
