@@ -4,7 +4,8 @@
 main() parses --host and --port, installs endpoint_guard before fastapi or uvicorn is
 imported, refuses to start when a provider key is reachable, reads ENDPOINT_CONFIG, runs
 endpoint_startup.run_startup_checks once, repoints the corpus paths, builds the app and
-serves it with uvicorn (spec §2, §3 and §5.3, and their annotations).
+serves it with uvicorn (spec §2, §3 and §5.3, and their annotations). After the key
+refusal it opens the request log of spec §8.6, and the app it serves logs each request (§8).
 
 The app serves POST /rank, GET /report and GET /versions and nothing else; there is no
 generation route. A Refusal becomes a 400 body naming its label only. A request validation
@@ -16,7 +17,9 @@ model, which build_app defines locally, from the annotation object itself.
 """
 
 import argparse
+import contextlib
 import dataclasses
+import hashlib
 import json
 import os
 import sys
@@ -151,33 +154,72 @@ def load_served(config: Mapping[str, Path], startup: es.StartupReport) -> Served
                   report=report_body(startup))
 
 
+def _stage(timer: el.StageTimer | None, name: str):
+    """timer.stage(name), or a context that times nothing when there is no timer."""
+    return timer.stage(name) if timer is not None else contextlib.nullcontext()
+
+
 def rank(served: Served, system: str, text: str, query_id: str | None,
          timer: el.StageTimer | None = None) -> dict:
     """{"ids": {k: [...]}, "scores": {k: [...]}} for each k in KS. Raises eg.Refusal.
 
     An id outside the dev texts gets er.LABEL_UNKNOWN_QUERY before anything else, so an
-    unknown id and a holdout id are refused alike (spec §2). timer is spec §8.5's optional
-    stage timer: STUB for task 8 round 1, accepted and not yet used."""
-    if query_id is not None:
-        stored = served.dev_texts.get(query_id)
-        if stored is None:
-            raise eg.Refusal(er.LABEL_UNKNOWN_QUERY) from None
-        if text != stored:
-            raise eg.Refusal(LABEL_TEXT_MISMATCH) from None
-    if system == "bm25":
-        ranking = er.bm25_ranking(text, served.doc_ids)
-    else:
-        if query_id is None:
-            raise eg.Refusal(LABEL_DENSE_NEEDS_ID) from None
-        ranking = er.dense_ranking(served.adapter, query_id, served.doc_ids)
-    return {"ids": {str(k): [d for d, _ in er.top_k(ranking, k)] for k in KS},
-            "scores": {str(k): [float(s) for _, s in er.top_k(ranking, k)] for k in KS}}
+    unknown id and a holdout id are refused alike (spec §2). timer, spec §8.5's optional
+    stage timer, times the check, the scoring and the selection; the return value is the
+    same with or without it (test 154)."""
+    with _stage(timer, "check_us"):
+        if query_id is not None:
+            stored = served.dev_texts.get(query_id)
+            if stored is None:
+                raise eg.Refusal(er.LABEL_UNKNOWN_QUERY) from None
+            if text != stored:
+                raise eg.Refusal(LABEL_TEXT_MISMATCH) from None
+    with _stage(timer, "score_us"):
+        if system == "bm25":
+            ranking = er.bm25_ranking(text, served.doc_ids)
+        else:
+            if query_id is None:
+                raise eg.Refusal(LABEL_DENSE_NEEDS_ID) from None
+            ranking = er.dense_ranking(served.adapter, query_id, served.doc_ids)
+    with _stage(timer, "select_us"):
+        return {"ids": {str(k): [d for d, _ in er.top_k(ranking, k)] for k in KS},
+                "scores": {str(k): [float(s) for _, s in er.top_k(ranking, k)] for k in KS}}
+
+
+def rank_log_fields(served: Served, system: str, text: str, query_id: str | None,
+                    timer: el.StageTimer | None, result: dict | None,
+                    error: str | None) -> dict:
+    """Spec §8.3's /rank fields, and the outcome, for one validated request. The id is kept
+    only when it is a dev id; an id refused as unknown leaves no trace beyond its presence.
+    The text's hash is kept only when it equals the stored dev text."""
+    known = query_id is not None and query_id in served.dev_texts
+    refused_unknown = query_id is not None and not known
+    matched = known and text == served.dev_texts[query_id]
+    return {
+        "outcome": el.outcome_of(error),
+        "system": system,
+        "query_id_present": query_id is not None,
+        "query_id": query_id if known else None,
+        "text_chars": None if refused_unknown else len(text),
+        "text_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest() if matched else None,
+        "free_text": query_id is None,
+        "ids": el.ids_field(result["ids"]) if result is not None else None,
+        "stages": timer.as_dict() if timer is not None else dict.fromkeys(el.STAGES),
+    }
+
+
+def _note_outcome(request, label: str) -> None:
+    """Hand a fixed label to spec §8's LogMiddleware, when the app is logged."""
+    fields = request.scope.get(el.SCOPE_KEY)
+    if fields is not None:
+        fields["outcome"] = el.outcome_of(label)
 
 
 def build_app(served: Served, log: el.RequestLog | None = None):
     """The FastAPI app. fastapi and pydantic are imported here, never at module level.
 
-    log is spec §8's request log: STUB for task 8 round 1, accepted and not yet used."""
+    With log (spec §8), the app is returned inside el.LogMiddleware, and the routes hand
+    their record fields to it through the request scope; without log it is the bare app."""
     from typing import Literal
 
     from fastapi import FastAPI, Request
@@ -196,20 +238,31 @@ def build_app(served: Served, log: el.RequestLog | None = None):
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request: Request, exc: RequestValidationError):
         # A fixed body: the default 422 body echoes the input, which can carry text or an id.
+        _note_outcome(request, LABEL_INVALID_REQUEST)
         return JSONResponse(status_code=STATUS_INVALID, content={"error": LABEL_INVALID_REQUEST})
 
     @app.post("/rank")
-    def rank_route(body: RankRequest):
+    def rank_route(body: RankRequest, request: Request):
         # A Refusal is a SystemExit, which an app exception handler may not see, so it is
         # caught here and becomes its label. Anything else becomes the fixed 500, its message
         # neither returned nor logged; there is no exception_handler(Exception).
+        fields = request.scope.get(el.SCOPE_KEY)
+        timer = el.StageTimer() if fields is not None else None
+        result = error = None
         try:
-            result = rank(served, body.system, body.text, body.query_id)
-            return JSONResponse(content=result)
+            result = rank(served, body.system, body.text, body.query_id, timer)
+            with _stage(timer, "serialise_us"):
+                response = JSONResponse(content=result)
         except eg.Refusal as refusal:
-            return JSONResponse(status_code=STATUS_REFUSED, content={"error": str(refusal)})
+            result, error = None, str(refusal)
+            response = JSONResponse(status_code=STATUS_REFUSED, content={"error": error})
         except (Exception, SystemExit):
-            return JSONResponse(status_code=STATUS_INTERNAL, content={"error": LABEL_INTERNAL})
+            result, error = None, LABEL_INTERNAL
+            response = JSONResponse(status_code=STATUS_INTERNAL, content={"error": LABEL_INTERNAL})
+        if fields is not None:
+            fields.update(rank_log_fields(served, body.system, body.text, body.query_id, timer,
+                                          result, error))
+        return response
 
     @app.get("/report")
     def report_route():
@@ -218,7 +271,7 @@ def build_app(served: Served, log: el.RequestLog | None = None):
     versions_cache: dict = {}
 
     @app.get("/versions")
-    def versions_route():
+    def versions_route(request: Request):
         # Built once, on the first request, from this process's environment and the
         # requirements.txt beside the code (D1). Any failure is the fixed 500, its message
         # neither returned nor logged.
@@ -227,9 +280,13 @@ def build_app(served: Served, log: el.RequestLog | None = None):
                 versions_cache["record"] = ev.version_record(REQUIREMENTS_PATH, os.environ)
             return JSONResponse(content=versions_cache["record"])
         except (Exception, SystemExit):
+            _note_outcome(request, LABEL_INTERNAL)
             return JSONResponse(status_code=STATUS_INTERNAL, content={"error": LABEL_INTERNAL})
 
-    return app
+    if log is None:
+        return app
+    log.bind_dev_ids(served.dev_texts)
+    return el.LogMiddleware(app, log)
 
 
 def make_server(app, host: str, port: int):
@@ -243,25 +300,30 @@ def make_server(app, host: str, port: int):
 
 def main(argv: Sequence[str] | None = None, *, environ: Mapping[str, str] | None = None,
          root: Path = eg.REPO_ROOT) -> int:
-    """args, eg.install, the key refusal, ENDPOINT_CONFIG, the checks, the config, load_served,
-    build_app, make_server(...).run(). es.StartupRefusal is an Exception, not a SystemExit,
-    so main raises SystemExit(str(exc)) from None: the label, reason and counts, no path."""
+    """args, eg.install, the key refusal, the log (spec §8.6), ENDPOINT_CONFIG, the checks,
+    the config, load_served, build_app, make_server(...).run(). es.StartupRefusal is an
+    Exception, not a SystemExit, so main raises SystemExit(str(exc)) from None: the label,
+    reason and counts, no path. The log is closed however main ends."""
     environ = os.environ if environ is None else environ
     host, port = parse_args(sys.argv[1:] if argv is None else argv)
     eg.install(host, port)
     eg.refuse_if_keys_reachable(root, environ)
-    path = config_path(environ)
+    log = el.open_log(environ, el.side_of(environ))
     try:
-        startup = es.run_startup_checks(path)
-        config = es.load_config(path)
-        served = load_served(config, startup)
-    except es.StartupRefusal as exc:
-        raise SystemExit(str(exc)) from None
-    except eg.Refusal:
-        raise
-    except (Exception, SystemExit):
-        raise SystemExit(LABEL_STARTUP_FAILED) from None
-    make_server(build_app(served), host, port).run()
+        path = config_path(environ)
+        try:
+            startup = es.run_startup_checks(path)
+            config = es.load_config(path)
+            served = load_served(config, startup)
+        except es.StartupRefusal as exc:
+            raise SystemExit(str(exc)) from None
+        except eg.Refusal:
+            raise
+        except (Exception, SystemExit):
+            raise SystemExit(LABEL_STARTUP_FAILED) from None
+        make_server(build_app(served, log=log), host, port).run()
+    finally:
+        log.close()
     return 0
 
 
