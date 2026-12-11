@@ -4,6 +4,8 @@
 build, as it did for `docs/attribution-spec.md`. Structured request logging has a
 reserved section (§8) and is not specified here.
 
+*Annotation, 2026-12-11, MF's ruling D2c of 2026-12-11: request logging specified.* §8 now specifies structured request logging, under its "Reserved" line. The text above is not edited.
+
 ## 1. The criterion, and where it comes from
 
 The plan's Now #3, "Stage attribution, and the endpoint", sets the criterion: a
@@ -163,6 +165,8 @@ same count. Row order is bound by the query bound digest, not by the order of
 
 *Annotation, 2026-12-09, MF's ruling of 2026-12-08: the code commit gate.* The compare program aborts with exit code 2, writing nothing, when either side's `code_commit` is null or the two sides' values differ, so a pass cannot compare two different builds of the code. This is the one exception to "a difference is reported and does not refuse" above. Every other field of 6a and 19a is still reported only, through `endpoint_versions.compare_versions`. The host run sets `CODE_COMMIT`; the container's value comes from the build argument baked into the image.
 
+*Annotation, 2026-12-11, MF's ruling D2c of 2026-12-11: a writable mount for the log.* Every mount listed above is read-only. §8.6 adds one writable bind mount, the log directory at `/logs` in the container, named by `ENDPOINT_LOG_DIR` at run time and writable by uid 65534. Every data mount above stays read-only. The startup checks of this section do not cover the log directory; §8.6's own refusals do. The text above is not edited.
+
 ## 4. The prediction
 
 For each transcript query, per system and per k, the prediction is the ordered list of
@@ -271,6 +275,159 @@ rank positions". The transcript therefore prints hashes and counts, never a docu
 ## 8. Structured request logging
 
 Reserved. Specified for the plan's request-logging criterion before that build starts.
+
+*Specified 2026-12-11, under MF's rulings of 2026-12-11 on the logging plan (1a to 13, cited
+here as logging 1a and so on). The line above is not edited.*
+
+### 8.1 The criterion, and where this departs from it
+
+The plan's request-logging criterion, in the vault's `projects/rag-retrieval/PLAN.md`, under
+"3. Stage attribution, and the endpoint" in the Now section: "Structured request logging on
+the endpoint: query, retrieved IDs, latency per stage, token usage. Verified by a committed
+sample log from a real request." This section departs from its wording in three places,
+each for a reason stated here:
+
+- **Query.** A record carries a dev query id, and a text hash only when the text matched
+  the stored dev text. It never carries query text (§8.3, logging 2b).
+- **Retrieved IDs.** A record carries, for each k, the §6 sha256 of the ordered id list
+  and its length, never an id. Dev queries can retrieve holdout-only documents (§6), and
+  a committed log is held to the transcript's rule (logging 3a).
+- **Token usage.** The endpoint has no generation route, so its log has no token field.
+  Token usage is recorded per answer in the generation client's `run.json` (§8.8,
+  logging 5a).
+
+The plan's criterion wording gets a dated annotation at the plan refresh (task 12), not an
+edit, as §9 sets out (logging 12b).
+
+### 8.2 What is logged
+
+One JSON Lines record per request to POST /rank, GET /report and GET /versions, whatever
+the outcome: a 200, a refusal (400), an invalid request (422) or an internal error (500).
+uvicorn's access log stays off (logging 1a).
+
+### 8.3 The record
+
+Every record:
+
+- `schema`: 1.
+- `ts`: the UTC time the request arrived, ISO 8601 with milliseconds and a `Z`.
+- `seq`: a counter per process, from 1.
+- `side`: `container` when `BASE_IMAGE_DIGEST` is set, otherwise `host`.
+- `code_commit`: `CODE_COMMIT` when it is 40 lowercase hex characters, otherwise null.
+- `route` and `status`.
+- `outcome`: `ok`, or the response body's fixed label.
+- `total_us`: whole microseconds, from the request's arrival to the response's start.
+- `log_dropped`: records this process dropped or failed to write before this one (§8.7).
+
+A /rank record whose body validated also carries:
+
+- `system`: `bm25` or `dense`.
+- `query_id_present`: whether the body named an id.
+- `query_id`: the id, only when it is in the endpoint's dev texts; otherwise null. An id
+  refused under the unknown-query label is never logged, so a record cannot show that
+  a holdout id was sent (§2).
+- `text_chars`: the text's length in characters, null when the id was refused as unknown.
+- `text_sha256`: the sha256 of the text's UTF-8 bytes, only when the text equals the
+  stored dev text for the named id; otherwise null.
+- `free_text`: true when the body named no id.
+- `ids`: on a 200, for each k, `{"n": <length>, "sha256": <§6 hash of the ordered ids>}`,
+  in the encoding of `endpoint_compare.ids_sha256`, so a log hash can be checked against a
+  transcript hash; otherwise null.
+- `stages`: `check_us`, `score_us`, `select_us` and `serialise_us`, each in whole
+  microseconds, or null for a stage the request did not reach (§8.5).
+
+A 422 record carries the common fields only.
+
+### 8.4 What never enters a record
+
+No query text, document id, score, path, header, client address, exception message or
+environment value other than `CODE_COMMIT` and `BASE_IMAGE_DIGEST`'s presence. Each record
+is checked when written, against a fixed field whitelist and a pattern per field: fixed
+label sets, 64-character lowercase hex, 40-character lowercase hex, ISO timestamps,
+non-negative integers, booleans, and dev query ids. A record that fails the check is not
+written and is counted in `log_dropped` (logging 10a).
+
+### 8.5 Stage timings
+
+`rank()` takes an optional timer argument, None by default, so its return value and every
+existing caller are unchanged (logging 4a as ruled). The stages are the dev-id and text
+check, scoring (`bm25_ranking` or `dense_ranking`), top-k selection, and building the
+response. Each is timed with `time.perf_counter_ns`. Validation runs before the route, so
+only `total_us`, timed by an ASGI middleware, covers it. Timings are reported per side and
+never compared between host and container.
+
+### 8.6 Where the log is written
+
+The directory is named by the environment variable `ENDPOINT_LOG_DIR`, which must be an
+absolute path. After the key refusal and before `ENDPOINT_CONFIG` is read, the entry point
+refuses to start, under a fixed label naming no path, when the variable is unset, is not
+absolute, does not name a writable directory, or the file it would open exists
+(logging 7a, 8a). `load_config` and its fixed label set are unchanged. The labels (MF's
+ruling D3a of 2026-12-11):
+
+- "refusing to start: ENDPOINT_LOG_DIR is not set"
+- "refusing to start: ENDPOINT_LOG_DIR is not an absolute path"
+- "refusing to start: the log directory is not writable"
+- "refusing to start: the log file already exists"
+
+Each process start opens one file, `<UTC start, %Y%m%dT%H%M%SZ>-<side>.jsonl`, with mode
+"x". On the host the directory is outside the repo. In the container it is a writable bind
+mount at `/logs`, writable by uid 65534, with `ENDPOINT_LOG_DIR` set at run time, never in
+the image (MF's ruling D4a of 2026-12-11). Every data mount of §3 stays read-only.
+
+### 8.7 Size, writes and failures
+
+No rotation: a file is never overwritten or rolled. A record that would take the file past
+64 MiB (67,108,864 bytes) is dropped and counted. Records are appended and flushed one at a
+time under a lock, since sync routes run in a thread pool. A failed write never changes the
+response, and is counted the same way. /report and its body are unchanged (logging 9a).
+
+### 8.8 Generation and spend
+
+The generation client's POST /rank calls are logged like any request. No run id passes to
+the endpoint, and the client is unchanged (logging 6a). Token usage lives per answer in the
+client's `runs/<run-id>/run.json`, as `generate.answer_one` builds each answer:
+`usage.input_tokens`, `usage.output_tokens`, `spend_usd`, `from_cache` and
+`request_sha256`. The record's `cost` block holds run totals only. A replayed answer
+carries its stored response's usage with `spend_usd` 0.
+
+### 8.9 The committed sample
+
+The criterion's sample comes from a keyless run at $0, from a fresh container with an
+empty log directory, so the file holds four requests only: POST /rank for BM25 and for
+dense on one dev query, with its id and stored text; one POST /rank naming an id that is
+neither a dev nor a holdout id, refused as unknown; and one GET /versions. MF runs it and
+sweeps it. Claude Code never opens it, as with the transcript (logging 11).
+
+`scripts/check_endpoint_log.py` is committed with fixture tests before any real run. It
+reads the file in-process, prints counts only, and checks each record against §8.3's
+whitelist and patterns, that no string holds an absolute-path prefix or a key prefix,
+that every `query_id` is in the dev suite's `query_ids`, and that the file holds exactly
+the four requests above, with their routes, statuses and outcomes. It exits 0 on a pass,
+1 on a failed check, and 2 when the file cannot be read. MF's codepoint sweep follows,
+then the commit to `docs/endpoint/<run-id>/request-log.jsonl`, under the run-id rule of
+`check_run_id`. The file's path joins criterion 3's history-scan list (logging 10a).
+
+### 8.10 Build order and tests
+
+Round 1 is failing tests with a stub module, `scripts/endpoint_log.py`: tests for the
+record, the checks of §8.4, the writer, the cap and the startup refusals; app-level tests
+through `build_app`, which takes an optional log argument, None by default, so the
+existing app tests are unchanged; the checker's fixture tests; and the Dockerfile's COPY
+line with test 71's list. Existing tests that call the entry point past the key refusal
+need `ENDPOINT_LOG_DIR` set, and the tests-stage draft names each one. Round 2 is the
+logic. Each round is its own go, with its red or green counts stated before the run.
+
+### 8.11 Limits
+
+- Latency differs by machine and load. It is reported, never gated.
+- The provider calls are not in the endpoint log. Their usage and spend are in `run.json`
+  (§8.8).
+- The gap between check and load (§3 annotation of 2026-12-08) applies to what a logged
+  request was served from.
+- A dropped record leaves a gap in `seq`, and `log_dropped` counts it.
+- The log shows which requests were served and how fast, not whether the rankings are good.
+- Requests to any other path or method (404, 405) are not logged, so no request path string can enter a record.
 
 ## 9. What this spec does not cover
 
@@ -389,6 +546,8 @@ Every refusal prints a fixed label, with a count where one applies, and never a 
 *Annotation, 2026-12-10, MF's rulings of 2026-12-10 on the logic plan (5a, 8a) and on its follow-up (1b): spend that reaches no record, and the SDK's shadow warning.* `generate.generate_pass` returns its spend only when it returns. An exception other than `BudgetExceeded` (a provider error, `NetworkBlocked` mid-pass, or a replay-cache collision) escapes it, and the spend made before it reaches no record and no `recorded_spend()`. `generate.main` has the same gap, and `scripts/generate.py` is not changed (plan 2b). If the run directory cannot be created after `generate_pass` has returned, the client exits 3 under "abort: a write failed after the run directory was made", though no directory was made, because the spend is real and its record failed. When a profile, a config directory, the federation variables or an on-disk active config is present, the SDK logs a one-shot warning (`log.warning` on the `anthropic.lib.credentials._auth` logger) that names `ANTHROPIC_API_KEY` and says it takes precedence over the SDK's profile and federation auto-discovery; the warning carries no key, path or id, and the client neither refuses nor silences it. The text above is not edited.
 
 *Annotation, 2026-12-10, MF's rulings of 2026-12-10 on the logic draft (2a, widened): an unexpected failure.* After step 1, any exception the client does not expect, including `NetworkBlocked` from the endpoint calls and anything `generate.generate_pass` raises other than `BudgetExceeded`, is caught and reported under one fixed label, "abort: the run failed unexpectedly; any spend before the failure is not recorded", with exit 2. Nothing from the exception is printed and no traceback is shown, because either can carry a query id. Spend made before such a failure still reaches no record and no `recorded_spend()`, as the annotation above states. Unlike §10.8's other exit-2 refusals, this one can follow spend, which is why its label says so. The text above is not edited.
+
+*Annotation, 2026-12-11, MF's ruling D2c of 2026-12-11: request logging.* §8 now specifies request logging. The endpoint logs the client's POST /rank calls like any request, and token usage stays per answer in the client's `run.json` (§8.8). The client is unchanged. The text above is not edited.
 
 ### 10.11 The generation config
 
