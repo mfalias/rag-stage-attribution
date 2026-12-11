@@ -338,6 +338,8 @@ A /rank record whose body validated also carries:
 
 A 422 record carries the common fields only.
 
+*Annotation, 2026-12-11, MF's ruling of 2026-12-11 on the round 1 draft (gap 1a): the outcome value.* `outcome` stores the known label a response body starts with, matched against `ok`, the seven labels of `endpoint_ranking`, and the /rank labels of `endpoint_app`: the text mismatch, dense needing a dev query id, an invalid request and an internal error. A count that a label carries is not stored. A body that matches none of them is stored as the fixed value `unlisted`. The text above is not edited.
+
 ### 8.4 What never enters a record
 
 No query text, document id, score, path, header, client address, exception message or
@@ -417,6 +419,8 @@ existing app tests are unchanged; the checker's fixture tests; and the Dockerfil
 line with test 71's list. Existing tests that call the entry point past the key refusal
 need `ENDPOINT_LOG_DIR` set, and the tests-stage draft names each one. Round 2 is the
 logic. Each round is its own go, with its red or green counts stated before the run.
+
+*Annotation, 2026-12-11, MF's rulings of 2026-12-11 on the round 1 draft (gaps 2a and 8a): test 71.* Test 71 holds no list of its own. It compares the Dockerfile's COPY list with the import closure of `endpoint_app`, computed when it runs, and test 71a checks each copied script's imports. Round 1 therefore changes the COPY line only, in the same commit as `endpoint_app`'s import of `endpoint_log`, and tests 71 and 71a are not edited. The text above is not edited.
 
 ### 8.11 Limits
 
