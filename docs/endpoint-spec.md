@@ -433,6 +433,8 @@ logic. Each round is its own go, with its red or green counts stated before the 
 - The log shows which requests were served and how fast, not whether the rankings are good.
 - Requests to any other path or method (404, 405) are not logged, so no request path string can enter a record.
 
+*Annotation, 2026-12-11, MF's ruling 1a of 2026-12-11 on the round 2 logic: a /rank 500 outside the route.* A /rank 500 raised outside the route's own handling, by Starlette's error middleware, carries none of the /rank fields, because the route never handed them over. Its record fails `check_record` for want of those fields and is counted in `log_dropped`, not recorded. The route catches every exception it can see, so only an error outside it reaches this case. The text above is not edited.
+
 ## 9. What this spec does not cover
 
 - Autoscaling, SLOs or a live dashboard, per the plan's "Explicitly out of scope".
