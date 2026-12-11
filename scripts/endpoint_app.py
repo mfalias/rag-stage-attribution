@@ -29,6 +29,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import embeddings  # noqa: E402
 import endpoint_guard as eg  # noqa: E402
+import endpoint_log as el  # noqa: E402
 import endpoint_ranking as er  # noqa: E402
 import endpoint_startup as es  # noqa: E402
 import endpoint_versions as ev  # noqa: E402
@@ -150,11 +151,13 @@ def load_served(config: Mapping[str, Path], startup: es.StartupReport) -> Served
                   report=report_body(startup))
 
 
-def rank(served: Served, system: str, text: str, query_id: str | None) -> dict:
+def rank(served: Served, system: str, text: str, query_id: str | None,
+         timer: el.StageTimer | None = None) -> dict:
     """{"ids": {k: [...]}, "scores": {k: [...]}} for each k in KS. Raises eg.Refusal.
 
     An id outside the dev texts gets er.LABEL_UNKNOWN_QUERY before anything else, so an
-    unknown id and a holdout id are refused alike (spec §2)."""
+    unknown id and a holdout id are refused alike (spec §2). timer is spec §8.5's optional
+    stage timer: STUB for task 8 round 1, accepted and not yet used."""
     if query_id is not None:
         stored = served.dev_texts.get(query_id)
         if stored is None:
@@ -171,8 +174,10 @@ def rank(served: Served, system: str, text: str, query_id: str | None) -> dict:
             "scores": {str(k): [float(s) for _, s in er.top_k(ranking, k)] for k in KS}}
 
 
-def build_app(served: Served):
-    """The FastAPI app. fastapi and pydantic are imported here, never at module level."""
+def build_app(served: Served, log: el.RequestLog | None = None):
+    """The FastAPI app. fastapi and pydantic are imported here, never at module level.
+
+    log is spec §8's request log: STUB for task 8 round 1, accepted and not yet used."""
     from typing import Literal
 
     from fastapi import FastAPI, Request

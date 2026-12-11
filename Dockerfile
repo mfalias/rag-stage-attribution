@@ -19,7 +19,7 @@ RUN python -m pip install --no-deps -r /app/requirements.txt && python -m pip ch
 
 # Only the scripts the endpoint imports, by name (test 71 holds this list to the import closure).
 COPY scripts/embeddings.py scripts/endpoint_app.py scripts/endpoint_guard.py \
-     scripts/endpoint_ranking.py scripts/endpoint_startup.py scripts/endpoint_versions.py \
+     scripts/endpoint_log.py scripts/endpoint_ranking.py scripts/endpoint_startup.py scripts/endpoint_versions.py \
      scripts/pool_candidates.py /app/scripts/
 RUN python -c "import sys; sys.path.insert(0, '/app/scripts'); import endpoint_app"
 

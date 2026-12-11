@@ -1,4 +1,4 @@
-"""Round 2: the endpoint app through TestClient (tests 32 to 41, 55 and 56).
+"""Round 2: the endpoint app through TestClient (tests 32 to 41, 55 and 56; task 8: 144 to 157).
 
 Synthetic fixtures only: a corpus tree and a corpus manifest under tmp_path, dev texts in
 a dict, and hand-built matrices. Ids are fixture labels, and texts use neutral placeholder
@@ -23,6 +23,7 @@ sys.path.insert(0, str(SCRIPTS))
 import embeddings  # noqa: E402
 import endpoint_app as ea  # noqa: E402
 import endpoint_guard as eg  # noqa: E402
+import endpoint_log as el  # noqa: E402
 import endpoint_ranking as er  # noqa: E402
 import endpoint_startup as es  # noqa: E402
 import pool_candidates as pc  # noqa: E402
@@ -220,3 +221,189 @@ def test_56_an_unexpected_exception_returns_a_fixed_500_and_leaks_nothing(
     assert r.status_code == ea.STATUS_INTERNAL
     assert r.json() == refusal(ea.LABEL_INTERNAL)
     _assert_nothing_leaks(r, capsys, caplog, tmp_path)
+
+
+# --- task 8: request logging through build_app's log argument (spec §8; tests 144 to 157) ---
+# Every log is opened inside a test body, never in a fixture, so a stub failure is a test
+# failure. Sentinels are the fixture values above; nothing outside tmp_path is read.
+
+
+def logged(tmp_path: Path, environ: dict | None = None):
+    """A served fixture, a TestClient whose app logs to a fresh file, and that file's path."""
+    served = make_served(tmp_path)
+    log_dir = tmp_path / "logs"
+    log_dir.mkdir()
+    log = el.open_log({**(environ or {}), el.LOG_DIR_ENV: str(log_dir)}, "host")
+    return served, client_with_log(served, log), log.path
+
+
+def client_with_log(served: ea.Served, log) -> TestClient:
+    return TestClient(ea.build_app(served, log=log))
+
+
+def records(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def section_6(ids: list[str]) -> str:
+    payload = json.dumps(ids, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def whole_us(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def fixed_versions(monkeypatch):
+    monkeypatch.setattr(ea.ev, "version_record", lambda path, environ: {"fixture": True})
+
+
+def test_144_one_record_per_request_on_each_route(tmp_path, monkeypatch):
+    fixed_versions(monkeypatch)
+    _, c, path = logged(tmp_path)
+    assert rank(c, system="bm25", text=DEV_TEXTS["dq-1"], query_id="dq-1").status_code == 200
+    assert c.get("/report").status_code == 200
+    assert c.get("/versions").status_code == 200
+    got = records(path)
+    assert [r["seq"] for r in got] == [1, 2, 3]
+    assert [(r["route"], r["status"], r["outcome"]) for r in got] == [
+        ("/rank", 200, "ok"), ("/report", 200, "ok"), ("/versions", 200, "ok")]
+    assert all(r["schema"] == el.SCHEMA and r["side"] == "host" for r in got)
+    assert set(got[1]) == set(got[2]) == set(el.COMMON_FIELDS)
+
+
+@pytest.mark.parametrize("system", ["bm25", "dense"])
+def test_145_a_served_ranking_is_logged_as_hashes_and_counts(tmp_path, system):
+    _, c, path = logged(tmp_path)
+    text = DEV_TEXTS["dq-1"]
+    body = rank(c, system=system, text=text, query_id="dq-1").json()
+    (r,) = records(path)
+    assert set(r) == set(el.COMMON_FIELDS) | set(el.RANK_FIELDS)
+    assert (r["system"], r["query_id"], r["query_id_present"], r["free_text"]) == (
+        system, "dq-1", True, False)
+    assert r["text_chars"] == len(text)
+    assert r["text_sha256"] == hashlib.sha256(text.encode("utf-8")).hexdigest()
+    assert r["ids"] == {k: {"n": len(ids), "sha256": section_6(ids)}
+                        for k, ids in body["ids"].items()}
+
+
+@pytest.mark.parametrize("query_id", [OUTSIDE_ID, UNKNOWN_ID])
+def test_146_a_refused_id_is_never_logged(tmp_path, query_id):
+    _, c, path = logged(tmp_path)
+    assert rank(c, system="bm25", text="alpha", query_id=query_id).status_code == 400
+    (r,) = records(path)
+    assert r["outcome"] == er.LABEL_UNKNOWN_QUERY
+    assert r["query_id_present"] is True
+    assert [r["query_id"], r["text_chars"], r["text_sha256"], r["ids"]] == [None] * 4
+    assert query_id.encode("utf-8") not in path.read_bytes()
+
+
+def test_147_a_text_mismatch_logs_the_dev_id_and_no_text(tmp_path):
+    _, c, path = logged(tmp_path)
+    assert rank(c, system="bm25", text=SENTINEL_TEXT, query_id="dq-1").status_code == 400
+    (r,) = records(path)
+    assert (r["outcome"], r["query_id"], r["text_chars"], r["text_sha256"]) == (
+        ea.LABEL_TEXT_MISMATCH, "dq-1", len(SENTINEL_TEXT), None)
+    assert b"sentinel" not in path.read_bytes()
+
+
+def test_148_free_text_logs_its_length_only(tmp_path):
+    _, c, path = logged(tmp_path)
+    assert rank(c, system="bm25", text=SENTINEL_TEXT).status_code == 200
+    (r,) = records(path)
+    assert (r["free_text"], r["query_id_present"], r["query_id"], r["text_sha256"]) == (
+        True, False, None, None)
+    assert r["text_chars"] == len(SENTINEL_TEXT)
+    assert b"sentinel" not in path.read_bytes()
+
+
+def test_149_dense_without_an_id_is_logged_as_its_refusal(tmp_path):
+    _, c, path = logged(tmp_path)
+    assert rank(c, system="dense", text="alpha").status_code == 400
+    (r,) = records(path)
+    assert (r["outcome"], r["system"], r["free_text"], r["ids"]) == (
+        ea.LABEL_DENSE_NEEDS_ID, "dense", True, None)
+    assert r["stages"]["select_us"] is None and r["stages"]["serialise_us"] is None
+
+
+def test_150_an_invalid_request_logs_the_common_fields_only(tmp_path):
+    _, c, path = logged(tmp_path)
+    assert rank(c, system="bm25", text="alpha", extra=SENTINEL_TEXT).status_code == 422
+    (r,) = records(path)
+    assert set(r) == set(el.COMMON_FIELDS)
+    assert (r["route"], r["status"], r["outcome"]) == ("/rank", 422, ea.LABEL_INVALID_REQUEST)
+    assert b"sentinel" not in path.read_bytes()
+
+
+def test_151_an_internal_error_logs_its_label_and_nothing_of_the_exception(tmp_path,
+                                                                           monkeypatch):
+    _, c, path = logged(tmp_path)
+
+    def failing(*args, **kwargs):
+        raise RuntimeError(f"a failure that names {SENTINEL_ID}")
+
+    monkeypatch.setattr(er, "bm25_ranking", failing)
+    assert rank(c, system="bm25", text="alpha").status_code == 500
+    (r,) = records(path)
+    assert r["outcome"] == ea.LABEL_INTERNAL
+    data = path.read_bytes()
+    assert SENTINEL_ID.encode("utf-8") not in data and b"Traceback" not in data
+
+
+def test_152_other_paths_and_methods_are_not_logged(tmp_path, monkeypatch):
+    fixed_versions(monkeypatch)
+    _, c, path = logged(tmp_path)
+    assert c.get("/versions").status_code == 200
+    assert c.get("/rank").status_code == 405
+    assert c.post("/not-a-route", json={}).status_code == 404
+    assert [r["route"] for r in records(path)] == ["/versions"]
+    assert b"not-a-route" not in path.read_bytes()
+
+
+def test_153_stage_timings_are_whole_microseconds_or_null(tmp_path):
+    _, c, path = logged(tmp_path)
+    rank(c, system="bm25", text=DEV_TEXTS["dq-1"], query_id="dq-1")
+    rank(c, system="bm25", text="alpha", query_id=UNKNOWN_ID)
+    served_ok, refused = records(path)
+    assert all(whole_us(served_ok["stages"][s]) for s in el.STAGES)
+    assert served_ok["total_us"] >= sum(served_ok["stages"].values())
+    assert whole_us(refused["stages"]["check_us"])
+    assert [refused["stages"][s] for s in el.STAGES[1:]] == [None, None, None]
+
+
+def test_154_rank_returns_the_same_with_or_without_a_timer(tmp_path):
+    served = make_served(tmp_path)
+    for system in ("bm25", "dense"):
+        plain = ea.rank(served, system, DEV_TEXTS["dq-1"], "dq-1")
+        timed = ea.rank(served, system, DEV_TEXTS["dq-1"], "dq-1", timer=el.StageTimer())
+        assert timed == plain
+
+
+def test_155_an_app_built_without_a_log_writes_nothing(tmp_path):
+    served = make_served(tmp_path)
+    before = sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*"))
+    response = rank(client(served), system="bm25", text="alpha")
+    assert response.status_code == 200
+    assert response.json() == expected(er.bm25_ranking("alpha", served.doc_ids))
+    assert sorted(p.relative_to(tmp_path) for p in tmp_path.rglob("*")) == before
+
+
+def test_156_no_document_id_reaches_the_log(tmp_path):
+    _, c, path = logged(tmp_path)
+    for query_id, text in DEV_TEXTS.items():
+        for system in ("bm25", "dense"):
+            assert rank(c, system=system, text=text, query_id=query_id).status_code == 200
+    data = path.read_bytes()
+    assert len(records(path)) == 4
+    assert [d for d in DOC_IDS if d.encode("utf-8") in data] == []
+
+
+def test_157_no_environment_value_and_no_path_reaches_the_log(tmp_path):
+    _, c, path = logged(tmp_path, {"FIXTURE_SETTING": "fixture-env-sentinel",
+                                   "CODE_COMMIT": "not-a-commit"})
+    assert rank(c, system="bm25", text="alpha").status_code == 200
+    data = path.read_bytes()
+    (r,) = records(path)
+    assert r["code_commit"] is None
+    assert b"fixture-env-sentinel" not in data and b"not-a-commit" not in data
+    assert str(tmp_path).encode("utf-8") not in data

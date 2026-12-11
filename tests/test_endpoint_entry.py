@@ -4,7 +4,8 @@ In-process tests replace endpoint_startup's two calls, load_served, build_app an
 make_server with recording stand-ins, so no test builds a fixture set or starts uvicorn.
 Test 46 runs main in a subprocess. No test reads the real .env or environment: main takes
 environ and root, and every test passes a dict and tmp_path. The autouse fixture removes
-the guard and restores the socket module after each test.
+the guard and restores the socket module after each test. Task 8 adds tests 158 to 160, on
+the log directory at startup (spec §8.6).
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import os
 import socket
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -24,6 +26,7 @@ SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import endpoint_app as ea  # noqa: E402
 import endpoint_guard as eg  # noqa: E402
+import endpoint_log as el  # noqa: E402
 import endpoint_ranking as er  # noqa: E402
 import endpoint_startup as es  # noqa: E402
 import pool_candidates as pc  # noqa: E402
@@ -63,7 +66,8 @@ def calls(monkeypatch, tmp_path):
     monkeypatch.setattr(es, "load_config", lambda path: seen.append(("config", path)) or config)
     monkeypatch.setattr(ea, "load_served",
                         lambda cfg, startup: seen.append(("served", startup)) or "served")
-    monkeypatch.setattr(ea, "build_app", lambda served: seen.append(("app", served)) or "app")
+    monkeypatch.setattr(ea, "build_app",
+                        lambda served, log=None: seen.append(("app", served)) or "app")
     monkeypatch.setattr(ea, "make_server",
                         lambda app, host, p: seen.append(("server", app, host, p)) or Server())
     return seen
@@ -82,23 +86,36 @@ def _clean_env() -> dict[str, str]:
     return {"PATH": os.environ.get("PATH", ""), "PYTHONUTF8": "1"}
 
 
+def log_dir(tmp_path: Path) -> str:
+    """An existing directory under tmp_path for ENDPOINT_LOG_DIR (spec §8.6)."""
+    path = tmp_path / "logs"
+    path.mkdir(exist_ok=True)
+    return str(path)
+
+
+def with_log_dir(environ: dict[str, str], tmp_path: Path) -> dict[str, str]:
+    """environ plus ENDPOINT_LOG_DIR, for a test that reaches past the key refusal."""
+    return {**environ, el.LOG_DIR_ENV: log_dir(tmp_path)}
+
+
 def test_42_endpoint_config_unset_refuses_before_any_check(tmp_path, port, calls):
     with pytest.raises(eg.Refusal) as exc:
-        ea.main(args(port), environ={}, root=tmp_path)
+        ea.main(args(port), environ=with_log_dir({}, tmp_path), root=tmp_path)
     assert str(exc.value) == ea.LABEL_CONFIG_UNSET
     assert calls == []
 
 
 def test_43_a_relative_endpoint_config_refuses(tmp_path, port, calls):
     with pytest.raises(eg.Refusal) as exc:
-        ea.main(args(port), environ={ea.CONFIG_ENV: "relative/endpoint-config.json"},
-                root=tmp_path)
+        environ = with_log_dir({ea.CONFIG_ENV: "relative/endpoint-config.json"}, tmp_path)
+        ea.main(args(port), environ=environ, root=tmp_path)
     assert str(exc.value) == ea.LABEL_CONFIG_RELATIVE
     assert calls == []
 
 
 def test_44_startup_checks_run_once_with_the_path_before_the_app_is_built(tmp_path, port, calls):
-    assert ea.main(args(port), environ=configured(tmp_path), root=tmp_path) == 0
+    environ = with_log_dir(configured(tmp_path), tmp_path)
+    assert ea.main(args(port), environ=environ, root=tmp_path) == 0
     assert [c for c in calls if c[0] == "checks"] == [("checks", tmp_path / "endpoint-config.json")]
     assert [c[0] for c in calls] == ["checks", "config", "served", "app", "server", "run"]
     assert ("server", "app", "127.0.0.1", port) in calls
@@ -112,7 +129,7 @@ def test_45_a_startup_refusal_stops_before_uvicorn_starts(tmp_path, port, calls,
 
     monkeypatch.setattr(es, "run_startup_checks", refuse)
     with pytest.raises(SystemExit) as exc:
-        ea.main(args(port), environ=configured(tmp_path), root=tmp_path)
+        ea.main(args(port), environ=with_log_dir(configured(tmp_path), tmp_path), root=tmp_path)
     assert [c[0] for c in calls] == ["checks"]
     assert str(exc.value).startswith("corpus_tree refused:")
     assert str(tmp_path) not in str(exc.value)
@@ -139,7 +156,8 @@ class Server:
         pass
 ea.make_server = lambda app, host, port: Server()
 ea.main(["--host", "127.0.0.1", "--port", sys.argv[2]],
-        environ={"ENDPOINT_CONFIG": sys.argv[3]}, root=Path(sys.argv[3]).parent)
+        environ={"ENDPOINT_CONFIG": sys.argv[3], "ENDPOINT_LOG_DIR": sys.argv[4]},
+        root=Path(sys.argv[3]).parent)
 seen["fastapi_after_main"] = "fastapi" in sys.modules
 print(json.dumps(seen))
 """
@@ -148,7 +166,7 @@ print(json.dumps(seen))
 def test_46_the_guard_is_installed_before_fastapi_or_uvicorn_is_imported(tmp_path, port):
     out = subprocess.run(
         [sys.executable, "-c", SUBPROCESS_46, str(SCRIPTS), str(port),
-         str(tmp_path / "endpoint-config.json")],
+         str(tmp_path / "endpoint-config.json"), log_dir(tmp_path)],
         capture_output=True, text=True, check=True, env=_clean_env(), cwd=tmp_path)
     seen = json.loads(out.stdout.strip().splitlines()[-1])
     assert seen == {"at_import": [], "at_install": [], "fastapi_after_main": True}
@@ -209,7 +227,7 @@ def test_48c_the_guards_allowed_port_is_the_port_value(tmp_path, port, calls, mo
     real_install = eg.install
     monkeypatch.setattr(eg, "install",
                         lambda host, p: installed.append((host, p)) or real_install(host, p))
-    ea.main(args(port), environ=configured(tmp_path), root=tmp_path)
+    ea.main(args(port), environ=with_log_dir(configured(tmp_path), tmp_path), root=tmp_path)
     assert installed == [("127.0.0.1", port)]
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         with pytest.raises(eg.NetworkBlocked):
@@ -277,3 +295,51 @@ def test_48d_load_served_aligns_doc_ids_dev_texts_and_dense_rows(tmp_path, monke
         ranking = er.dense_ranking(served.adapter, query_id, served.doc_ids)
         assert [d for d, _ in ranking] == ids
         assert [s for _, s in ranking] == pytest.approx(scores, abs=1e-6)
+
+
+# --- task 8: the log directory at startup (spec §8.6; tests 158 to 160) --------------------
+
+LOG_NOW = datetime(2026, 12, 11, 3, 0, 0, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize("case", ["unset", "relative", "not_a_directory", "file_exists"])
+def test_158_the_log_directory_is_checked_before_endpoint_config(tmp_path, port, calls,
+                                                                 monkeypatch, case):
+    monkeypatch.setattr(el, "_utcnow", lambda: LOG_NOW)
+    environ = configured(tmp_path)
+    if case == "relative":
+        environ[el.LOG_DIR_ENV] = "relative/logs"
+    elif case == "not_a_directory":
+        not_a_directory = tmp_path / "not-a-directory"
+        not_a_directory.write_text("", encoding="utf-8")
+        environ[el.LOG_DIR_ENV] = str(not_a_directory)
+    elif case == "file_exists":
+        environ = with_log_dir(environ, tmp_path)
+        (tmp_path / "logs" / f"{LOG_NOW:%Y%m%dT%H%M%SZ}-host.jsonl").write_text(
+            "", encoding="utf-8")
+    label = {"unset": el.LABEL_LOG_DIR_UNSET, "relative": el.LABEL_LOG_DIR_RELATIVE,
+             "not_a_directory": el.LABEL_LOG_DIR_NOT_WRITABLE,
+             "file_exists": el.LABEL_LOG_FILE_EXISTS}[case]
+    with pytest.raises(eg.Refusal) as exc:
+        ea.main(args(port), environ=environ, root=tmp_path)
+    assert str(exc.value) == label
+    assert str(tmp_path) not in str(exc.value)
+    assert calls == []
+
+
+def test_159_a_reachable_key_still_refuses_before_the_log_directory(tmp_path, port, calls):
+    environ = configured(tmp_path)
+    environ["ANTHROPIC_API_KEY"] = FIXTURE_VALUE
+    with pytest.raises(eg.Refusal) as exc:
+        ea.main(args(port), environ=environ, root=tmp_path)
+    assert str(exc.value) == eg.LABEL_KEY_REACHABLE
+    assert calls == []
+
+
+def test_160_main_passes_the_opened_log_to_build_app(tmp_path, port, calls, monkeypatch):
+    seen = []
+    monkeypatch.setattr(ea, "build_app", lambda served, log=None: seen.append(log) or "app")
+    environ = with_log_dir(configured(tmp_path), tmp_path)
+    assert ea.main(args(port), environ=environ, root=tmp_path) == 0
+    assert len(seen) == 1 and isinstance(seen[0], el.RequestLog)
+    assert seen[0].path.parent == tmp_path / "logs"

@@ -4,6 +4,7 @@
 !scripts/embeddings.py
 !scripts/endpoint_app.py
 !scripts/endpoint_guard.py
+!scripts/endpoint_log.py
 !scripts/endpoint_ranking.py
 !scripts/endpoint_startup.py
 !scripts/endpoint_versions.py
