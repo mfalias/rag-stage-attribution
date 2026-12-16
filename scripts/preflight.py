@@ -45,7 +45,7 @@ import argparse
 import re
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -61,6 +61,8 @@ FORBIDDEN_PATHS = re.compile(r"^data/|\.(zip|tar|tgz|gz)$|\b\d{4}-\d{5}\b")
 # including its own source, so a literal home-directory prefix here would make
 # the gate fail on itself. Excusing the scanner from its own scan is how a guard
 # stops guarding.
+# 2026-12-16: ALLOWED below is the one narrow excuse for a whole blob. It names each
+# blob by its exact sha, with an expected hit count and a reason, and excuses no other.
 _S = "/"
 ABSOLUTE_PATH = re.compile(rf"{_S}Users{_S}|{_S}home{_S}[a-z]")
 
@@ -89,6 +91,12 @@ PLACEHOLDER_VALUE = re.compile(
 )
 
 MUST_BE_IGNORED = ("data/", ".env", ".env.local", "anything.key")
+
+# Scan label -> blob sha (40 lowercase hex) -> (expected hits, reason). Empty until a
+# reviewed data commit adds entries; main() is the only caller that passes it.
+AllowEntry = tuple[int, str]
+ALLOWED: dict[str, dict[str, AllowEntry]] = {}
+_SHA40 = re.compile(r"[0-9a-f]{40}")
 
 
 def _is_placeholder(line: str) -> bool:
@@ -138,10 +146,31 @@ def scan_blobs(
     pattern: re.Pattern[str],
     label: str,
     ignore: Callable[[str], bool] | None = None,
+    allowed: Mapping[str, AllowEntry] | None = None,
+    tally: dict[str, int] | None = None,
 ) -> list[str]:
-    """Match a pattern against every blob in every reachable commit, in Python."""
+    """Match a pattern against every blob in every reachable commit, in Python.
+
+    A blob in ``allowed`` fails only when its full hit count differs from its entry;
+    its hits are counted, not listed, so the cap of 20 applies to unallowed hits
+    alone. An entry under a malformed key, or for a blob not scanned, fails.
+    """
+    entries: dict[str, AllowEntry] = {}
+    problems: list[str] = []
+    for key, entry in (allowed or {}).items():
+        if _SHA40.fullmatch(key):
+            entries[key] = entry
+        else:
+            problems.append(f"{label}: malformed allow-list key {key!r}")
+    blobs = iter_blobs(root)
+    scanned = {sha for sha, _ in blobs}
+    found = dict.fromkeys(entries, 0)
     hits: list[str] = []
-    for sha, path in iter_blobs(root):
+    for sha, path in blobs:
+        if len(hits) >= 20 and sha not in entries:
+            if not entries:
+                break
+            continue
         raw = subprocess.run(
             ["git", "cat-file", "blob", sha], cwd=root, capture_output=True
         ).stdout
@@ -152,10 +181,27 @@ def scan_blobs(
                 continue
             if ignore is not None and ignore(line):
                 continue
-            hits.append(f"{label}: {sha[:8]}:{path}:{lineno}: {line.strip()[:110]}")
-            if len(hits) >= 20:
-                return hits
-    return hits
+            if sha in entries:
+                found[sha] += 1
+            elif len(hits) < 20:
+                hits.append(f"{label}: {sha[:8]}:{path}:{lineno}: {line.strip()[:110]}")
+    passed_hits = passed_blobs = 0
+    for sha, (expected, _reason) in sorted(entries.items()):
+        if sha not in scanned:
+            problems.append(
+                f"{label}: allow-list entry {sha} is for a blob not in scanned history"
+            )
+        elif found[sha] != expected:
+            problems.append(
+                f"{label}: allow-list entry {sha} expected {expected}, found {found[sha]}"
+            )
+        else:
+            passed_hits += found[sha]
+            passed_blobs += 1
+    if tally is not None:
+        tally["allowed_hits"] = tally.get("allowed_hits", 0) + passed_hits
+        tally["allowed_blobs"] = tally.get("allowed_blobs", 0) + passed_blobs
+    return hits + problems
 
 
 def check_paths_never_tracked(root: Path) -> list[str]:
@@ -167,12 +213,22 @@ def check_paths_never_tracked(root: Path) -> list[str]:
     ]
 
 
-def check_no_absolute_paths(root: Path) -> list[str]:
-    return scan_blobs(root, ABSOLUTE_PATH, "absolute path in history")
+def check_no_absolute_paths(
+    root: Path,
+    allowed: Mapping[str, AllowEntry] | None = None,
+    tally: dict[str, int] | None = None,
+) -> list[str]:
+    return scan_blobs(root, ABSOLUTE_PATH, "absolute path in history", None, allowed, tally)
 
 
-def check_no_secrets(root: Path) -> list[str]:
-    return scan_blobs(root, SECRET_SHAPED, "secret-shaped string in history", _is_placeholder)
+def check_no_secrets(
+    root: Path,
+    allowed: Mapping[str, AllowEntry] | None = None,
+    tally: dict[str, int] | None = None,
+) -> list[str]:
+    return scan_blobs(
+        root, SECRET_SHAPED, "secret-shaped string in history", _is_placeholder, allowed, tally
+    )
 
 
 def check_ignore_rules_present(root: Path) -> list[str]:
@@ -187,11 +243,15 @@ def check_ignore_rules_present(root: Path) -> list[str]:
     return failures
 
 
-def run(root: Path) -> int:
+def run(root: Path, allowed: Mapping[str, Mapping[str, AllowEntry]] | None = None) -> int:
+    allowed = {} if allowed is None else allowed
+    tally = {"allowed_hits": 0, "allowed_blobs": 0}
+    abs_list = allowed.get("absolute path in history")
+    sec_list = allowed.get("secret-shaped string in history")
     checks = [
         ("no corpus path ever tracked", check_paths_never_tracked),
-        ("no absolute paths in history", check_no_absolute_paths),
-        ("no secret-shaped strings in history", check_no_secrets),
+        ("no absolute paths in history", lambda r: check_no_absolute_paths(r, abs_list, tally)),
+        ("no secret-shaped strings in history", lambda r: check_no_secrets(r, sec_list, tally)),
         ("ignore rules in place", check_ignore_rules_present),
     ]
     failures: list[str] = []
@@ -200,16 +260,18 @@ def run(root: Path) -> int:
         found = fn(root)
         print(f"{'FAIL' if found else 'ok  '}  {name}")
         failures.extend(found)
+    summary = f"allowed hits {tally['allowed_hits']} in {tally['allowed_blobs']} blobs"
 
     if failures:
         print("\nPRE-FLIGHT FAILED — nothing should be pushed or flipped.\n", file=sys.stderr)
+        print(summary, file=sys.stderr)
         for f in failures:
             print(f"  {f}", file=sys.stderr)
         return 1
     # The blob count is printed because a silent clean and a clean over nothing
     # read identically otherwise, which is precisely how the inherited version
     # hid for its whole life.
-    print(f"\npre-flight clean across all history ({blobs} blobs scanned)")
+    print(f"\npre-flight clean across all history ({blobs} blobs scanned); {summary}")
     return 0
 
 
@@ -220,7 +282,7 @@ def main() -> int:
         default=str(ROOT),
         help="repository to scan; point it at the anonymous clone for criterion 3(b)",
     )
-    return run(Path(p.parse_args().root))
+    return run(Path(p.parse_args().root), allowed=ALLOWED)
 
 
 if __name__ == "__main__":
