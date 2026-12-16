@@ -111,11 +111,11 @@ def reachable_keys(root: Path = ROOT, environ: dict | None = None) -> list[str]:
 
 
 def judged_for(labels: dict, query_id: str) -> dict[str, int]:
-    return {d: l for (q, d), l in labels.items() if q == query_id}
+    return {d: grade for (q, d), grade in labels.items() if q == query_id}
 
 
 def relevant(judged: dict[str, int], threshold: int) -> set[str]:
-    return {d for d, l in judged.items() if l >= threshold}
+    return {d for d, grade in judged.items() if grade >= threshold}
 
 
 def recall_at_k(ranking: list[str], rel: set[str], k: int) -> Fraction:
@@ -167,7 +167,10 @@ def score(rankings: dict[str, list[str]], labels: dict, query_ids: list[str]) ->
                 rel = relevant(judged, threshold)
                 r, n, j, h = (recall_at_k(rankings[q], rel, k), ndcg_at_k(rankings[q], judged, k),
                               judged_at_k(rankings[q], judged, k), hit_at_k(rankings[q], rel, k))
-                rec.append(r); ndc.append(n); jud.append(j); hits += h
+                rec.append(r)
+                ndc.append(n)
+                jud.append(j)
+                hits += h
                 per_query.setdefault(q, {}).update({
                     f"recall@{k}_{name}": float(r), f"hit@{k}_{name}": h,
                     f"ndcg@{k}": n, f"judged@{k}": float(j),

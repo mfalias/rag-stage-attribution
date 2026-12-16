@@ -33,7 +33,7 @@ CHECKS = ("check_artefact", "expected_sha256", "check_window_store", "check_corp
 
 def _config(tmp_path, labels=ALL_LABELS, override=None):
     c = tmp_path / "endpoint-config.json"
-    paths = {l: str(tmp_path / l) for l in sorted(labels)}
+    paths = {label: str(tmp_path / label) for label in sorted(labels)}
     paths.update(override or {})
     c.write_text(json.dumps(paths), encoding="utf-8")
     return c
@@ -55,8 +55,8 @@ def spy(monkeypatch):
 
     def window(b, s, w):
         calls.append(("window", Path(b).name, Path(s).name, Path(w).name))
-        return [es.ArtefactReport(l, "cd" * 32, True)
-                for l in ("window_store_manifest", "window_vectors", "window_texts")]
+        return [es.ArtefactReport(label, "cd" * 32, True)
+                for label in ("window_store_manifest", "window_vectors", "window_texts")]
 
     def tree(m, t):
         calls.append(("tree", Path(m).name, Path(t).name))

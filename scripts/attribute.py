@@ -67,7 +67,6 @@ import argparse
 import hashlib
 import json
 import sys
-from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 

@@ -423,7 +423,10 @@ def test_compare_refuses_an_uncommitted_sheet_before_any_read(tmp_path, monkeypa
 
 
 def test_mismatching_pairs_go_to_the_check_file_and_never_to_stdout(tmp_path, monkeypatch, capsys):
-    flip = lambda q, c: (RM if STAGE[(q, c)] == GF else GF) if (q, c) == PAIRS[0] else STAGE[(q, c)]
+    def flip(q, c):
+        if (q, c) == PAIRS[0]:
+            return RM if STAGE[(q, c)] == GF else GF
+        return STAGE[(q, c)]
     args, out, _ = setup("compare", tmp_path, monkeypatch, filled_stage=flip)
     assert hc.main(args) == 0
     check = json.loads(out.read_text(encoding="utf-8"))
@@ -521,5 +524,5 @@ def test_the_docstring_usage_names_every_argparse_option():
     subparsers = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
     for name, sub in subparsers.choices.items():
         options = {o for a in sub._actions for o in a.option_strings if o not in ("-h", "--help")}
-        line = next(l for l in hc.__doc__.splitlines() if l.strip().startswith(name + " "))
+        line = next(doc_line for doc_line in hc.__doc__.splitlines() if doc_line.strip().startswith(name + " "))
         assert set(re.findall(r"--[a-z][a-z0-9-]*", line)) == options, name

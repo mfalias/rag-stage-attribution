@@ -30,8 +30,13 @@ Hand-worked fixture (window size 4, stride 2, so the arithmetic stays small):
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
+import re
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -40,6 +45,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import passage_windows as pw  # noqa: E402
 import pool_candidates as pc  # noqa: E402
+import embeddings  # noqa: E402
 
 DOC_A = "alpha beta gamma delta alpha alpha"
 DOC_B = "beta beta epsilon"
@@ -336,14 +342,6 @@ def test_a_segment_outside_every_window_fails_even_when_excluded():
 # 2026-10-28 window-store reads entry): the store, the query vectors and the CLI. These tests make
 # and remove their own named temp directories and never use tmp_path. Fixture ids are
 # distinctive and match neither real id pattern.
-import hashlib
-import json
-import re
-import shutil
-import tempfile
-from pathlib import Path
-
-import embeddings
 
 FX_PREFIX = "pw-dense-test-"
 FX_BUILD = "2000-01-01-windows-build"

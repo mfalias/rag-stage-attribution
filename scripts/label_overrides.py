@@ -60,7 +60,7 @@ def frozen_labels() -> dict[tuple[str, str], int]:
         raise SystemExit(
             f"relevance-labels.jsonl: sha256 {digest}, pinned {freeze_suites.LABELS_SHA256}"
         )
-    rows = [json.loads(l) for l in freeze_suites.LABELS_OUT.read_text(encoding="utf-8").splitlines() if l]
+    rows = [json.loads(line) for line in freeze_suites.LABELS_OUT.read_text(encoding="utf-8").splitlines() if line]
     return {(r["query_id"], r["doc_id"]): r["label"] for r in rows}
 
 
@@ -128,8 +128,8 @@ def added_since_freeze() -> list[tuple]:
         ).stdout
     except (OSError, subprocess.CalledProcessError) as exc:
         raise SystemExit(f"cannot diff {rel} against {freeze_suites.LABELS_FREEZE_COMMIT}: {exc}")
-    added = grade_bullets([l[1:] for l in out.splitlines() if l.startswith("+") and not l.startswith("+++")])
-    removed = grade_bullets([l[1:] for l in out.splitlines() if l.startswith("-") and not l.startswith("---")])
+    added = grade_bullets([ln[1:] for ln in out.splitlines() if ln.startswith("+") and not ln.startswith("+++")])
+    removed = grade_bullets([ln[1:] for ln in out.splitlines() if ln.startswith("-") and not ln.startswith("---")])
     net = list(added)
     for r in removed:
         if r in net:

@@ -6,7 +6,6 @@ The exceptions pinned are the current ones: no logic change goes with these test
 
 from __future__ import annotations
 
-import json
 import locale
 import sys
 from pathlib import Path

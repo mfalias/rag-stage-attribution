@@ -292,13 +292,21 @@ def test_counts_without_truncated_drop_exactly_the_truncated_rows():
     both = at.counts_both_ways(run_pass(answers_with({("q1", 10): "max_tokens", ("q2", 5): "max_tokens"})))
     assert both["counts"]["bm25 k=10"]["generation_failure"] == 1 and both["counts"]["bm25 k=5"]["residual"] == 1
     w = both["counts_without_truncated"]
-    assert w["bm25 k=10"]["answers"] == 1 and w["bm25 k=10"]["generation_failure"] == 0 and w["bm25 k=10"]["residual"] == 1
+    assert (
+        w["bm25 k=10"]["answers"] == 1
+        and w["bm25 k=10"]["generation_failure"] == 0
+        and w["bm25 k=10"]["residual"] == 1
+    )
     assert w["bm25 k=5"]["answers"] == 1 and w["bm25 k=5"]["residual"] == 0 and w["bm25 k=5"]["correct"] == 1
     # a truncated retrieval_miss leaves the split and its sub-reason
     rm = [{"configuration": "bm25 k=5", "outcome": "retrieval_miss", "sub_reason": "not_in_top_k", "truncated": True},
-          {"configuration": "bm25 k=5", "outcome": "retrieval_miss", "sub_reason": "retrieved_window_missed", "truncated": False}]
+          {"configuration": "bm25 k=5", "outcome": "retrieval_miss",
+           "sub_reason": "retrieved_window_missed", "truncated": False}]
     c = at.counts_both_ways(rm)["counts_without_truncated"]["bm25 k=5"]
-    assert c["retrieval_miss"] == 1 and c["retrieval_miss_by_sub_reason"] == {"retrieved_window_missed": 1, "not_in_top_k": 0}
+    assert (
+        c["retrieval_miss"] == 1
+        and c["retrieval_miss_by_sub_reason"] == {"retrieved_window_missed": 1, "not_in_top_k": 0}
+    )
 
 
 def test_counts_are_unchanged_and_both_ways_agree_with_nothing_truncated():

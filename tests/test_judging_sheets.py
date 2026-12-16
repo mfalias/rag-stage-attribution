@@ -7,7 +7,6 @@ has no grade-2 document. No test runs a live judgement or reads the real sheets.
 
 from __future__ import annotations
 
-import csv
 import subprocess
 import sys
 from pathlib import Path

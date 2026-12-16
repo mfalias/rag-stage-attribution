@@ -262,7 +262,7 @@ def test_exclude_conversion_is_sorted_and_independent_of_row_order(tmp_path: Pat
     assert _run(["write", "--sheet", str(first), "--out", str(out1)]).returncode == 0
     assert _run(["write", "--sheet", str(second), "--out", str(out2)]).returncode == 0
     assert out1.read_text() == out2.read_text()
-    assert [json.loads(l)["query_id"] for l in out1.read_text().splitlines()] == ["q1", "q2"]
+    assert [json.loads(line)["query_id"] for line in out1.read_text().splitlines()] == ["q1", "q2"]
 
 
 def test_unjudged_rows_are_skipped_and_counted(tmp_path: Path) -> None:

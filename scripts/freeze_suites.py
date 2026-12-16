@@ -290,7 +290,7 @@ def do_verify() -> None:
     print(f"labels: working tree and {LABELS_FREEZE_COMMIT} both match the pinned sha256  OK")
 
     fresh = consolidate()
-    on_disk = [json.loads(l) for l in LABELS_OUT.read_text(encoding="utf-8").splitlines() if l]
+    on_disk = [json.loads(line) for line in LABELS_OUT.read_text(encoding="utf-8").splitlines() if line]
     if fresh != on_disk:
         raise SystemExit("relevance-labels.jsonl does not match the sheets")
     print(f"labels: {len(on_disk)} pairs, rebuild identical to the sheets  OK")
