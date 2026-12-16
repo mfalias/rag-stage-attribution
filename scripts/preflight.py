@@ -95,7 +95,31 @@ MUST_BE_IGNORED = ("data/", ".env", ".env.local", "anything.key")
 # Scan label -> blob sha (40 lowercase hex) -> (expected hits, reason). Empty until a
 # reviewed data commit adds entries; main() is the only caller that passes it.
 AllowEntry = tuple[int, str]
-ALLOWED: dict[str, dict[str, AllowEntry]] = {}
+ALLOWED: dict[str, dict[str, AllowEntry]] = {
+    "absolute path in history": {
+        "309431fc9ab6ce351263adb6fca0c2ae3f7b697f":
+            (1, "prefix list literal in the endpoint log checker"),
+        "dff0942daae71bfc921d516635d6fb0c77f631cc":
+            (1, "the same prefix list literal, earlier version of the checker"),
+        "3d8fddeb02d824b523ac77d70108a2f00a426f27": (2, "test fixtures with a made-up user name"),
+        "8373ed3563bdb854f1022a1bb913c19cb688d850": (1, "test fixture with a made-up user name"),
+    },
+    "secret-shaped string in history": {
+        "ddd0680f5a9942c3c75471d663cb0cb3aec433da": (5, "test fixtures: a dummy environment value"),
+        "59b9f6cc8b1bf5140126dde96f2da3fa96c66806":
+            (2, "the same dummy value, earlier version of the test file"),
+        "2c3e7399d9ea7947499fe319ecc86e300df7f820":
+            (1, "the same dummy value, earlier version of the test file"),
+        "b88bd39df6751d9b7b5ba7e206bb6e60f65d399e": (
+            1,
+            "public meeting-notice text quoted in the k10 dev run record, not a credential of ours",
+        ),
+        "9a9444804e9392d977d3e64e702842e06507d5c0": (
+            1,
+            "public meeting-notice text quoted in the k5 dev run record, not a credential of ours",
+        ),
+    },
+}
 _SHA40 = re.compile(r"[0-9a-f]{40}")
 
 

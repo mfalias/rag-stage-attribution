@@ -293,3 +293,15 @@ def test_allowed_hits_do_not_use_up_the_hit_cap(tmp_path: Path) -> None:
     allowed = {sha: (21, "fixture: more hits than the cap")}
     assert pf.check_no_absolute_paths(repo, allowed=allowed, tally=tally) == []
     assert tally["allowed_hits"] == 21
+
+
+# --- the allow-list data guard, added 2026-12-16 ---
+
+
+def test_allowlist_entries_have_a_count_and_a_reason() -> None:
+    """Every ALLOWED entry names a full blob sha and carries a positive count and a reason."""
+    for label, entries in pf.ALLOWED.items():
+        for sha, (count, reason) in entries.items():
+            assert pf._SHA40.fullmatch(sha), (label, sha)
+            assert isinstance(count, int) and count >= 1, (label, sha)
+            assert isinstance(reason, str) and reason.strip(), (label, sha)
