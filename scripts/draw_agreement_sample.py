@@ -38,8 +38,8 @@ yields an empty exclusion set and the draw looks fine. The two-way check in
 load_eligible closes that: an empty or reworded parse leaves pairs in EXCLUDED
 with nothing behind them, which is fatal in the second direction, so a broken
 parse fails closed. The parse reads only the dated sections, so the preamble's
-format example is out of scope by structure rather than by punctuation. The log 
-stays the authority; the constant is checked against it by code rather than by 
+format example is out of scope by structure rather than by punctuation. The log
+stays the authority; the constant is checked against it by code rather than by
 hand, and every pair in it must still exist in the sheet or the draw refuses to run.
 
 Blindness
