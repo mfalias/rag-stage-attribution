@@ -147,3 +147,149 @@ def test_run_exits_1_on_a_planted_leak(tmp_path: Path) -> None:
 def test_run_exits_0_on_a_clean_repo(tmp_path: Path) -> None:
     repo = _repo(tmp_path, {"README.md": "clean\n", "manifests/corpus-manifest.json": "{}\n"})
     assert pf.run(repo) == 0
+
+
+# --- the allow-list (criterion 3), added 2026-12-16 -------------------------
+#
+# Every test below except the reasons test passes its own allowed mapping, so the
+# real entries (a later data commit) cannot change what they test. Fixture shas are
+# computed with git in the temporary repository; no sha from this repository's
+# history is written here.
+
+ABS_LABEL = "absolute path in history"
+SEC_LABEL = "secret-shaped string in history"
+
+
+def _home_line(tail: str = "rag/data") -> str:
+    return "corpus lives at " + "/Us" + "ers/someone/" + tail + "\n"
+
+
+def _key_line() -> str:
+    key = "api" + "_key"
+    return f"{key}: pa-NOTAREALKEY_00000000000000000000\n"
+
+
+def _blob(repo: Path, path: str) -> str:
+    r = subprocess.run(["git", "rev-parse", "HEAD:" + path], cwd=repo,
+                       capture_output=True, text=True, check=True)
+    return r.stdout.strip()
+
+
+def _absent_sha(repo: Path) -> str:
+    """A well-formed blob sha for content that was never committed."""
+    r = subprocess.run(["git", "hash-object", "--stdin"], cwd=repo, input="never committed\n",
+                       capture_output=True, text=True, check=True)
+    return r.stdout.strip()
+
+
+def test_allowed_absolute_path_blob_does_not_fail(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, {"notes.md": _home_line()})
+    sha = _blob(repo, "notes.md")
+    assert pf.check_no_absolute_paths(repo) != []
+    allowed = {sha: (1, "fixture: a planted home path")}
+    assert pf.check_no_absolute_paths(repo, allowed=allowed) == []
+
+
+def test_allowed_secret_blob_does_not_fail(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, {"conf.yml": _key_line()})
+    sha = _blob(repo, "conf.yml")
+    assert pf.check_no_secrets(repo) != []
+    allowed = {sha: (1, "fixture: a planted key-shaped line")}
+    assert pf.check_no_secrets(repo, allowed=allowed) == []
+
+
+def test_unlisted_hit_still_fails_beside_an_allowed_one(tmp_path: Path) -> None:
+    """The list narrows the check; it does not switch it off."""
+    repo = _repo(tmp_path, {"a.md": _home_line("one"), "b.md": _home_line("two")})
+    assert len(pf.check_no_absolute_paths(repo)) == 2
+    allowed = {_blob(repo, "a.md"): (1, "fixture: allowed")}
+    hits = pf.check_no_absolute_paths(repo, allowed=allowed)
+    assert len(hits) == 1, hits
+    assert "b.md" in hits[0]
+    assert "a.md" not in hits[0]
+
+
+def test_allow_entry_does_not_cross_checks(tmp_path: Path, capsys) -> None:
+    """An entry under one check's label excuses nothing in another check."""
+    repo = _repo(tmp_path, {"both.md": _home_line() + _key_line()})
+    sha = _blob(repo, "both.md")
+    allowed = {ABS_LABEL: {sha: (1, "fixture: allowed for the path check only")}}
+    assert pf.run(repo, allowed=allowed) == 1
+    captured = capsys.readouterr()
+    assert "ok    no absolute paths in history" in captured.out
+    assert "FAIL  no secret-shaped strings in history" in captured.out
+    assert SEC_LABEL + ":" in captured.err
+    assert ABS_LABEL + ":" not in captured.err
+
+
+def test_stale_entry_fails(tmp_path: Path) -> None:
+    """An entry whose blob is not in the scanned history is a claim nobody checks."""
+    repo = _repo(tmp_path, {"notes.md": "clean\n"})
+    stale = _absent_sha(repo)
+    failures = pf.check_no_absolute_paths(repo, allowed={stale: (1, "fixture: stale")})
+    assert len(failures) == 1, failures
+    assert stale in failures[0]
+    assert "not in scanned history" in failures[0]
+
+
+def test_hit_count_mismatch_fails(tmp_path: Path) -> None:
+    """A blob cannot change, so a changed count means the pattern did: re-review."""
+    repo = _repo(tmp_path, {"notes.md": _home_line("one") + _home_line("two")})
+    sha = _blob(repo, "notes.md")
+    failures = pf.check_no_absolute_paths(repo, allowed={sha: (1, "fixture: one hit expected")})
+    assert len(failures) == 1, failures
+    assert sha in failures[0]
+    assert "expected 1, found 2" in failures[0]
+
+
+def test_malformed_sha_key_fails(tmp_path: Path) -> None:
+    repo = _repo(tmp_path, {"notes.md": "clean\n"})
+    for key in ("a" * 39, "A" * 40):
+        failures = pf.check_no_absolute_paths(repo, allowed={key: (1, "fixture: malformed")})
+        assert len(failures) == 1, failures
+        assert "malformed" in failures[0]
+
+
+def test_clean_run_prints_allowed_counts(tmp_path: Path, capsys) -> None:
+    repo = _repo(tmp_path, {"notes.md": _home_line(), "README.md": "clean\n"})
+    allowed = {ABS_LABEL: {_blob(repo, "notes.md"): (1, "fixture: allowed")}}
+    assert pf.run(repo, allowed=allowed) == 0
+    out = capsys.readouterr().out
+    assert "pre-flight clean across all history" in out
+    assert "allowed hits 1 in 1 blobs" in out
+
+
+def test_gate_and_clone_agree(tmp_path: Path, capsys) -> None:
+    """Criterion 3 runs the same code at the gate and on the clone. With an allowed
+    hit, both runs must reach the same verdict and print the same lines."""
+    src = tmp_path / "src"
+    src.mkdir()
+    repo = _repo(src, {"notes.md": _home_line(), "README.md": "clean\n"})
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "clone", "-q", "--no-local", str(repo), str(clone)], check=True)
+    allowed = {ABS_LABEL: {_blob(repo, "notes.md"): (1, "fixture: allowed")}}
+    assert pf.run(repo, allowed=allowed) == 0
+    gate_out = capsys.readouterr().out
+    assert pf.run(clone, allowed=allowed) == 0
+    clone_out = capsys.readouterr().out
+    assert gate_out == clone_out
+
+
+def test_allowlist_reasons_trip_no_pattern() -> None:
+    """preflight.py scans its own blob, so no reason may match either pattern."""
+    assert set(pf.ALLOWED) <= {ABS_LABEL, SEC_LABEL}
+    for entries in pf.ALLOWED.values():
+        for _count, reason in entries.values():
+            assert not pf.ABSOLUTE_PATH.search(reason), reason
+            assert not pf.SECRET_SHAPED.search(reason), reason
+
+
+def test_allowed_hits_do_not_use_up_the_hit_cap(tmp_path: Path) -> None:
+    """Allowed hits are counted, not collected, so 21 of them leave the 20-hit cap alone."""
+    repo = _repo(tmp_path, {"notes.md": "".join(_home_line(f"n{i}") for i in range(21))})
+    sha = _blob(repo, "notes.md")
+    assert len(pf.check_no_absolute_paths(repo)) == 20
+    tally: dict[str, int] = {}
+    allowed = {sha: (21, "fixture: more hits than the cap")}
+    assert pf.check_no_absolute_paths(repo, allowed=allowed, tally=tally) == []
+    assert tally["allowed_hits"] == 21
