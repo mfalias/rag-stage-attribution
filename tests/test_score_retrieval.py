@@ -64,6 +64,17 @@ Q1_NDCG10 = (2 / math.log2(3) + 1 / math.log2(5) + 2 / math.log2(8)) / Q1_IDCG
 Q2_NDCG = 0.5
 
 
+@pytest.fixture(autouse=True)
+def _fresh_attempt_count(monkeypatch):
+    """Each test starts with the guard's attempt counter at 0; the old value comes back after.
+
+    The counter is a module global that a blocked attempt raises and nothing lowers, so
+    test_network_guard_blocks_and_counts would leave 2 behind for every later run that
+    checks it.
+    """
+    monkeypatch.setattr(sr, "NETWORK_ATTEMPTS", 0)
+
+
 @pytest.fixture
 def m():
     return sr.score(RUN_A, LABELS, QUERIES)
