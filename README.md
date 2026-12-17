@@ -12,14 +12,14 @@ asks what generation did with what it was given.
 
 ## Status
 
-**Early. Nothing here is finished, and no retrieval number exists yet.**
+**In progress, not yet shipped.** Retrieval has been measured on the dev suite for BM25 and dense retrieval; this README does not report those figures yet.
 
 | Milestone | State |
 |---|---|
-| Corpus fetched, checksummed, manifest committed | **partial** — corpus and manifest done; see below |
-| Relevance set, labelling protocol, frozen suites | **partial** — protocol written and pooling built; **no query written, no label assigned** |
-| Retrieval measured against a stated baseline | not started |
-| Stage attribution and the endpoint | not started |
+| Corpus fetched, checksummed, manifest committed | fetched and checksummed, manifest committed; see below |
+| Relevance set, labelling protocol, frozen suites | 1,000 labelled pairs over 50 hand-written queries; protocol written and intra-rater agreement measured; dev and holdout suites frozen |
+| Retrieval measured against a stated baseline | BM25 and dense retrieval measured on the dev suite |
+| Stage attribution and the endpoint | attribution rule committed and run on the dev suite; containerised endpoint and request logging built; a 25-pair hand-check found 1 mismatch against a bar of zero |
 
 ## The corpus
 
@@ -65,11 +65,11 @@ prose.
 
 ## The relevance set
 
-**Not built yet.** The protocol that governs it is written and committed first,
+**Built and frozen.** The protocol that governs it is written and committed first,
 deliberately — [docs/labelling-protocol.md](docs/labelling-protocol.md). A
 protocol written after labelling describes what was done rather than
-constraining it, and the relevance set is the artefact every number here will
-rest on.
+constraining it, and the relevance set is the artefact every number here
+rests on.
 
 ```
 .venv/bin/python scripts/validate_queries.py       # check the hand-written queries, non-zero on failure
@@ -90,7 +90,7 @@ committed record, the same arrangement the corpus uses.
 .venv/bin/python scripts/embed_corpus.py verify  # re-derive the digest off the bytes on disk
 ```
 
-Three properties of the design worth stating before any number exists:
+Three properties of the design worth stating before reading any number:
 
 - **Every query is hand-written by a person** — not drafted by a model and
   adjudicated, not lifted from corpus text, not taken from a benchmark. A query
@@ -99,8 +99,8 @@ Three properties of the design worth stating before any number exists:
 - **Candidates are pooled by retriever, and the cost of that is stated rather
   than buried**: a relevant document that no pooling system surfaces can never
   be labelled relevant, so measured recall is bounded by the pool, not by the
-  corpus. Pooling runs in two declared phases — lexical now, dense once an
-  embedding model is chosen — and the suites freeze only after both.
+  corpus. Pooling ran in two declared phases, lexical first and then dense with
+  `voyage-4-lite`, and the suites were frozen only after both.
 - **The labelling sheet withholds the retriever's ordering.** Rank and score are
   removed and rows are shuffled under a fixed seed, so judgements are not
   anchored to the thing being measured.
