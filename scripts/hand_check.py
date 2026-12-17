@@ -153,11 +153,31 @@ def compare(rows: list[dict], key: dict[str, dict], computed: dict) -> dict:
             "distinct_queries": len({p["query_id"] for p in key.values()})}
 
 
+SEED_UNREADABLE = "refused: the seed file could not be read"
+SEED_NOT_UTF8 = "refused: the seed file is not valid UTF-8"
+SEED_NOT_JSON = "refused: the seed file is not valid JSON"
+SEED_NOT_OBJECT = "refused: the seed file is not a JSON object"
+
+
 def read_seed(path: Path) -> int:
     path = Path(path)
     if not path.exists():
         raise SystemExit(f"the seed file {path} does not exist")
-    seed = json.loads(path.read_text(encoding="utf-8")).get("seed")
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        raise SystemExit(SEED_UNREADABLE) from None
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise SystemExit(SEED_NOT_UTF8) from None
+    try:
+        record = json.loads(text)
+    except ValueError:
+        raise SystemExit(SEED_NOT_JSON) from None
+    if not isinstance(record, dict):
+        raise SystemExit(SEED_NOT_OBJECT)
+    seed = record.get("seed")
     if isinstance(seed, bool) or not isinstance(seed, int):
         raise SystemExit(f"refused: the seed is not an integer in {path}")
     return seed
