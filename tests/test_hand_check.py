@@ -234,6 +234,41 @@ def test_the_seed_must_be_an_integer(tmp_path):
     assert hc.read_seed(p) == 20261201
 
 
+SEED_NOT_JSON = "refused: the seed file is not valid JSON"
+SEED_NOT_OBJECT = "refused: the seed file is not a JSON object"
+SEED_NOT_UTF8 = "refused: the seed file is not valid UTF-8"
+SEED_UNREADABLE = "refused: the seed file could not be read"
+
+
+@pytest.mark.parametrize("content, message", [
+    (b'{"seed": 1', SEED_NOT_JSON),
+    (b"", SEED_NOT_JSON),
+    (b"\xef\xbb\xbf" + b'{"seed": 1}', SEED_NOT_JSON),
+    (b"[1]", SEED_NOT_OBJECT),
+    (b"1", SEED_NOT_OBJECT),
+    (b'"1"', SEED_NOT_OBJECT),
+    (b"\xff\xfe", SEED_NOT_UTF8),
+])
+def test_a_malformed_seed_file_refuses_with_a_fixed_message(tmp_path, content, message):
+    p = tmp_path / "seed.json"
+    p.write_bytes(content)
+    with pytest.raises(SystemExit) as e:
+        hc.read_seed(p)
+    assert str(e.value) == message
+    assert str(tmp_path) not in str(e.value)
+    assert e.value.__cause__ is None
+    assert e.value.__context__ is None or e.value.__suppress_context__
+
+
+def test_an_unreadable_seed_file_refuses_with_a_fixed_message(tmp_path):
+    p = tmp_path / "seed.json"
+    p.mkdir()
+    with pytest.raises(SystemExit) as e:
+        hc.read_seed(p)
+    assert str(e.value) == SEED_UNREADABLE
+    assert e.value.__cause__ is None and e.value.__suppress_context__
+
+
 def test_draw_writes_a_record_with_no_computed_stage_that_names_its_reads(tmp_path, monkeypatch):
     results = results_of((p["query_id"], p["configuration"], p["stage"]) for p in pool_of(40, 20))
     args, out, _ = setup("draw", tmp_path, monkeypatch, results=results)
