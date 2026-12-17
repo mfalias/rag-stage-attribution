@@ -143,6 +143,22 @@ documents over 500 words. The Federal Register runs a median of 829 words with
 **72.9% over 500** and 22.6% over 2,000, which is the difference between a corpus
 with passages to retrieve and a corpus of one-passage documents.
 
+## Lint and type check
+
+Lint is gated on ruff with pycodestyle errors and pyflakes only (E and F) at line
+length 120, set in `ruff.toml`. mypy is run and its count reported; it is not a
+gate. Both are pinned in `requirements-lint.txt` and installed into a venv beside
+the checkout rather than inside it, so neither the tools nor their caches land in
+the repository or in `.venv/`. Run from the repository root:
+
+```
+python3 -m venv ../rag-stage-attribution-lint                                  # once
+../rag-stage-attribution-lint/bin/python -m pip install -r requirements-lint.txt
+
+git ls-files -z '*.py' | xargs -0 ../rag-stage-attribution-lint/bin/ruff check --no-cache     # the gate, non-zero on any finding
+git ls-files -z '*.py' | xargs -0 ../rag-stage-attribution-lint/bin/mypy --ignore-missing-imports --cache-dir ../rag-stage-attribution-lint/mypy-cache   # reported, not gated
+```
+
 ## Not in scope
 
 No fine-tuning, no vector database as infrastructure, no chat UI, no multi-hop or

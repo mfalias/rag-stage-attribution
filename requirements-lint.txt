@@ -1,0 +1,10 @@
+# Lint and type-check tools only (README, "Lint and type check"). Installed into
+# their own venv outside the repository, never into .venv/: nothing here is
+# imported by the code, the tests or the image, so requirements.txt, .venv/ and
+# the image stay as they are.
+#
+# Pinned exactly, like requirements.txt. ruff 0.17.7 and mypy 2.4.1 are the
+# versions the 2026-12-16 lint and type-check counts were taken with (checked
+# 2026-12-16). Their own dependencies are not pinned here.
+ruff==0.17.7
+mypy==2.4.1

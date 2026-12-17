@@ -1,0 +1,6 @@
+# The lint gate: pycodestyle errors (E) and pyflakes (F) at line length 120.
+# The tools are pinned in requirements-lint.txt; README "Lint and type check" has the commands.
+line-length = 120
+
+[lint]
+select = ["E", "F"]

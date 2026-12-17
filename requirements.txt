@@ -12,6 +12,7 @@
 # Installed into .venv/ (gitignored), never the base environment. On 2026-08-27
 # these went into base conda by mistake during the corpus embed and had to be
 # backed out; that is what this file exists to prevent recurring.
+# The lint tools are pinned apart, in requirements-lint.txt (README, "Lint and type check").
 #
 #   python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt
 #   .venv/bin/python scripts/embed_corpus.py run --queries <dev-only query file> --out-dir <new directory>
