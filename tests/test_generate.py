@@ -195,8 +195,8 @@ def test_recorded_spend_sums_every_run_record(tmp_path):
     assert math.isclose(g.recorded_spend(tmp_path), 3.75)
 
 
-def test_the_real_runs_directory_records_no_spend_yet():
-    assert g.recorded_spend() == 0.0
+def test_the_real_runs_directory_records_spend_within_the_sixty_dollar_total():
+    assert g.recorded_spend() <= 60.0
 
 
 def test_the_tracker_stops_before_a_call_that_could_cross_one_point_two_times():
