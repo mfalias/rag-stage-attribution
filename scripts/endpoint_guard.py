@@ -31,7 +31,7 @@ LABEL_KEY_REACHABLE = "refusing to start: a provider key is reachable"
 BLOCKED_MESSAGE = "network call blocked by the endpoint guard"
 
 # Copied from scripts/score_retrieval.py, never imported from it; test 15 compares the two by ast.
-PROVIDER_KEYS = ("VOYAGE_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY")
+PROVIDER_KEYS = ("VOYAGE_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY")
 
 _LOOPBACK = ("127.0.0.1", "::1")
 _state: dict = {"originals": None, "socket_class": None, "port": None, "bind": None, "blocked": 0}

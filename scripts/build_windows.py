@@ -363,7 +363,7 @@ def _write_windows(run_id: str, cut_docs: list[tuple[str, str, list]]) -> dict:
 BUILD_RUN_ID_PATTERN = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}-windows-build(-[0-9]+)?$")
 # score_retrieval.PROVIDER_KEYS, restated: the build must not import score_retrieval, which
 # installs a network guard (entry items 4 and 9(f)); a test pins this copy to the original.
-PROVIDER_KEYS = ("VOYAGE_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY")
+PROVIDER_KEYS = ("VOYAGE_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY")
 BUILD_MODEL = "voyage-4-lite"
 BUILD_DIMENSION = 1024
 BUILD_INPUT_TYPE = "document"

@@ -84,7 +84,7 @@ K_MAX = max(K_VALUES)
 THRESHOLDS = {"grade2": 2, "grade1": 1}
 
 # Spec §6.2: keys whose presence refuses a run, in the environment or in .env.
-PROVIDER_KEYS = ("VOYAGE_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY")
+PROVIDER_KEYS = ("VOYAGE_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY")
 
 # --- $0.00 enforcement --------------------------------------------------------
 
