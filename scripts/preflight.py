@@ -118,6 +118,8 @@ ALLOWED: dict[str, dict[str, AllowEntry]] = {
             1,
             "public meeting-notice text quoted in the k5 dev run record, not a credential of ours",
         ),
+        "9bcbbcae63f69c2347f73057ee2ae2f1792303e6":
+            (5, "later version of the test file: the same dummy environment value"),
     },
 }
 _SHA40 = re.compile(r"[0-9a-f]{40}")
