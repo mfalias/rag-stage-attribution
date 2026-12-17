@@ -161,6 +161,8 @@ unchanged.
 3. **Spend is recorded, not asserted.** The run record carries a call count and
    `spend_usd`. Zero calls gives `0.00`, and a non-zero count fails the run.
 
+*2026-12-17, MF's ruling of 2026-12-17: the key list gains `ANTHROPIC_AUTH_TOKEN`.* `PROVIDER_KEYS` in `scripts/score_retrieval.py`, and its pinned copies in `scripts/endpoint_guard.py` and `scripts/build_windows.py`, name `VOYAGE_API_KEY`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and `OPENAI_API_KEY` from `1823309`: the Anthropic SDK also authenticates with `ANTHROPIC_AUTH_TOKEN`, so a run that could reach it is not keyless. Item 2 above is not edited.
+
 ## 7. Run record and reproduction
 
 Each run writes `runs/<run_id>/run.json`, committed:

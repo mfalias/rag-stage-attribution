@@ -555,6 +555,8 @@ Every refusal prints a fixed label, with a count where one applies, and never a 
 
 *Annotation, 2026-12-11, MF's ruling D2c of 2026-12-11: request logging.* §8 now specifies request logging. The endpoint logs the client's POST /rank calls like any request, and token usage stays per answer in the client's `run.json` (§8.8). The client is unchanged. The text above is not edited.
 
+*Annotation, 2026-12-17, MF's ruling of 2026-12-17: the first bullet's gap is closed.* `PROVIDER_KEYS` in `scripts/endpoint_guard.py`, `scripts/score_retrieval.py` and `scripts/build_windows.py` name `ANTHROPIC_AUTH_TOKEN` from `1823309`. The endpoint's entry point and every $0.00 process that calls `score_retrieval.reachable_keys()` now refuse when it is reachable, and the keyed window build refuses it in `.env`, as each does for the other provider keys. Test 15 still compares the endpoint's copy with score_retrieval's, and test 15b pins the new name. The text above is not edited.
+
 ### 10.11 The generation config
 
 The client reads its config from the file named by the environment variable `ENDPOINT_GENERATE_CONFIG`, which must be an absolute path. The file is JSON with exactly four keys, each an absolute path:
