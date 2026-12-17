@@ -193,3 +193,5 @@ more than a clean checkout gives.
   queries are the uncertainty statement, per `labelling-protocol.md` §9.
 - **Now #3.** Attribution reads the same labels through the same `load()`, and is specified
   separately.
+
+*2026-12-17 (ruled by MF): known limitation of the manifest and tokenizer loaders.* `load_manifest` in `scripts/pool_candidates.py` and `scripts/pool_document_stats.py` raises an unreadable, undecodable or malformed corpus manifest as the underlying Python exception, not a fixed refusal. The window build's count and prep stages and dense `select` wrap it; other commands, among them `score_retrieval`'s `rank`, `passage_windows`' BM25 `select` and `verify`, and `pool_candidates`' `pool` and `verify`, show a traceback naming the manifest path. `tests/test_load_manifest.py` pins the current exceptions. `embeddings.LocalVoyageTokenizer` refuses an absent, unreadable, non-UTF-8 or unparsable tokenizer file with fixed messages, but any other read error, or a missing `tokenizers` package, is raised as is. The text above is not edited.
