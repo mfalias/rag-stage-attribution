@@ -43,7 +43,7 @@ WORD = "omegatext"
 SENTINELS = (*DOC_IDS, WORD)
 TODAY = dt.date(2026, 11, 10)
 # Restated, not imported: importing score_retrieval here would install its guard.
-PROVIDER_KEYS = ("VOYAGE_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY")
+PROVIDER_KEYS = ("VOYAGE_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY")
 # Two bytes of UTF-8 in the fixture tokenizer file, as in tests/test_embeddings.py.
 _TOKENIZER_BYTES = b'{"fixture": "caf' + bytes([0xC3, 0xA9]) + b'"}'
 
