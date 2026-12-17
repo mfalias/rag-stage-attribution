@@ -251,6 +251,7 @@ KEY_CASES = [
     ({}, 'ANTHROPIC_API_KEY=""\n'),
     ({}, f"# ANTHROPIC_API_KEY={FIXTURE_VALUE}\nUNRELATED={FIXTURE_VALUE}\n"),
     ({"OPENAI_API_KEY": FIXTURE_VALUE}, f"VOYAGE_API_KEY={FIXTURE_VALUE}\n"),
+    ({"ANTHROPIC_AUTH_TOKEN": FIXTURE_VALUE}, None),
 ]
 
 
@@ -269,6 +270,15 @@ def test_15a_reachable_keys_match_score_retrievals_on_fixtures(tmp_path, environ
     )
     theirs = json.loads(out.stdout.strip().splitlines()[-1])
     assert eg.reachable_keys(tmp_path, environ) == theirs
+
+
+def test_15b_an_anthropic_auth_token_is_a_provider_key(tmp_path):
+    assert "ANTHROPIC_AUTH_TOKEN" in eg.PROVIDER_KEYS
+    assert "ANTHROPIC_AUTH_TOKEN" in SR_PROVIDER_KEYS
+    with pytest.raises(eg.Refusal) as exc:
+        eg.refuse_if_keys_reachable(tmp_path, {"ANTHROPIC_AUTH_TOKEN": FIXTURE_VALUE})
+    assert str(exc.value) == eg.LABEL_KEY_REACHABLE
+    assert FIXTURE_VALUE not in str(exc.value)
 
 
 @pytest.mark.parametrize("where", ["environ", "env_file"])
