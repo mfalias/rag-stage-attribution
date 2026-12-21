@@ -167,6 +167,8 @@ same count. Row order is bound by the query bound digest, not by the order of
 
 *Annotation, 2026-12-11, MF's ruling D2c of 2026-12-11: a writable mount for the log.* Every mount listed above is read-only. §8.6 adds one writable bind mount, the log directory at `/logs` in the container, named by `ENDPOINT_LOG_DIR` at run time and writable by uid 65534. Every data mount above stays read-only. The startup checks of this section do not cover the log directory; §8.6's own refusals do. The text above is not edited.
 
+*Annotation, 2026-12-21 (ruled by MF): the committed start.* `scripts/endpoint_container.py` holds the build and the run of this image: `build` refuses unless the tree is clean and passes the full HEAD as `CODE_COMMIT`, and `run` mounts every artefact read-only from a host config file given at run time, with `/logs` the one writable bind mount when a log directory is given, and passes no provider key. The text above is not edited.
+
 ## 4. The prediction
 
 For each transcript query, per system and per k, the prediction is the ordered list of
