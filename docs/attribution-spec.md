@@ -331,6 +331,8 @@ are enough to check the rule.
 
 *2026-12-17 (ruled by MF): known limitation of the hand-check's draw record read.* `_drawn` in `scripts/hand_check.py` reads the draw record without the guards `read_seed` now has, so an unreadable, undecodable or malformed draw record stops `sheet` or `compare` with a Python traceback rather than a fixed refusal; the record must be committed before either runs, and `draw` writes it in the shape they expect. The text above is not edited.
 
+*2026-12-21 (ruled by MF): the consequence of a hand-check mismatch, as the README states it.* In the dev milestone check, one of the 25 pairs mismatched, so the criterion is not met as written. The computed stage was correct: the pair has a third answering document whose passage was fully present in the context shown, and the hand label missed it. The filled sheet and the check file are left as committed, and whether the criterion counts as met is ruled at ship. The text above is not edited.
+
 ## 7. Cost: generation ceiling and embedding cost
 
 **Estimated per full pass: 50 queries × 4 configurations = 200 calls.** Context size uses
