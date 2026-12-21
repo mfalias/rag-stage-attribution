@@ -91,6 +91,15 @@ def test_placeholder_filter_does_not_swallow_a_real_key() -> None:
     assert pf._is_placeholder(f"{key}=CHANGEME")
 
 
+def test_build_windows_tests_carry_no_secret_shaped_line() -> None:
+    """A tracked test file's current text gives no secret-shaped hit, so edits stop adding allow-list entries."""
+    path = pf.ROOT / "tests" / "test_build_windows.py"
+    text = path.read_text(encoding="utf-8", errors="replace")
+    hits = [n for n, line in enumerate(text.splitlines(), 1)
+            if pf.SECRET_SHAPED.search(line) and not pf._is_placeholder(line)]
+    assert hits == [], f"secret-shaped lines at {hits}"
+
+
 # --- check 1, corpus paths --------------------------------------------------
 
 
