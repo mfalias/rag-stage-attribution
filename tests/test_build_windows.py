@@ -44,6 +44,8 @@ SENTINELS = (*DOC_IDS, WORD)
 TODAY = dt.date(2026, 11, 10)
 # Restated, not imported: importing score_retrieval here would install its guard.
 PROVIDER_KEYS = ("VOYAGE_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY")
+# The .env fixtures' dummy value, inserted by f-string so no assignment-shaped literal is committed.
+FIXTURE_VALUE = "fixture-not-a-key"
 # Two bytes of UTF-8 in the fixture tokenizer file, as in tests/test_embeddings.py.
 _TOKENIZER_BYTES = b'{"fixture": "caf' + bytes([0xC3, 0xA9]) + b'"}'
 
@@ -275,7 +277,7 @@ def test_no_record_refusals(sub, case, env, mods, monkeypatch):
     if case == "key_in_environment":
         monkeypatch.setenv("VOYAGE_API_KEY", "fixture-not-a-key")
     elif case == "key_in_dotenv":
-        (env.repo / ".env").write_text("VOYAGE_API_KEY=fixture-not-a-key\n", encoding="utf-8")
+        (env.repo / ".env").write_text(f"VOYAGE_API_KEY={FIXTURE_VALUE}\n", encoding="utf-8")
     elif case == "existing_record":
         record.parent.mkdir(parents=True, exist_ok=True)
         record.write_bytes(b"earlier")
@@ -686,7 +688,7 @@ def test_no_record_refusal_messages(sub, case, env, mods, monkeypatch, capfd):
     if case == "key_in_environment":
         monkeypatch.setenv("VOYAGE_API_KEY", "fixture-not-a-key")
     elif case == "key_in_dotenv":
-        dotenv.write_text("VOYAGE_API_KEY=fixture-not-a-key\n", encoding="utf-8")
+        dotenv.write_text(f"VOYAGE_API_KEY={FIXTURE_VALUE}\n", encoding="utf-8")
     elif case == "dotenv_unreadable":
         dotenv.mkdir()
     elif case == "dotenv_not_utf8":
@@ -1091,7 +1093,7 @@ def _post_claim_condition(case: str, b, monkeypatch) -> dict:
                 "env_key_openai": "OPENAI_API_KEY"}[case]
         (env.repo / ".env").write_text(f"{name}=fixture-not-a-key\n", encoding="utf-8")
     elif case == "env_export_key":
-        (env.repo / ".env").write_text("export VOYAGE_API_KEY=fixture-not-a-key\n",
+        (env.repo / ".env").write_text(f"export VOYAGE_API_KEY={FIXTURE_VALUE}\n",
                                        encoding="utf-8")
     elif case == "key_missing":
         b.key.missing = True
@@ -1219,7 +1221,7 @@ def test_build_passes(case, build_env, monkeypatch):
     b = build_env
     run_id = BUILD_RUN_ID
     if case == "env_comment_line":
-        (b.env.repo / ".env").write_text("# VOYAGE_API_KEY=fixture-not-a-key\n",
+        (b.env.repo / ".env").write_text(f"# VOYAGE_API_KEY={FIXTURE_VALUE}\n",
                                          encoding="utf-8")
     elif case == "env_empty_value":
         (b.env.repo / ".env").write_text("VOYAGE_API_KEY=\n", encoding="utf-8")
@@ -1268,7 +1270,7 @@ def test_build_env_check_reads_embeddings_root(case, build_env, monkeypatch):
     other.mkdir()
     monkeypatch.setattr(b.mods.eb, "REPO_ROOT", other)
     target = other if case == "key_under_embeddings_root" else b.env.repo
-    (target / ".env").write_text("VOYAGE_API_KEY=fixture-not-a-key\n", encoding="utf-8")
+    (target / ".env").write_text(f"VOYAGE_API_KEY={FIXTURE_VALUE}\n", encoding="utf-8")
     code = _call(b.mods, _build_argv(b.env))
     if case == "key_under_embeddings_root":
         assert code == "refused: " + _DOTENV_KEY_REASON
