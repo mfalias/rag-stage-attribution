@@ -1,7 +1,8 @@
-"""Round 2: the entry point, endpoint_app.main (tests 42 to 48, with 48a to 48d).
+"""Round 2: the entry point, endpoint_app.main (tests 42 to 48, with 48a to 48i).
 
-In-process tests replace endpoint_startup's two calls, load_served, build_app and
-make_server with recording stand-ins, so no test builds a fixture set or starts uvicorn.
+Tests of main replace endpoint_startup's two calls, load_served, build_app and make_server
+with recording stand-ins, and no test starts uvicorn. Tests 48d and 48f to 48h build a small
+synthetic fixture set in tmp_path (_load_fixture) to run load_served itself.
 Test 46 runs main in a subprocess. No test reads the real .env or environment: main takes
 environ and root, and every test passes a dict and tmp_path. The autouse fixture removes
 the guard and restores the socket module after each test. Task 8 adds tests 158 to 160, on
@@ -295,6 +296,86 @@ def test_48d_load_served_aligns_doc_ids_dev_texts_and_dense_rows(tmp_path, monke
         ranking = er.dense_ranking(served.adapter, query_id, served.doc_ids)
         assert [d for d, _ in ranking] == ids
         assert [s for _, s in ranking] == pytest.approx(scores, abs=1e-6)
+
+
+@pytest.mark.parametrize("case", ["missing", "not_json", "json_list", "chunks_not_a_list",
+                                  "chunk_missing_a_field"])
+def test_48e_an_unreadable_or_malformed_stage2_manifest_refuses_with_a_fixed_label(tmp_path, case):
+    path = tmp_path / "stage2-manifest.json"
+    chunk = dict(zip(("doc_id", "chunk_index", "start_token", "end_token"), LOAD_CHUNKS[0]))
+    body = {"not_json": "{not json\n", "json_list": "[]",
+            "chunks_not_a_list": json.dumps({"chunks": {}}),
+            "chunk_missing_a_field": json.dumps(
+                {"chunks": [{k: v for k, v in chunk.items() if k != "end_token"}]})}
+    if case != "missing":
+        path.write_text(body[case], encoding="utf-8")
+    with pytest.raises(eg.Refusal) as exc:
+        ea.stage2_chunks(path)
+    assert str(exc.value) == ea.LABEL_STAGE2_MANIFEST
+    assert exc.value.__cause__ is None
+    assert exc.value.__suppress_context__ is True
+
+
+@pytest.mark.parametrize("case", ["altered", "reordered"])
+def test_48f_chunk_keys_that_disagree_with_stage2_rows_refuse(tmp_path, monkeypatch, case):
+    monkeypatch.setattr(pc, "CORPUS_DIR", pc.CORPUS_DIR)
+    monkeypatch.setattr(pc, "MANIFEST_PATH", pc.MANIFEST_PATH)
+    config = _load_fixture(tmp_path)
+    real_rows = es.stage2_rows
+
+    def rows(path):
+        keys, query_ids = real_rows(path)
+        changed = ["altered", *keys[1:]] if case == "altered" else list(reversed(keys))
+        assert changed != list(keys)
+        return changed, query_ids
+
+    monkeypatch.setattr(es, "stage2_rows", rows)
+    with pytest.raises(eg.Refusal) as exc:
+        ea.load_served(config, None)
+    assert str(exc.value) == ea.LABEL_STAGE2_MANIFEST
+
+
+def _damage(path: Path, case: str) -> None:
+    """Remove the file, or cut its last byte, so its size no longer matches its rows."""
+    if case == "missing":
+        path.unlink()
+    else:
+        path.write_bytes(path.read_bytes()[:-1])
+
+
+@pytest.mark.parametrize("case", ["missing", "short"])
+def test_48g_a_missing_or_short_document_matrix_refuses(tmp_path, monkeypatch, case):
+    monkeypatch.setattr(pc, "CORPUS_DIR", pc.CORPUS_DIR)
+    monkeypatch.setattr(pc, "MANIFEST_PATH", pc.MANIFEST_PATH)
+    config = _load_fixture(tmp_path)
+    _damage(config["document_matrix"], case)
+    with pytest.raises(eg.Refusal) as exc:
+        ea.load_served(config, None)
+    assert str(exc.value) == ea.LABEL_DOCUMENT_MATRIX
+
+
+@pytest.mark.parametrize("case", ["missing", "short"])
+def test_48h_missing_or_short_dev_query_vectors_refuse(tmp_path, monkeypatch, case):
+    monkeypatch.setattr(pc, "CORPUS_DIR", pc.CORPUS_DIR)
+    monkeypatch.setattr(pc, "MANIFEST_PATH", pc.MANIFEST_PATH)
+    config = _load_fixture(tmp_path)
+    _damage(config["dev_query_vectors"], case)
+    with pytest.raises(eg.Refusal) as exc:
+        ea.load_served(config, None)
+    assert str(exc.value) == ea.LABEL_QUERY_VECTORS
+
+
+def test_48i_any_other_load_failure_becomes_the_startup_failed_label(tmp_path, port, calls, monkeypatch):
+    def fail(config, startup):
+        calls.append(("served", startup))
+        raise RuntimeError("fixture")
+
+    monkeypatch.setattr(ea, "load_served", fail)
+    with pytest.raises(SystemExit) as exc:
+        ea.main(args(port), environ=with_log_dir(configured(tmp_path), tmp_path), root=tmp_path)
+    assert [c[0] for c in calls] == ["checks", "config", "served"]
+    assert str(exc.value) == ea.LABEL_STARTUP_FAILED
+    assert exc.value.__suppress_context__ is True
 
 
 # --- task 8: the log directory at startup (spec §8.6; tests 158 to 160) --------------------
