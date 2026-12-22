@@ -41,21 +41,22 @@ httpx==0.28.1
 
 # Test-only. The suite reaches no network and needs neither of the above at
 # import time, but `pytest` is what `make`-less repos here run directly.
-pytest==8.4.2
+pytest==9.2.0
 
 # Everything else installed in .venv/, pinned exactly so the image installs the same set
 # with --no-deps and then runs pip check (build step 7). Taken from .venv on 2026-12-08;
 # pip itself is not pinned. Test 74 checks that these pins match .venv and cover their
 # own requirements.
+# certifi and filelock raised on 2026-12-22 under the 2026-12-15 security review.
 PyYAML==6.0.3
 Pygments==2.21.0
 annotated-doc==0.0.7
 annotated-types==0.8.0
 anyio==4.14.2
-certifi==2026.7.22
+certifi==2026.11.20
 click==8.5.0
 docstring_parser==0.18.0
-filelock==3.32.4
+filelock==4.7.0
 fsspec==2026.7.0
 h11==0.16.0
 hf-xet==1.6.0
