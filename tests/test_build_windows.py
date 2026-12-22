@@ -722,6 +722,70 @@ def test_no_record_refusal_messages(sub, case, env, mods, monkeypatch, capfd):
         assert not data_written
 
 
+# --- group D, ruled 2026-12-22: items 60 and 64 --------------------------------------
+def _git_run(cwd: Path, *args: str):
+    import subprocess
+    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True)
+
+
+def _assert_script_head(data: dict, outside: Path) -> None:
+    """Item 60: code_commit is the HEAD of the script's own checkout, though the run's
+    working directory is outside every repo."""
+    assert _git_run(outside, "rev-parse", "HEAD").returncode != 0
+    head = _git_run(REPO_ROOT, "rev-parse", "HEAD").stdout.strip()
+    assert re.fullmatch(r"[0-9a-f]{40}", head)
+    assert data["code_commit"] == head
+
+
+@pytest.mark.parametrize("sub", SUBS)
+def test_code_commit_is_the_scripts_own_head(sub, env, mods, monkeypatch):
+    monkeypatch.chdir(env.root)
+    _prepare(sub, env)
+    _assert_script_head(_complete(sub, env, mods), env.root)
+
+
+PREP_ORDER_PAIRS = (
+    ("bad_run_id", "dotenv_unreadable"),
+    ("dotenv_unreadable", "key_in_environment"),
+    ("key_in_environment", "existing_record"),
+    ("existing_record", "count_missing"),
+    ("count_missing", "existing_data_dir"),
+    ("empty_rule", "existing_data_dir"),
+)
+
+
+def _prep_condition(case: str, env, monkeypatch) -> dict:
+    """Set one condition the prep refuses before the claim; return its argv changes."""
+    if case == "bad_run_id":
+        return {"--run-id": "not a run id"}
+    if case == "dotenv_unreadable":
+        (env.repo / ".env").mkdir()
+    elif case == "key_in_environment":
+        monkeypatch.setenv("VOYAGE_API_KEY", FIXTURE_VALUE)
+    elif case == "existing_record":
+        _record(env, "prep.json").write_bytes(b"earlier")
+    elif case == "count_missing":
+        _record(env, "count.json").unlink()
+    elif case == "existing_data_dir":
+        _data_dir(env).mkdir(parents=True)
+    elif case == "empty_rule":
+        _record(env, "count.json").write_text(
+            json.dumps({"outcome": "completed", "counts": {"empty_documents": 1}}), encoding="utf-8")
+        return {"--empty-documents": "skip"}
+    return {}
+
+
+@pytest.mark.parametrize(("first", "second"), PREP_ORDER_PAIRS)
+def test_prep_no_record_order_pairs(first, second, env, mods, monkeypatch):
+    """Item 64: with two adjacent conditions set, the earlier refusal wins."""
+    _prepare("prep", env)
+    over = {**_prep_condition(first, env, monkeypatch),
+            **_prep_condition(second, env, monkeypatch)}
+    code = _call(mods, _argv("prep", env, over))
+    expected = {**NO_RECORD_MESSAGES, "empty_rule": INTERIM_EMPTY_MESSAGE}[first]
+    assert code == expected
+
+
 @pytest.mark.parametrize("sub", SUBS)
 def test_unexpected_error_writes_failed_record(sub, env, mods, monkeypatch, capfd):
     """MF's ruling of 2026-11-12 on errors no other refusal covers: an exception after
@@ -818,6 +882,7 @@ POST_CLAIM_CASES = {
     "env_key_voyage": (KEY_OUTCOME, _DOTENV_KEY_REASON),
     "env_key_anthropic": (KEY_OUTCOME, _DOTENV_KEY_REASON),
     "env_key_openai": (KEY_OUTCOME, _DOTENV_KEY_REASON),
+    "env_key_auth_token": (KEY_OUTCOME, _DOTENV_KEY_REASON),
     "env_export_key": (KEY_OUTCOME, _DOTENV_KEY_REASON),
     "key_missing": (KEY_OUTCOME, "no provider key is set"),
 }
@@ -1090,7 +1155,8 @@ def _post_claim_condition(case: str, b, monkeypatch) -> dict:
         (env.repo / ".env").write_bytes(b"\xff\n")
     elif case.startswith("env_key_"):
         name = {"env_key_voyage": "VOYAGE_API_KEY", "env_key_anthropic": "ANTHROPIC_API_KEY",
-                "env_key_openai": "OPENAI_API_KEY"}[case]
+                "env_key_openai": "OPENAI_API_KEY",
+                "env_key_auth_token": "ANTHROPIC_AUTH_TOKEN"}[case]
         (env.repo / ".env").write_text(f"{name}=fixture-not-a-key\n", encoding="utf-8")
     elif case == "env_export_key":
         (env.repo / ".env").write_text(f"export VOYAGE_API_KEY={FIXTURE_VALUE}\n",
@@ -1575,3 +1641,11 @@ def test_build_read_back_mismatch_is_a_failure(build_env, monkeypatch):
     _assert_cost_block(data)
     names = sorted(p.name for p in _build_data_dir(b).iterdir())
     assert names == ["vectors.f32"]
+
+
+def test_build_code_commit_is_the_scripts_own_head(build_env, monkeypatch):
+    b = build_env
+    monkeypatch.chdir(b.env.root)
+    code = _call(b.mods, _build_argv(b.env))
+    assert code in (0, None)
+    _assert_script_head(_load(_build_record(b)), b.env.root)

@@ -927,8 +927,8 @@ def test_compare_rankings_path_bar_refuses_before_the_claim(sr, rk, case):
 
 @pytest.mark.parametrize("form", ["relative", "dotdot", "symlink"])
 def test_compare_rankings_path_bar_accepts_any_path_resolving_to_the_pin(sr, rk, form):
-    """Symlinks are not refused (not ruled): a link resolving to the pinned file passes, and
-    the marker check stays the backstop. The record names the pinned path."""
+    """Symlinks are not refused (accepted by MF, 2026-12-22): a link resolving to the pinned
+    file passes, and the marker check stays the backstop. The record names the pinned path."""
     import os
     if form == "relative":
         given = Path(os.path.relpath(rk["baseline"]))
@@ -1291,6 +1291,46 @@ def test_compare_rankings_never_opens_the_real_runs_suites_labels_manifests_or_j
         finally:
             _AUDIT.update(active=False, deny=False)
         assert _AUDIT["touched"] == []
+
+
+# Run in a fresh interpreter: argv is the repo root and a module name. Prints the opens and
+# listings under a protected path during the import, then after one attempt on a made-up name.
+_IMPORT_CHILD = """
+import os
+import sys
+root, name = sys.argv[1:]
+names = ("runs", "suites", "labels", "judging", "data", "manifests", "docs", ".env")
+protected = [os.path.realpath(os.path.join(root, n)) for n in names]
+hits = []
+def hook(event, args):
+    if event in ("open", "os.listdir", "os.scandir", "glob.glob") and args:
+        if isinstance(args[0], (str, bytes, os.PathLike)):
+            path = os.path.realpath(os.fsdecode(args[0]))
+            if any(path == p or path.startswith(p + os.sep) for p in protected):
+                hits.append(1)
+                raise PermissionError("a protected path")
+sys.addaudithook(hook)
+sys.path.insert(0, os.path.join(root, "scripts"))
+__import__(name)
+during = len(hits)
+try:
+    open(os.path.join(protected[0], "absent-fixture-file"))
+except PermissionError:
+    pass
+print(during, len(hits))
+"""
+
+
+@pytest.mark.parametrize("name", ["freeze_suites", "label_overrides", "score_retrieval",
+                                  "pool_candidates"])
+def test_import_opens_nothing_under_a_protected_path(name):
+    """Group D items 65 and 79, ruled 2026-12-22: the import-time reads the audit test above
+    leaves out. The last attempt shows the hook fires; it names no real file."""
+    import subprocess
+    result = subprocess.run([sys.executable, "-c", _IMPORT_CHILD, str(SCRIPTS.parent), name],
+                            env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"),
+                            capture_output=True, text=True, timeout=60)
+    assert result.stdout.split() == ["0", "1"]
 
 
 # compare-queries (decisions/portfolio.md, 2026-11-05). Dimension 1024; synthetic ids.

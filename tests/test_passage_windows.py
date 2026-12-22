@@ -1004,3 +1004,68 @@ def test_cli_dense_output_holds_no_non_dev_text(monkeypatch, capsys):
             assert FX_NONDEV_ID not in text and FX_NONDEV_TEXT not in text
     finally:
         shutil.rmtree(base)
+
+
+# 29 (group D item 75, ruled 2026-12-22)
+@pytest.mark.parametrize("kind", ["file", "dangling_link"])
+def test_cli_bm25_refuses_an_existing_out_before_any_read(monkeypatch, kind):
+    base = _fx_tmp()
+    try:
+        _fx_no_reads(monkeypatch, base)
+        out, absent = base / "selection.json", base / "absent.json"
+        if kind == "file":
+            out.write_bytes(b"kept")
+        else:
+            out.symlink_to(absent)
+        with pytest.raises(SystemExit, match=re.escape(M_OUT_EXISTS)) as caught:
+            pw.main(["select", "--system", "bm25", "--out", str(out)])
+        assert str(base) not in str(caught.value)
+        assert out.is_symlink() == (kind == "dangling_link") and not absent.exists()
+        if kind == "file":
+            assert out.read_bytes() == b"kept"
+    finally:
+        shutil.rmtree(base)
+
+
+# 30 (group D item 75, ruled 2026-12-22)
+def test_cli_bm25_never_writes_over_an_out_that_appears_during_the_run(monkeypatch):
+    """A first run writes its record; in the second, the out file appears while the corpus is
+    read, after the early check, so only the exclusive create can refuse it."""
+    import score_retrieval as sr
+
+    base = _fx_tmp()
+    try:
+        for name in sr.PROVIDER_KEYS:
+            monkeypatch.delenv(name, raising=False)
+        docs = {"docalpha": DOC_A, "docbeta": DOC_B}
+        run_file = base / "runs" / FX_RUN / "run.json"
+        _fx_inside(base, run_file)
+        run_file.parent.mkdir(parents=True)
+        run_file.write_text("{}\n", encoding="utf-8")
+        monkeypatch.setattr(sr, "RUNS", base / "runs")
+        monkeypatch.setattr(sr, "load_record", lambda run_id: {
+            "system": "bm25", "suite": {"name": "dev"},
+            "rankings": {"qalpha": [["docalpha", 2.0], ["docbeta", 1.0]]}})
+        monkeypatch.setattr(pc, "load_queries",
+                            lambda path: [{"query_id": "qalpha", "query": "alpha gamma"}])
+        monkeypatch.setattr(pc, "load_manifest", lambda: {"documents": [{"id": d} for d in docs]})
+        late: list[Path] = []
+
+        def corpus(doc_ids):
+            for path in late:
+                path.write_bytes(b"kept")
+            for doc_id in doc_ids:
+                yield doc_id, docs[doc_id]
+
+        monkeypatch.setattr(pw, "corpus_docs", corpus)
+        argv = ["select", "--system", "bm25", "--run", FX_RUN, "--k", "2", "--out"]
+        first, second = base / "first.json", base / "second.json"
+        assert pw.main([*argv, str(first)]) == 0
+        record = json.loads(first.read_text(encoding="utf-8"))
+        assert record["system"] == "bm25" and len(record["selections"]) == 2
+        late.append(second)
+        with pytest.raises(SystemExit, match=re.escape(M_OUT_EXISTS)):
+            pw.main([*argv, str(second)])
+        assert second.read_bytes() == b"kept"
+    finally:
+        shutil.rmtree(base)
