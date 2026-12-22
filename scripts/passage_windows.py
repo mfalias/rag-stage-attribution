@@ -653,6 +653,8 @@ def do_select(args: argparse.Namespace, guard) -> int:
         raise SystemExit(BM25_BUILD_MESSAGE)
     if args.query_manifest is not None:
         raise SystemExit(BM25_QUERY_MESSAGE)
+    if args.out.exists() or args.out.is_symlink():
+        raise SystemExit(OUT_EXISTS_MESSAGE)
     run_id = args.run or RANKING_RUNS[args.system]
     record = guard.load_record(run_id)
     if record["system"] != args.system:
@@ -691,7 +693,12 @@ def do_select(args: argparse.Namespace, guard) -> int:
         "selections": selections,
         "cost": {"model_calls": 0, "network_attempts": guard.NETWORK_ATTEMPTS, "spend_usd": 0.0},
     }
-    args.out.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
+    data = (json.dumps(out, indent=2) + "\n").encode("utf-8")
+    try:
+        with args.out.open("xb") as handle:
+            handle.write(data)
+    except FileExistsError:
+        raise SystemExit(OUT_EXISTS_MESSAGE) from None
     print(f"{len(selections)} selections for {len(queries)} queries at k={args.k} "
           f"-> {args.out}")
     print(f"windows in corpus: {stats['n_windows']}, average window length "
@@ -704,7 +711,7 @@ def do_select_dense(args: argparse.Namespace, guard) -> int:
     """Dense window selection (the vault's 2026-11-18 annotation). The argument and out-file
     refusals come before any read; every later failure is a fixed refusal. Untested: the
     symlink half of the out-file check, DENSE_RUN_MESSAGE, both DENSE_CORPUS_MESSAGE
-    refusals (what doc_text can raise is on the review list), DENSE_FAILED_MESSAGE, and a
+    refusals (what doc_text can raise is in docs/attribution-spec.md §7), DENSE_FAILED_MESSAGE, and a
     FileExistsError race at the exclusive create."""
     if args.query_manifest is None:
         raise SystemExit(DENSE_NEEDS_QUERY_MESSAGE)
