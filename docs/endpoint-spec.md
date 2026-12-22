@@ -51,6 +51,8 @@ a container.
 
 *Annotation, 2026-12-10, MF's plan ruling 1b of 2026-12-10: generation, after the addendum.* §10 is the generation addendum. In this section, "the endpoint's generation path" and "Generation serves the text" mean a separate keyed client, `scripts/endpoint_generate.py`, which takes rankings from the keyless endpoint and generates through `scripts/generate.py`'s functions. The endpoint has no generation route. Its entry point keeps refusing to start when a provider key is reachable, now with no end date rather than until the addendum. The annotation above is not edited.
 
+*Annotation, 2026-12-22, MF's ruling of 2026-12-22: length limits on /rank.* `text` is limited to 1 to 4,000 characters and `query_id` to at most 64. A request over either limit gets the fixed 422, "request is not valid", which repeats neither value, and its log record carries the common fields only (§8.3). The limit is checked before any id is looked up, so an id over 64 characters gets the 422 whether or not it is a dev or holdout id. Every id of 64 characters or fewer outside the dev suite still gets the one identical error. The limits apply after the request body has been read and do not cap its size. The text above is not edited.
+
 ## 3. Image, mounts, keys and startup
 
 - **The image** holds code and the dependencies of `requirements.txt` only, installed
@@ -262,6 +264,8 @@ rank positions". The transcript therefore prints hashes and counts, never a docu
 - **Order.** The compare program is committed, with fixture tests, before any real run.
 
 *Annotation, 2026-12-09, MF's rulings of 2026-12-08 and 2026-12-09: exit codes, and a write that fails part way.* The compare program exits 0 on a pass, 1 on a fail with both files written, and 2 on an abort with nothing written. Among the aborts, a refused run id, an existing `docs/endpoint/<run-id>/` and an unreadable dev suite are caught before any request, and a printed query id outside the dev suite or a value outside the transcript's field whitelist is caught before the run directory is made. Exit code 3 means a write failed after the run directory was made: the directory and whatever was written into it stay in place, and nothing is removed. The directory is created exclusively and each file is opened with mode "x", so "never overwritten" holds in every case, and a rerun under the same run id aborts because the directory exists.
+
+*Annotation, 2026-12-22, MF's ruling of 2026-12-22: what the committed transcript covers.* The transcript in `docs/endpoint/2026-12-09-endpoint-step9/` was made before request logging, the 2026-12-22 pins and the /rank length limits, and is evidence for the commit it records only. The text above is not edited.
 
 ## 7. Limits
 
