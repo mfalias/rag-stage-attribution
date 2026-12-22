@@ -1,4 +1,4 @@
-"""Round 2: the endpoint app through TestClient (tests 32 to 41, 55 and 56; task 8: 144 to 157).
+"""Round 2: the endpoint app through TestClient (tests 32 to 41, 55 and 56; task 8: 144 to 157; limits: 174 to 177).
 
 Synthetic fixtures only: a corpus tree and a corpus manifest under tmp_path, dev texts in
 a dict, and hand-built matrices. Ids are fixture labels, and texts use neutral placeholder
@@ -37,6 +37,11 @@ OUTSIDE_ID = "dq-9"  # shaped like a dev id, outside the dev suite
 UNKNOWN_ID = "never-seen"
 SENTINEL_ID = "dq-sentinel"
 SENTINEL_TEXT = "alpha sentinel-text"
+# The /rank length limits of 2026-12-22, in characters, and a value one over each.
+TEXT_MAX = 4000
+ID_MAX = 64
+OVER_TEXT = SENTINEL_TEXT.ljust(TEXT_MAX + 1, "x")
+OVER_ID = SENTINEL_ID.ljust(ID_MAX + 1, "x")
 
 # One chunk per document; dq-1 scores doc-i at i/12, dq-2 at 1 - i/12.
 CHUNKS = [embeddings.ChunkRef(d, 0, 0, 8) for d in DOC_IDS]
@@ -181,6 +186,8 @@ INVALID_BODIES = {
     "extra-field": {"system": "bm25", "text": SENTINEL_TEXT, "path": "<tmp>"},
     "text-not-a-string": {"system": "bm25", "text": 7, "query_id": SENTINEL_ID},
     "id-not-a-string": {"system": "dense", "text": SENTINEL_TEXT, "query_id": 7},
+    "text-too-long": {"system": "bm25", "text": OVER_TEXT, "query_id": SENTINEL_ID},
+    "id-too-long": {"system": "bm25", "text": SENTINEL_TEXT, "query_id": OVER_ID},
 }
 
 
@@ -407,3 +414,42 @@ def test_157_no_environment_value_and_no_path_reaches_the_log(tmp_path):
     assert r["code_commit"] is None
     assert b"fixture-env-sentinel" not in data and b"not-a-commit" not in data
     assert str(tmp_path).encode("utf-8") not in data
+
+
+# --- length limits on /rank (ruled 2026-12-22; tests 174 to 177, and two rows of test 55) ---
+
+
+@pytest.mark.parametrize("fill", ["x", "\N{LATIN SMALL LETTER E WITH ACUTE}"], ids=["ascii", "non-ascii"])
+def test_174_a_text_at_the_limit_is_served(tmp_path, fill):
+    text = "alpha ".ljust(TEXT_MAX, fill)
+    assert len(text) == TEXT_MAX  # characters, not bytes
+    r = rank(client(make_served(tmp_path)), system="bm25", text=text)
+    assert r.status_code == 200
+    assert r.json() == expected(er.bm25_ranking(text, DOC_IDS))
+
+
+@pytest.mark.parametrize("system", ea.SYSTEMS)
+def test_175_an_unknown_id_at_the_limit_gets_the_usual_refusal(tmp_path, system):
+    c = client(make_served(tmp_path))
+    at_limit = rank(c, system=system, text="alpha", query_id=UNKNOWN_ID.ljust(ID_MAX, "x"))
+    unknown = rank(c, system=system, text="alpha", query_id=UNKNOWN_ID)
+    assert at_limit.status_code == ea.STATUS_REFUSED
+    assert at_limit.content == unknown.content
+    assert at_limit.json() == refusal(er.LABEL_UNKNOWN_QUERY)
+
+
+def test_176_an_explicit_null_query_id_is_accepted(tmp_path):
+    c = client(make_served(tmp_path))
+    null_id = rank(c, system="bm25", text="alpha", query_id=None)
+    assert null_id.status_code == 200
+    assert null_id.json() == rank(c, system="bm25", text="alpha").json()
+
+
+@pytest.mark.parametrize("over", [{"text": OVER_TEXT}, {"query_id": OVER_ID}], ids=["text", "query-id"])
+def test_177_an_oversized_request_logs_the_common_fields_only(tmp_path, over):
+    _, c, path = logged(tmp_path)
+    assert rank(c, **{"system": "bm25", "text": "alpha", **over}).status_code == 422
+    (r,) = records(path)
+    assert set(r) == set(el.COMMON_FIELDS)
+    assert (r["route"], r["status"], r["outcome"]) == ("/rank", 422, ea.LABEL_INVALID_REQUEST)
+    assert b"sentinel" not in path.read_bytes()
