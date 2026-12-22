@@ -230,8 +230,8 @@ def build_app(served: Served, log: el.RequestLog | None = None):
     class RankRequest(BaseModel):
         model_config = ConfigDict(extra="forbid")
         system: Literal["bm25", "dense"]
-        text: str = Field(min_length=1)
-        query_id: str | None = None
+        text: str = Field(min_length=1, max_length=4000)
+        query_id: str | None = Field(default=None, max_length=64)
 
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
 
