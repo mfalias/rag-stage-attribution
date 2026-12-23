@@ -333,6 +333,8 @@ are enough to check the rule.
 
 *2026-12-21 (ruled by MF): the consequence of a hand-check mismatch, as the README states it.* In the dev milestone check, one of the 25 pairs mismatched, so the criterion is not met as written. The computed stage was correct: the pair has a third answering document whose passage was fully present in the context shown, and the hand label missed it. The filled sheet and the check file are left as committed, and whether the criterion counts as met is ruled at ship. The text above is not edited.
 
+*2026-12-23 (MF's ruling of 2026-12-22): the hand-check criterion closes NOT MET.* The check ran as written and found 1 mismatch in 25 attributed failed pairs, against a bar of zero. This settles what the 2026-12-21 annotation left to be ruled at ship. The text above is not edited.
+
 ## 7. Cost: generation ceiling and embedding cost
 
 **Estimated per full pass: 50 queries × 4 configurations = 200 calls.** Context size uses
@@ -400,6 +402,8 @@ entry and does not count toward the $60.
 *2026-12-22 (ruled by MF): known limitation of what `doc_text` can raise in window selection.* `docs/endpoint-spec.md` §10.10 and §10.12 record that `doc_text` in `scripts/answering_passages.py` reads the live corpus, and that a missing file raises `SystemExit` with a message naming the path. The corpus texts are named `<doc_id>.txt`, so that path carries a document id. In `scripts/passage_windows.py`, dense selection replaces any failure of that read with a fixed refusal. BM25 selection (`do_select`) and `verify` (`do_verify`) do not, so there the message, with the id, reaches the terminal. Not established: what else `doc_text` can raise, for an undecodable or unreadable file among others, because `scripts/answering_passages.py` was not read for this annotation. The text above is not edited.
 
 *2026-12-22 (ruled by MF): known limitation of dense selection's text check.* `_run_dense_selection` in `scripts/passage_windows.py` compares only each selected window's live text with its text in the window store. A change to another window of the same document is not seen when the document still cuts into the same number of windows, and that window is scored on its stored vector. `select_dense` refuses when the number of windows differs. The text above is not edited.
+
+*2026-12-23 (ruled by MF): known limitation of the query embeddings' request shape.* A query's vector depends slightly on the request it was embedded in. In `docs/stage2/2026-11-24-stage2-batch-probe/batch-probe.json`, repeating the same 35-query request gave byte-identical vectors. Splitting it in two moved values by up to 1.7e-3, and adding 15 repeated queries by up to 1.4e-3, with cosine never below 0.99989. The cause is not established. The stored dev query vectors are pinned by hash. No fixed request shape is enforced, so a new query embedding may not match them exactly. The text above is not edited.
 
 ### 7.1 Enforced, not asserted
 

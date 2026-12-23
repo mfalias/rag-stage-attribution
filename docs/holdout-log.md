@@ -104,3 +104,4 @@ re-judgements `d11c7f4` (both 2026-09-21), join and figures `6874681`
 |---|---|---|---|
 | 2026-09-11, 2026-09-21 | §7 agreement-check draws, **retroactively attributed** — see the section above | `943a9a2`, `d11c7f4` | 18 of 60 re-judged rows fell in `holdout`; no label of record moved |
 | — | *(no tuning use as of 2026-09-22)* | — | — |
+| 2026-12-23 | **Publication.** Making this repository public publishes the holdout files, which is a use under rule 5. Logged before the flip, under rule 2. The holdout pass has not been run | — | no holdout figure produced |

@@ -6,6 +6,8 @@ reserved section (§8) and is not specified here.
 
 *Annotation, 2026-12-11, MF's ruling D2c of 2026-12-11: request logging specified.* §8 now specifies structured request logging, under its "Reserved" line. The text above is not edited.
 
+*Annotation, 2026-12-23 (ruled by MF): "Nothing here is built" no longer holds.* The endpoint and its container, the compare program and its transcript, request logging (§8) and the generation client (§10) are built. The text above is not edited.
+
 ## 1. The criterion, and where it comes from
 
 The plan's Now #3, "Stage attribution, and the endpoint", sets the criterion: a
