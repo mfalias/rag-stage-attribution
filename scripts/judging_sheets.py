@@ -5,7 +5,7 @@ Three subcommands:
 
     build-pass1 --run RUN_ID --seed-file PATH --out PATH   the blind correctness sheet
     check-pass1 PATH                                       a filled pass-1 sheet is valid
-    build-pass2 --run RUN_ID --pass1 PATH --out PATH       the grounding sheet
+    build-pass2 --run RUN_ID --seed-file PATH --pass1 PATH --out PATH   the grounding sheet
 
 **The format was confirmed by MF on 2026-09-24, as proposed.** It follows the labelling
 sheets' conventions (`docs/labelling-protocol.md` §5): one CSV per pass, a fixed column
@@ -162,7 +162,7 @@ def check_runs(run_ids: list[str], seed_record: dict, repo: Path = ROOT) -> None
     """Refuse any --run that is not a committed generation record the seed file lists.
 
     Runs before load_record opens anything: membership is a string test against the seed's
-    own `runs` list, and is_committed asks git, which reads the index, not the file.
+    own `runs` list, and is_committed asks git, whose diff may read the file but prints none of it.
     """
     listed = {r["run_id"]: r["path"] for r in seed_record.get("runs", [])}
     for run_id in run_ids:
