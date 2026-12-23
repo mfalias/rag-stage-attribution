@@ -269,6 +269,8 @@ rank positions". The transcript therefore prints hashes and counts, never a docu
 
 *Annotation, 2026-12-22, MF's ruling of 2026-12-22: what the committed transcript covers.* The transcript in `docs/endpoint/2026-12-09-endpoint-step9/` was made before request logging, the 2026-12-22 pins and the /rank length limits, and is evidence for the commit it records only. The text above is not edited.
 
+*Annotation, 2026-12-23, MF's ruling of 2026-12-23: the rerun transcript.* `docs/endpoint/2026-12-23-endpoint-ship/`, committed at `9c9d942`, holds a second host-against-container transcript. It was made at `ba8c3e4`, after request logging, the 2026-12-22 pins and the /rank length limits, and is evidence for that commit only. It selected 35 of 35 dev queries, and its verdict is pass. The text above is not edited.
+
 ## 7. Limits
 
 - **The live query-embedding call is not checked.** Dense is checked on stored query
