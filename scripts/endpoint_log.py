@@ -41,7 +41,8 @@ LABEL_LOG_FILE_EXISTS = "refusing to start: the log file already exists"
 
 ROUTES = ("/rank", "/report", "/versions")  # endpoint_app.ROUTES, copied (no import cycle)
 SIDES = ("host", "container")
-STATUSES = (200, 400, 422, 500)
+STATUSES = (200, 400, 413, 422, 500)
+NOT_VALIDATED = (413, 422)  # a /rank record with one of these has COMMON_FIELDS only (§8.3)
 SYSTEMS = ("bm25", "dense")
 KS = ("5", "10")
 COMMON_FIELDS = ("schema", "ts", "seq", "side", "code_commit", "route", "status", "outcome",
@@ -58,6 +59,7 @@ APP_LABELS = (
     "query text does not match the stored text",
     "dense needs a dev query id",
     "request is not valid",
+    "request body is too large",
     "internal error",
 )
 RANKING_LABELS = (er.LABEL_MANIFEST, er.LABEL_NO_TERMS, er.LABEL_DEV_QUERIES,
@@ -135,7 +137,7 @@ def _stages_ok(value) -> bool:
 
 def check_record(record: Mapping, dev_ids: Iterable[str]) -> bool:
     """§8.4: True only when the record holds exactly COMMON_FIELDS, plus RANK_FIELDS for a
-    /rank record whose status is not 422, and every value matches its field:
+    /rank record whose status is not in NOT_VALIDATED, and every value matches its field:
 
     schema SCHEMA; ts "YYYY-MM-DDTHH:MM:SS.mmmZ"; seq an integer from 1; side in SIDES;
     code_commit None or 40 lowercase hex; route in ROUTES; status in STATUSES; outcome in
@@ -147,7 +149,7 @@ def check_record(record: Mapping, dev_ids: Iterable[str]) -> bool:
     if not isinstance(record, Mapping):
         return False
     r = record
-    is_rank = r.get("route") == "/rank" and r.get("status") != 422
+    is_rank = r.get("route") == "/rank" and r.get("status") not in NOT_VALIDATED
     if set(r) != set(COMMON_FIELDS) | (set(RANK_FIELDS) if is_rank else set()):
         return False
     common = (
@@ -322,6 +324,6 @@ class LogMiddleware:
         outcome = fields.get("outcome", OUTCOME_OK if status == 200 else OUTCOME_UNLISTED)
         record = {"ts": ts, "route": route, "status": status, "outcome": outcome,
                   "total_us": total_us}
-        if route == "/rank" and status != 422:
+        if route == "/rank" and status not in NOT_VALIDATED:
             record.update({name: fields.get(name) for name in RANK_FIELDS})
         self.log.write(record)

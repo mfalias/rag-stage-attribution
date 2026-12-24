@@ -9,8 +9,9 @@ refusal it opens the request log of spec §8.6, and the app it serves logs each 
 
 The app serves POST /rank, GET /report and GET /versions and nothing else; there is no
 generation route. A Refusal becomes a 400 body naming its label only. A request validation
-error and an unexpected exception each become a fixed-label body. No id, path or query text
-reaches a body or the server's output.
+error and an unexpected exception each become a fixed-label body. A POST /rank body over
+BODY_MAX_BYTES gets a fixed-label 413 from BodyCap. No id, path or query text reaches a
+body or the server's output.
 
 This module has no `from __future__ import annotations`: FastAPI resolves the route's body
 model, which build_app defines locally, from the annotation object itself.
@@ -55,11 +56,15 @@ LABEL_STARTUP_FAILED = "refusing to start: startup failed"
 LABEL_TEXT_MISMATCH = "query text does not match the stored text"
 LABEL_DENSE_NEEDS_ID = "dense needs a dev query id"
 LABEL_INVALID_REQUEST = "request is not valid"
+LABEL_BODY_TOO_LARGE = "request body is too large"
 LABEL_INTERNAL = "internal error"
 
 STATUS_REFUSED = 400
+STATUS_TOO_LARGE = 413
 STATUS_INVALID = 422
 STATUS_INTERNAL = 500
+
+BODY_MAX_BYTES = 65_536  # the largest POST /rank body served (spec §2, 2026-12-24)
 
 
 @dataclass(frozen=True)
@@ -215,6 +220,52 @@ def _note_outcome(request, label: str) -> None:
         fields["outcome"] = el.outcome_of(label)
 
 
+def _declared_length(scope) -> int:
+    """The request's Content-Length, or 0 when there is none or it is not a number."""
+    for name, value in scope.get("headers", ()):
+        if name == b"content-length" and value.isdigit():
+            return int(value)
+    return 0
+
+
+class BodyCap:
+    """Spec §2's annotation of 2026-12-24: a POST /rank body over BODY_MAX_BYTES gets the
+    refusal, an ASGI response, before the body is parsed. A Content-Length over the cap is
+    refused with nothing read. Otherwise the bytes are counted as they arrive, and the chunk
+    that passes the cap is the last one read. A body within the cap is handed on whole. Any
+    other path or method passes through untouched."""
+
+    def __init__(self, app, refusal) -> None:
+        self.app = app
+        self.refusal = refusal
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http" or (scope.get("method"), scope.get("path")) != ("POST", "/rank"):
+            await self.app(scope, receive, send)
+            return
+        too_large = _declared_length(scope) > BODY_MAX_BYTES
+        body, message = bytearray(), {"more_body": True}
+        while not too_large and message.get("more_body", False):
+            message = await receive()
+            body += message.get("body", b"")
+            too_large = len(body) > BODY_MAX_BYTES
+        if too_large:
+            fields = scope.get(el.SCOPE_KEY)
+            if fields is not None:
+                fields["outcome"] = el.outcome_of(LABEL_BODY_TOO_LARGE)
+            await self.refusal(scope, receive, send)
+            return
+        # A client that left mid-body is handed on as its disconnect message.
+        if message["type"] == "http.request":
+            message = {"type": "http.request", "body": bytes(body), "more_body": False}
+        pending = [message]
+
+        async def replay():
+            return pending.pop() if pending else await receive()
+
+        await self.app(scope, replay, send)
+
+
 def build_app(served: Served, log: el.RequestLog | None = None):
     """The FastAPI app. fastapi and pydantic are imported here, never at module level.
 
@@ -234,6 +285,9 @@ def build_app(served: Served, log: el.RequestLog | None = None):
         query_id: str | None = Field(default=None, max_length=64)
 
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+    # Inside LogMiddleware, so a 413 is logged (§8.2), and ahead of the route's body parsing.
+    app.add_middleware(BodyCap, refusal=JSONResponse(
+        status_code=STATUS_TOO_LARGE, content={"error": LABEL_BODY_TOO_LARGE}))
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request: Request, exc: RequestValidationError):
