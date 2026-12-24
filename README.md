@@ -170,8 +170,8 @@ separate field.
 
 - BM25 accepts any query text. Dense needs a dev query id, because the endpoint makes
   no query-embedding call.
-- Text is limited to 4,000 characters and a query id to 64. The size of the request
-  body is not capped.
+- Text is limited to 4,000 characters and a query id to 64. A `POST /rank` body over
+  65,536 bytes gets a 413.
 - It refuses to start when a provider key is reachable. Generation runs in a separate
   client, `scripts/endpoint_generate.py`.
 - Each request to `/rank`, `/report` or `/versions` is logged as one JSON line, without

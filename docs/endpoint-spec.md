@@ -55,6 +55,8 @@ a container.
 
 *Annotation, 2026-12-22, MF's ruling of 2026-12-22: length limits on /rank.* `text` is limited to 1 to 4,000 characters and `query_id` to at most 64. A request over either limit gets the fixed 422, "request is not valid", which repeats neither value, and its log record carries the common fields only (§8.3). The limit is checked before any id is looked up, so an id over 64 characters gets the 422 whether or not it is a dev or holdout id. Every id of 64 characters or fewer outside the dev suite still gets the one identical error. The limits apply after the request body has been read and do not cap its size. The text above is not edited.
 
+*Annotation, 2026-12-24, MF's rulings of 2026-12-23 and 2026-12-24: a cap on the /rank request body.* The body of a POST /rank request is limited to 65,536 bytes, counted as received. A larger body gets a fixed 413, `{"error": "request body is too large"}`. A request whose Content-Length is over the cap is refused before any of its body is read. A body sent without a Content-Length is refused at the first chunk that passes the cap. The cap is checked before the body is parsed and before any id is looked up, so a 413 does not show whether an id is a dev or holdout id. It applies to POST /rank only. The largest request the length limits allow, with every character written as a JSON escape and one space after each colon and comma, is 48,930 bytes. The annotation of 2026-12-22 says that its limits do not cap the body's size; that is still true of those limits, and this cap is separate. The text above is not edited.
+
 ## 3. Image, mounts, keys and startup
 
 - **The image** holds code and the dependencies of `requirements.txt` only, installed
@@ -315,6 +317,8 @@ One JSON Lines record per request to POST /rank, GET /report and GET /versions, 
 the outcome: a 200, a refusal (400), an invalid request (422) or an internal error (500).
 uvicorn's access log stays off (logging 1a).
 
+*Annotation, 2026-12-24, MF's ruling C1 of 2026-12-24: the 413.* A POST /rank refused for the size of its body (413, §2's annotation of 2026-12-24) also writes one record. The text above is not edited.
+
 ### 8.3 The record
 
 Every record:
@@ -349,6 +353,8 @@ A /rank record whose body validated also carries:
 A 422 record carries the common fields only.
 
 *Annotation, 2026-12-11, MF's ruling of 2026-12-11 on the round 1 draft (gap 1a): the outcome value.* `outcome` stores the known label a response body starts with, matched against `ok`, the seven labels of `endpoint_ranking`, and the /rank labels of `endpoint_app`: the text mismatch, dense needing a dev query id, an invalid request and an internal error. A count that a label carries is not stored. A body that matches none of them is stored as the fixed value `unlisted`. The text above is not edited.
+
+*Annotation, 2026-12-24, MF's ruling C1 of 2026-12-24: a 413 record.* A 413 record carries the common fields only, like a 422 record, because its body was never parsed. Its `outcome` is `request body is too large`, which joins the /rank labels of `endpoint_app` in the annotation above. `schema` stays 1. The text above is not edited.
 
 ### 8.4 What never enters a record
 
