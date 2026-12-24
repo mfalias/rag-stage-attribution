@@ -9,9 +9,9 @@ refusal it opens the request log of spec §8.6, and the app it serves logs each 
 
 The app serves POST /rank, GET /report and GET /versions and nothing else; there is no
 generation route. A Refusal becomes a 400 body naming its label only. A request validation
-error and an unexpected exception each become a fixed-label body. A POST /rank body over
-BODY_MAX_BYTES gets a fixed-label 413 from BodyCap. No id, path or query text reaches a
-body or the server's output.
+error, a body that cannot be parsed and an unexpected exception each become a fixed-label
+body. A POST /rank body over BODY_MAX_BYTES gets a fixed-label 413 from BodyCap. No id, path
+or query text reaches a body or the server's output.
 
 This module has no `from __future__ import annotations`: FastAPI resolves the route's body
 model, which build_app defines locally, from the annotation object itself.
@@ -292,6 +292,12 @@ def build_app(served: Served, log: el.RequestLog | None = None):
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request: Request, exc: RequestValidationError):
         # A fixed body: the default 422 body echoes the input, which can carry text or an id.
+        _note_outcome(request, LABEL_INVALID_REQUEST)
+        return JSONResponse(status_code=STATUS_INVALID, content={"error": LABEL_INVALID_REQUEST})
+
+    @app.exception_handler(400)
+    async def unparseable_body(request: Request, exc):
+        # FastAPI raises its own HTTPException 400 for a body it cannot read or parse.
         _note_outcome(request, LABEL_INVALID_REQUEST)
         return JSONResponse(status_code=STATUS_INVALID, content={"error": LABEL_INVALID_REQUEST})
 
