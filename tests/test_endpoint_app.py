@@ -1,5 +1,5 @@
 """Round 2: the endpoint app through TestClient (tests 32 to 41, 55 and 56;
-task 8: 144 to 157; limits: 174 to 177; body cap: 178 to 185).
+task 8: 144 to 157; limits: 174 to 177; body cap: 178 to 185; unparseable bodies: 187 to 189).
 
 Synthetic fixtures only: a corpus tree and a corpus manifest under tmp_path, dev texts in
 a dict, and hand-built matrices. Ids are fixture labels, and texts use neutral placeholder
@@ -483,9 +483,10 @@ def escaped(value: str) -> str:
                          for i in range(0, len(raw), 2)) + '"'
 
 
-def drive(app, chunks: list[bytes], headers=()):
+def drive(app, chunks: list[bytes], headers=(), complete: bool = True):
     """POST /rank straight to the ASGI app, one message per chunk, with no Content-Length
-    unless headers gives one. Returns the status, the JSON and the messages taken."""
+    unless headers gives one. With complete=False the client leaves after the last chunk.
+    Returns the status, the JSON and the messages taken."""
     taken, sent = 0, []
 
     async def receive():
@@ -494,7 +495,7 @@ def drive(app, chunks: list[bytes], headers=()):
             return {"type": "http.disconnect"}
         taken += 1
         return {"type": "http.request", "body": chunks[taken - 1],
-                "more_body": taken < len(chunks)}
+                "more_body": taken < len(chunks) or not complete}
 
     async def send(message):
         sent.append(message)
@@ -586,3 +587,50 @@ def test_185_the_cap_applies_to_post_rank_only(tmp_path):
     assert c.request("GET", "/report", content=over).status_code == 200
     assert c.post("/not-a-route", content=over).status_code == 404
     assert c.put("/rank", content=over).status_code == 405
+
+
+# --- bodies FastAPI cannot parse (ruled 2026-12-24; tests 187 to 189) ---
+
+UNPARSEABLE = {
+    "not-utf-8": b'{"system": "bm25", "text": "' + SENTINEL_TEXT.encode() + b'\xff"}',
+    "deeply-nested": b"[" * 30_000 + b"]" * 30_000,
+    "long-number": b'{"system": "bm25", "text": ' + b"7" * 5_000 + b"}",
+    "client-left": b'{"system": "bm25", "text": "' + SENTINEL_TEXT.encode(),
+}
+
+
+def send_unparseable(app, case: str):
+    return drive(app, [UNPARSEABLE[case]], complete=case != "client-left")
+
+
+@pytest.mark.parametrize("case", UNPARSEABLE)
+def test_187_an_unparseable_body_gets_the_fixed_422(tmp_path, capsys, caplog, case):
+    caplog.set_level(logging.DEBUG)
+    status, answer, _ = send_unparseable(ea.build_app(make_served(tmp_path)), case)
+    assert (status, answer) == (ea.STATUS_INVALID, refusal(ea.LABEL_INVALID_REQUEST))
+    out = capsys.readouterr()
+    for leak in (SENTINEL_TEXT, str(tmp_path)):
+        for where in (out.out, out.err, caplog.text):
+            assert leak not in where
+
+
+@pytest.mark.parametrize("case", UNPARSEABLE)
+def test_188_an_unparseable_body_logs_the_common_fields_only(tmp_path, case):
+    _, c, path = logged(tmp_path)
+    send_unparseable(c.app, case)
+    (r,) = records(path)
+    assert set(r) == set(el.COMMON_FIELDS)
+    assert (r["route"], r["status"], r["outcome"], r["log_dropped"]) == (
+        "/rank", 422, ea.LABEL_INVALID_REQUEST, 0)
+    assert b"sentinel" not in path.read_bytes()
+
+
+@pytest.mark.parametrize("method, path, status, detail, allow", [
+    ("POST", "/not-a-route", 404, "Not Found", None),
+    ("GET", "/rank", 405, "Method Not Allowed", "POST"),
+])
+def test_189_a_404_and_a_405_keep_the_default_answer(tmp_path, method, path, status, detail, allow):
+    r = client(make_served(tmp_path)).request(method, path)
+    assert r.status_code == status
+    assert r.json() == {"detail": detail}
+    assert r.headers.get("allow") == allow
