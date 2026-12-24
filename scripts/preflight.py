@@ -102,6 +102,7 @@ ALLOWED: dict[str, dict[str, AllowEntry]] = {
         "dff0942daae71bfc921d516635d6fb0c77f631cc":
             (1, "the same prefix list literal, earlier version of the checker"),
         "3d8fddeb02d824b523ac77d70108a2f00a426f27": (2, "test fixtures with a made-up user name"),
+        "00ff3b64d07b78fef9a00b69c87587074410ce29": (2, "later version of the test file: the same made-up user name"),
         "8373ed3563bdb854f1022a1bb913c19cb688d850": (1, "test fixture with a made-up user name"),
     },
     "secret-shaped string in history": {
