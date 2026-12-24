@@ -57,6 +57,8 @@ a container.
 
 *Annotation, 2026-12-24, MF's rulings of 2026-12-23 and 2026-12-24: a cap on the /rank request body.* The body of a POST /rank request is limited to 65,536 bytes, counted as received. A larger body gets a fixed 413, `{"error": "request body is too large"}`. A request whose Content-Length is over the cap is refused before any of its body is read. A body sent without a Content-Length is refused at the first chunk that passes the cap. The cap is checked before the body is parsed and before any id is looked up, so a 413 does not show whether an id is a dev or holdout id. It applies to POST /rank only. The largest request the length limits allow, with every character written as a JSON escape and one space after each colon and comma, is 48,930 bytes. The annotation of 2026-12-22 says that its limits do not cap the body's size; that is still true of those limits, and this cap is separate. The text above is not edited.
 
+*Annotation, 2026-12-24, MF's ruling of 2026-12-24: a body that cannot be parsed.* A POST /rank body within the cap that cannot be read or parsed gets the same fixed 422 as any other invalid request, "request is not valid", and its record carries the common fields only (§8.3). Four cases were seen: bytes that are not UTF-8, very deeply nested JSON, a number of 5,000 digits, and a client that leaves before its body is complete. Before this change FastAPI answered with its own 400, and the record failed its check and was counted in `log_dropped`. 404 and 405 answers are unchanged. The text above is not edited.
+
 ## 3. Image, mounts, keys and startup
 
 - **The image** holds code and the dependencies of `requirements.txt` only, installed
