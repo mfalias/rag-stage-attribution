@@ -1,7 +1,8 @@
-"""Round 2: uvicorn under the endpoint guard (tests 49 and 50).
+"""Round 2: uvicorn under the endpoint guard (tests 49 and 50), and the body cap (test 186).
 
 make_server's uvicorn serves build_app's app from a thread in this process, so the guard
-count is read directly. The served state is empty and GET /report is the only request;
+count is read directly. The served state is empty, and the only requests are GET
+/report and test 186's oversized POST /rank, which is refused;
 nothing is ranked and no fixture file is written. The blocked attempts go to a TEST-NET
 literal and to the name localhost, and are refused before any syscall.
 """
@@ -91,3 +92,17 @@ def test_50_while_serving_non_loopback_and_localhost_are_blocked_and_counted():
         status, body = _get_report(port)
     assert status == 200
     assert body["guard_blocked"] == before + 2
+
+
+def test_186_uvicorn_refuses_an_oversized_chunked_body():
+    chunks = [b" " * 16_384] * 4 + [b" "]  # 65,537 bytes, sent with no Content-Length
+    with serving() as port:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            conn.request("POST", "/rank", body=iter(chunks),
+                         headers={"content-type": "application/json"})
+            resp = conn.getresponse()
+            assert resp.status == 413
+            assert json.loads(resp.read()) == {"error": "request body is too large"}
+        finally:
+            conn.close()

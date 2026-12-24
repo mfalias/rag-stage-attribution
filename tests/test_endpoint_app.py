@@ -1,4 +1,5 @@
-"""Round 2: the endpoint app through TestClient (tests 32 to 41, 55 and 56; task 8: 144 to 157; limits: 174 to 177).
+"""Round 2: the endpoint app through TestClient (tests 32 to 41, 55 and 56;
+task 8: 144 to 157; limits: 174 to 177; body cap: 178 to 185).
 
 Synthetic fixtures only: a corpus tree and a corpus manifest under tmp_path, dev texts in
 a dict, and hand-built matrices. Ids are fixture labels, and texts use neutral placeholder
@@ -8,6 +9,8 @@ judging/ is read. The guard is not installed here; tests 49 and 50 serve under i
 
 from __future__ import annotations
 
+import asyncio
+import dataclasses
 import hashlib
 import json
 import logging
@@ -453,3 +456,133 @@ def test_177_an_oversized_request_logs_the_common_fields_only(tmp_path, over):
     assert set(r) == set(el.COMMON_FIELDS)
     assert (r["route"], r["status"], r["outcome"]) == ("/rank", 422, ea.LABEL_INVALID_REQUEST)
     assert b"sentinel" not in path.read_bytes()
+
+
+# --- body cap on /rank (ruled 2026-12-23 and 2026-12-24; tests 178 to 185) ---
+
+BODY_MAX = 65_536  # bytes, a literal: a changed constant in the app must fail here
+TOO_LARGE = "request body is too large"
+JSON_TYPE = {"content-type": "application/json"}
+
+
+def body_of(size: int, **fields) -> bytes:
+    """A /rank body padded to size bytes with trailing spaces, which JSON allows."""
+    raw = json.dumps({"system": "bm25", "text": "alpha", **fields}).encode("utf-8")
+    assert len(raw) <= size
+    return raw.ljust(size, b" ")
+
+
+def split(body: bytes, size: int = 16_384) -> list[bytes]:
+    return [body[i:i + size] for i in range(0, len(body), size)]
+
+
+def escaped(value: str) -> str:
+    """value as a JSON string with every character written as a \\u escape."""
+    raw = value.encode("utf-16-be")
+    return '"' + "".join(f"\\u{raw[i]:02x}{raw[i + 1]:02x}"
+                         for i in range(0, len(raw), 2)) + '"'
+
+
+def drive(app, chunks: list[bytes], headers=()):
+    """POST /rank straight to the ASGI app, one message per chunk, with no Content-Length
+    unless headers gives one. Returns the status, the JSON and the messages taken."""
+    taken, sent = 0, []
+
+    async def receive():
+        nonlocal taken
+        if taken == len(chunks):
+            return {"type": "http.disconnect"}
+        taken += 1
+        return {"type": "http.request", "body": chunks[taken - 1],
+                "more_body": taken < len(chunks)}
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+             "method": "POST", "scheme": "http", "path": "/rank", "raw_path": b"/rank",
+             "root_path": "", "query_string": b"", "client": ("127.0.0.1", 1),
+             "server": ("127.0.0.1", 80),
+             "headers": [(b"content-type", b"application/json"), *headers]}
+    asyncio.run(app(scope, receive, send))
+    body = b"".join(m.get("body", b"") for m in sent)
+    return sent[0]["status"], json.loads(body), taken
+
+
+def test_178_a_body_at_the_cap_is_not_refused_for_size(tmp_path):
+    c = client(make_served(tmp_path))
+    r = c.post("/rank", content=body_of(BODY_MAX), headers=JSON_TYPE)
+    assert r.request.headers["content-length"] == str(BODY_MAX)
+    assert r.status_code == 200
+    assert r.json() == rank(c, system="bm25", text="alpha").json()
+
+
+@pytest.mark.parametrize("case", ["valid", "not-json"])
+def test_179_one_byte_over_the_cap_gets_a_fixed_413(tmp_path, capsys, caplog, case):
+    caplog.set_level(logging.DEBUG)
+    body = body_of(BODY_MAX + 1, text=SENTINEL_TEXT, query_id=SENTINEL_ID)
+    if case == "not-json":
+        body = SENTINEL_TEXT.encode().ljust(BODY_MAX + 1, b"x")
+    r = client(make_served(tmp_path)).post("/rank", content=body, headers=JSON_TYPE)
+    assert r.status_code == 413
+    assert r.json() == refusal(TOO_LARGE)
+    _assert_nothing_leaks(r, capsys, caplog, tmp_path)
+
+
+@pytest.mark.parametrize("size, status", [(BODY_MAX, 200), (BODY_MAX + 1, 413)])
+def test_180_the_cap_holds_without_a_content_length(tmp_path, size, status):
+    app = ea.build_app(make_served(tmp_path))
+    got, body, _ = drive(app, split(body_of(size)))
+    assert got == status
+    assert (body == refusal(TOO_LARGE)) is (status == 413)
+
+
+def test_181_a_chunked_body_is_not_read_past_the_cap(tmp_path):
+    app = ea.build_app(make_served(tmp_path))
+    status, _, taken = drive(app, [b" " * 16_384] * 256)
+    assert (status, taken) == (413, 5)  # four chunks reach the cap, the fifth passes it
+
+
+def test_182_a_declared_oversize_is_refused_before_any_body_is_read(tmp_path):
+    app = ea.build_app(make_served(tmp_path))
+    declared = [(b"content-length", str(BODY_MAX + 1).encode())]
+    status, body, taken = drive(app, split(body_of(BODY_MAX + 1)), declared)
+    assert (status, body, taken) == (413, refusal(TOO_LARGE), 0)
+
+
+def test_183_the_largest_request_the_field_limits_allow_is_served(tmp_path):
+    # Characters outside the BMP take two \u escapes, 12 bytes: the worst case.
+    text, query_id = "\U0001F600" * TEXT_MAX, "\U0001F601" * ID_MAX
+    served = dataclasses.replace(
+        make_served(tmp_path), dev_texts={query_id: text},
+        adapter=er.DenseAdapter(MATRIX, QUERY_MATRIX, CHUNKS, [query_id, "dq-2"]))
+    fields = {"system": "dense", "text": text, "query_id": query_id}
+    body = ("{" + ", ".join(f"{escaped(k)}: {escaped(v)}" for k, v in fields.items())
+            + "}").encode("ascii")
+    assert json.loads(body) == fields
+    assert len(body) == 48_930 < BODY_MAX
+    r = client(served).post("/rank", content=body, headers=JSON_TYPE)
+    assert r.status_code == 200
+    assert r.json() == expected(er.dense_ranking(served.adapter, query_id, DOC_IDS))
+
+
+@pytest.mark.parametrize("declared", [True, False], ids=["content-length", "chunked"])
+def test_184_a_413_logs_the_common_fields_only(tmp_path, declared):
+    _, c, path = logged(tmp_path)
+    body = body_of(BODY_MAX + 1, text=SENTINEL_TEXT, query_id=SENTINEL_ID)
+    headers = [(b"content-length", str(len(body)).encode())] if declared else []
+    status, answer, _ = drive(c.app, split(body), headers)
+    assert (status, answer) == (413, refusal(TOO_LARGE))
+    (r,) = records(path)
+    assert set(r) == set(el.COMMON_FIELDS)
+    assert (r["route"], r["status"], r["outcome"]) == ("/rank", 413, TOO_LARGE)
+    assert (r["schema"], r["log_dropped"]) == (1, 0)
+    assert b"sentinel" not in path.read_bytes()
+
+
+def test_185_the_cap_applies_to_post_rank_only(tmp_path):
+    c = client(make_served(tmp_path))
+    over = b" " * (BODY_MAX + 1)
+    assert c.request("GET", "/report", content=over).status_code == 200
+    assert c.post("/not-a-route", content=over).status_code == 404
+    assert c.put("/rank", content=over).status_code == 405

@@ -222,7 +222,8 @@ def test_138_outcome_is_ok_a_known_label_or_unlisted():
     assert el.outcome_of(f"{er.LABEL_MISSING_DOC_VECTORS} 3") == er.LABEL_MISSING_DOC_VECTORS
     assert el.outcome_of("a label no module defines") == el.OUTCOME_UNLISTED
     assert el.APP_LABELS == (ea.LABEL_TEXT_MISMATCH, ea.LABEL_DENSE_NEEDS_ID,
-                             ea.LABEL_INVALID_REQUEST, ea.LABEL_INTERNAL)
+                             ea.LABEL_INVALID_REQUEST, ea.LABEL_BODY_TOO_LARGE,
+                             ea.LABEL_INTERNAL)
 
 
 def test_139_stage_timer_gives_whole_microseconds_or_none():
