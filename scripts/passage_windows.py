@@ -637,13 +637,9 @@ def _run_verify(guard) -> int:
     print(f"  documents                                  : {len(manifest)}")
     print(f"  word count == len(text.split()) == manifest: {len(manifest) - len(word_mismatch)}"
           f" of {len(manifest)}")
-    for doc_id in word_mismatch[:10]:
-        print(f"    MISMATCH  {doc_id}")
     print(f"  windows, {WINDOW_WORDS} words at stride {WINDOW_STRIDE}      : {n_windows}")
     print(f"  window layout as specified                 : {len(manifest) - len(structure_bad)}"
           f" of {len(manifest)}")
-    for doc_id in structure_bad[:10]:
-        print(f"    LAYOUT    {doc_id}")
     print(f"  documents of {WINDOW_WORDS} words or fewer         : {short}, "
           f"exactly one whole-document window: {short - short_bad} of {short}")
 
@@ -659,15 +655,10 @@ def _run_verify(guard) -> int:
     print(f"  rows                                        : {r['rows']}")
     print(f"  every segment inside some window            : {r['each_inside']} of {r['rows']}")
     print(f"  whole passage inside one window             : {r['in_one']} of {scoreable} scoreable")
-    for qid, doc_id in r["split"]:
-        print(f"    SPLIT     {qid}/{doc_id}")
+    print(f"  split across windows, not excluded          : {len(r['split'])}")
     print(f"  excluded, structurally unscoreable          : {len(r['excluded'])} (ruled 2026-09-24)")
-    for qid, doc_id in r["excluded"]:
-        print(f"    EXCLUDED  {qid}/{doc_id}")
-    for qid, doc_id in r["excluded_fits"]:
-        print(f"    STALE     {qid}/{doc_id}  excluded, but now fits one window")
-    for qid, doc_id in r["excluded_absent"]:
-        print(f"    STALE     {qid}/{doc_id}  excluded, but not a grade-2 row")
+    print(f"  excluded, but now fits one window           : {len(r['excluded_fits'])}")
+    print(f"  excluded, but not a grade-2 row             : {len(r['excluded_absent'])}")
     print(f"  longest passage, words                      : {r['longest']}")
     print()
     print(f"network attempts: {guard.NETWORK_ATTEMPTS}   model calls: 0")
