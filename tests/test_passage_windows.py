@@ -1069,3 +1069,168 @@ def test_cli_bm25_never_writes_over_an_out_that_appears_during_the_run(monkeypat
         assert second.read_bytes() == b"kept"
     finally:
         shutil.rmtree(base)
+
+
+# --- fixed refusals on the BM25 and verify paths (item 76, ruled 2026-12-26) ---------------
+#
+# Every planted id and path below is invented. Each failure carries all of them, and the CLI
+# must answer with exactly its fixed text, so none of them can reach the terminal.
+
+M_BM25_FAILED = "failed: BM25 window selection hit an unexpected error"
+M_VERIFY_FAILED = "failed: window verification hit an unexpected error"
+M_CORPUS_TEXT = "refused: a corpus document's text could not be read"
+M_PASSAGES = "refused: the answering passages could not be checked"
+M_NOT_IN_PASS = "retrieved documents are not in the corpus pass"
+
+FX_PLANTED = (FX_NEEDLE_DOC, "zzqueryneedle", "zz-invented/needle-path.txt")
+FX_TEXTS = {"docalpha": DOC_A, "docbeta": DOC_B}
+FX_FAILURES = [pytest.param(SystemExit, "", id="exit"),
+               pytest.param(OSError, " (OSError)", id="oserror")]
+
+
+def _fx_raiser(kind):
+    def fail(*args, **kwargs):
+        raise kind(" ".join(FX_PLANTED))
+
+    return fail
+
+
+def _fx_bm25(monkeypatch, base, missing=()):
+    """A BM25 run over two documents, with any `missing` ones ranked but not in the corpus.
+    The corpus is read through the real corpus_docs."""
+    import score_retrieval as sr
+
+    for name in sr.PROVIDER_KEYS:
+        monkeypatch.delenv(name, raising=False)
+    ranked = [[doc_id, 1.0] for doc_id in (*FX_TEXTS, *missing)]
+    monkeypatch.setattr(sr, "RUNS", base / "runs")
+    monkeypatch.setattr(sr, "load_record", lambda run_id: {
+        "system": "bm25", "suite": {"name": "dev"}, "rankings": {"qalpha": ranked}})
+    monkeypatch.setattr(pc, "load_queries",
+                        lambda path: [{"query_id": "qalpha", "query": "alpha gamma"}])
+    monkeypatch.setattr(pc, "load_manifest", lambda: {"documents": [{"id": d} for d in FX_TEXTS]})
+    monkeypatch.setattr(pw.answering_passages, "doc_text", lambda doc_id: FX_TEXTS[doc_id])
+    out = base / "selection.json"
+    argv = ["select", "--system", "bm25", "--run", FX_RUN, "--k", str(len(ranked)),
+            "--out", str(out)]
+    return argv, out
+
+
+def _fx_verify(monkeypatch, extra_words=0):
+    """A verify run over two documents and one passage that fits a window. `extra_words` is
+    added to one manifest word count. The ruled exclusions are left out, because their rows
+    are not in the fixture."""
+    import score_retrieval as sr
+
+    for name in sr.PROVIDER_KEYS:
+        monkeypatch.delenv(name, raising=False)
+    counts = {doc_id: len(text.split()) for doc_id, text in FX_TEXTS.items()}
+    counts["docbeta"] += extra_words
+    real = pw.check_passages
+    monkeypatch.setattr(pc, "load_manifest", lambda: {
+        "documents": [{"id": d, "words": n} for d, n in counts.items()]})
+    monkeypatch.setattr(pw.answering_passages, "doc_text", lambda doc_id: FX_TEXTS[doc_id])
+    monkeypatch.setattr(pw.answering_passages, "load", lambda: {
+        ("qalpha", "docalpha"): {"segments": ["alpha beta"]}})
+    monkeypatch.setattr(pw, "check_passages", lambda passages, text_of: real(
+        passages, text_of, excluded=frozenset()))
+
+
+def _fx_refused(argv, expected, capsys):
+    """The CLI must exit with exactly `expected`, and show nothing planted anywhere."""
+    with pytest.raises(SystemExit) as caught:
+        pw.main(argv)
+    captured = capsys.readouterr()
+    message = str(caught.value)
+    assert message == expected
+    for planted in FX_PLANTED:
+        assert planted not in message + captured.out + captured.err
+
+
+# 31
+@pytest.mark.parametrize("loader", ["load_record", "load_queries", "load_manifest"])
+def test_cli_bm25_turns_an_unexpected_load_error_into_a_fixed_failure(monkeypatch, capsys,
+                                                                      loader):
+    import score_retrieval as sr
+
+    base = _fx_tmp()
+    try:
+        argv, out = _fx_bm25(monkeypatch, base)
+        owner = sr if loader == "load_record" else pc
+        monkeypatch.setattr(owner, loader, _fx_raiser(ValueError))
+        _fx_refused(argv, M_BM25_FAILED + " (ValueError)", capsys)
+        assert not out.exists()
+    finally:
+        shutil.rmtree(base)
+
+
+# 32
+@pytest.mark.parametrize("kind, suffix", FX_FAILURES)
+def test_cli_bm25_turns_an_unreadable_corpus_text_into_a_fixed_refusal(monkeypatch, capsys,
+                                                                       kind, suffix):
+    base = _fx_tmp()
+    try:
+        argv, out = _fx_bm25(monkeypatch, base)
+        monkeypatch.setattr(pw.answering_passages, "doc_text", _fx_raiser(kind))
+        _fx_refused(argv, M_CORPUS_TEXT + suffix, capsys)
+        assert not out.exists()
+    finally:
+        shutil.rmtree(base)
+
+
+# 33
+def test_cli_bm25_counts_retrieved_documents_missing_from_the_corpus_and_names_none(
+        monkeypatch, capsys):
+    """Raised while the corpus is being consumed, so it also shows that the corpus refusal
+    covers the read alone and leaves this one its own text."""
+    base = _fx_tmp()
+    try:
+        argv, out = _fx_bm25(monkeypatch, base, missing=(FX_NEEDLE_DOC, FX_NEEDLE_DOC + "two"))
+        _fx_refused(argv, "refused: 2 " + M_NOT_IN_PASS, capsys)
+        assert not out.exists()
+    finally:
+        shutil.rmtree(base)
+
+
+# 34
+def test_cli_verify_turns_an_unexpected_load_error_into_a_fixed_failure(monkeypatch, capsys):
+    _fx_verify(monkeypatch)
+    monkeypatch.setattr(pc, "load_manifest", _fx_raiser(ValueError))
+    _fx_refused(["verify"], M_VERIFY_FAILED + " (ValueError)", capsys)
+
+
+# 35
+@pytest.mark.parametrize("kind, suffix", FX_FAILURES)
+def test_cli_verify_turns_an_unreadable_corpus_text_into_a_fixed_refusal(monkeypatch, capsys,
+                                                                         kind, suffix):
+    _fx_verify(monkeypatch)
+    monkeypatch.setattr(pw.answering_passages, "doc_text", _fx_raiser(kind))
+    _fx_refused(["verify"], M_CORPUS_TEXT + suffix, capsys)
+
+
+# 36
+@pytest.mark.parametrize("stage", ["load", "text"])
+@pytest.mark.parametrize("kind, suffix", FX_FAILURES)
+def test_cli_verify_turns_a_passage_failure_into_a_fixed_refusal(monkeypatch, capsys, kind,
+                                                                 suffix, stage):
+    """`load` fails to load the passages. `text` loads them, then fails on a passage's
+    document, which the corpus pass before it had read without trouble."""
+    _fx_verify(monkeypatch)
+    fail, load = _fx_raiser(kind), pw.answering_passages.load
+
+    def load_then_break_the_text():
+        monkeypatch.setattr(pw.answering_passages, "doc_text", fail)
+        return load()
+
+    monkeypatch.setattr(pw.answering_passages, "load",
+                        fail if stage == "load" else load_then_break_the_text)
+    _fx_refused(["verify"], M_PASSAGES + suffix, capsys)
+
+
+# 37 (passes before the fix as well: the wrapper must not change what verify returns)
+@pytest.mark.parametrize("extra_words, code, result", [(0, 0, "passed"), (1, 1, "FAILED")])
+def test_cli_verify_still_reports_a_clean_corpus_and_a_word_mismatch(monkeypatch, capsys,
+                                                                     extra_words, code, result):
+    _fx_verify(monkeypatch, extra_words)
+    assert pw.main(["verify"]) == code
+    assert "RESULT: " + result in capsys.readouterr().out
