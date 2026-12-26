@@ -109,6 +109,11 @@ DENSE_TEXT_CHECK = "selected windows differ between the live corpus and the wind
 DENSE_CORPUS_MESSAGE = "refused: a ranked document's text could not be read"
 DENSE_FAILED_MESSAGE = "failed: an unexpected error"
 DENSE_RUN_MESSAGE = "refused: the ranking run is not a dense dev run that ranks k documents for every query"
+BM25_FAILED_MESSAGE = "failed: BM25 window selection hit an unexpected error"
+VERIFY_FAILED_MESSAGE = "failed: window verification hit an unexpected error"
+CORPUS_TEXT_MESSAGE = "refused: a corpus document's text could not be read"
+PASSAGES_MESSAGE = "refused: the answering passages could not be checked"
+CORPUS_MISSING = "retrieved documents are not in the corpus pass"
 
 # Answering-passage rows ruled structurally unscoreable: composite passages whose
 # segments can never share one window, so under one-window-per-document (§2) and §5.1's
@@ -255,10 +260,9 @@ def build_bm25_windows(docs: Iterable[tuple[str, str]], vocabulary: set[str], ke
             windows[doc_id] = doc_windows
             lengths[doc_id] = doc_lengths
             freqs[doc_id] = doc_freqs
-    missing = sorted(keep - set(windows))
+    missing = len(keep - set(windows))
     if missing:
-        raise SystemExit(f"{len(missing)} retrieved documents are not in the corpus pass, "
-                         f"e.g. {missing[:3]}")
+        raise SystemExit(f"refused: {missing} {CORPUS_MISSING}")
     return Bm25Windows(
         idf={term: idf(n_docs, doc_freq[term]) for term in sorted(vocabulary)},
         avg_window_length=total_length / n_windows if n_windows else 0.0,
@@ -549,6 +553,17 @@ def corpus_docs(doc_ids: Iterable[str]) -> Iterator[tuple[str, str]]:
         yield doc_id, answering_passages.doc_text(doc_id)
 
 
+def readable_corpus_docs(doc_ids: Iterable[str]) -> Iterator[tuple[str, str]]:
+    """`corpus_docs`, still one document at a time, with a failed read as a fixed refusal.
+    Only the read is covered: an error in the code consuming the texts is not caught here."""
+    try:
+        yield from corpus_docs(doc_ids)
+    except SystemExit:
+        raise SystemExit(CORPUS_TEXT_MESSAGE) from None
+    except Exception as exc:
+        raise SystemExit(f"{CORPUS_TEXT_MESSAGE} ({type(exc).__name__})") from None
+
+
 def git(*args: str) -> str:
     return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True,
                           check=True).stdout
@@ -588,11 +603,22 @@ def check_passages(passages: dict[tuple[str, str], dict], text_of,
 
 
 def do_verify(guard) -> int:
+    """§2's checks. An unexpected error is a fixed failure; the manifest loader's own exit
+    passes through."""
+    try:
+        return _run_verify(guard)
+    except SystemExit:
+        raise
+    except Exception as exc:
+        raise SystemExit(f"{VERIFY_FAILED_MESSAGE} ({type(exc).__name__})") from None
+
+
+def _run_verify(guard) -> int:
     manifest = {d["id"]: d["words"] for d in pc.load_manifest()["documents"]}
     word_mismatch: list[str] = []
     structure_bad: list[str] = []
     short = short_bad = n_windows = 0
-    for doc_id, text in corpus_docs(sorted(manifest)):
+    for doc_id, text in readable_corpus_docs(sorted(manifest)):
         n = len(word_spans(text))
         if not n == len(text.split()) == manifest[doc_id]:
             word_mismatch.append(doc_id)
@@ -621,7 +647,12 @@ def do_verify(guard) -> int:
     print(f"  documents of {WINDOW_WORDS} words or fewer         : {short}, "
           f"exactly one whole-document window: {short - short_bad} of {short}")
 
-    r = check_passages(answering_passages.load(), answering_passages.doc_text)
+    try:
+        r = check_passages(answering_passages.load(), answering_passages.doc_text)
+    except SystemExit:
+        raise SystemExit(PASSAGES_MESSAGE) from None
+    except Exception as exc:
+        raise SystemExit(f"{PASSAGES_MESSAGE} ({type(exc).__name__})") from None
     scoreable = r["rows"] - len(r["excluded"])
     print()
     print("Answering passages — grade-2 rows after overrides, segments and corrections")
@@ -647,6 +678,9 @@ def do_verify(guard) -> int:
 
 
 def do_select(args: argparse.Namespace, guard) -> int:
+    """Window selection; dense has its own function. For BM25, the argument and out-file
+    refusals come before any read, and an unexpected error after them is a fixed failure. The
+    run-record, query and manifest loaders' own exits pass through."""
     if args.system == "dense":
         return do_select_dense(args, guard)
     if args.window_build is not None:
@@ -655,6 +689,15 @@ def do_select(args: argparse.Namespace, guard) -> int:
         raise SystemExit(BM25_QUERY_MESSAGE)
     if args.out.exists() or args.out.is_symlink():
         raise SystemExit(OUT_EXISTS_MESSAGE)
+    try:
+        return _run_bm25_selection(args, guard)
+    except SystemExit:
+        raise
+    except Exception as exc:
+        raise SystemExit(f"{BM25_FAILED_MESSAGE} ({type(exc).__name__})") from None
+
+
+def _run_bm25_selection(args: argparse.Namespace, guard) -> int:
     run_id = args.run or RANKING_RUNS[args.system]
     record = guard.load_record(run_id)
     if record["system"] != args.system:
@@ -671,7 +714,7 @@ def do_select(args: argparse.Namespace, guard) -> int:
         raise SystemExit(f"{run_id} ranks queries that suites/queries.jsonl does not hold")
     doc_ids = sorted(d["id"] for d in pc.load_manifest()["documents"])
 
-    selections, stats = bm25_selections(queries, rankings, args.k, corpus_docs(doc_ids))
+    selections, stats = bm25_selections(queries, rankings, args.k, readable_corpus_docs(doc_ids))
     run_path = guard.RUNS / run_id / "run.json"
     out = {
         "spec": "docs/attribution-spec.md §2",

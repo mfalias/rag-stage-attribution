@@ -126,3 +126,7 @@ is a fabricated number.
   manifest does not already list. What was wrong was the pre-flight claiming a property
   the repository had not had since its second month.)*
 - Code is Apache-2.0.
+- Importing `score_retrieval` replaces the socket layer for the whole process
+  (retrieval-eval spec §6.1). A $0.00 CLI imports it before doing any work. Where
+  other scripts import that CLI, as with `passage_windows.py`, the import sits
+  inside a function, not at the top of the file.
