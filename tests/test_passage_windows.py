@@ -1116,10 +1116,11 @@ def _fx_bm25(monkeypatch, base, missing=()):
     return argv, out
 
 
-def _fx_verify(monkeypatch, extra_words=0):
+def _fx_verify(monkeypatch, extra_words=0, rows=None, excluded=()):
     """A verify run over two documents and one passage that fits a window. `extra_words` is
     added to one manifest word count. The ruled exclusions are left out, because their rows
-    are not in the fixture."""
+    are not in the fixture. `rows` replaces the one passage, and `excluded` names rows to
+    exclude."""
     import score_retrieval as sr
 
     for name in sr.PROVIDER_KEYS:
@@ -1130,10 +1131,11 @@ def _fx_verify(monkeypatch, extra_words=0):
     monkeypatch.setattr(pc, "load_manifest", lambda: {
         "documents": [{"id": d, "words": n} for d, n in counts.items()]})
     monkeypatch.setattr(pw.answering_passages, "doc_text", lambda doc_id: FX_TEXTS[doc_id])
-    monkeypatch.setattr(pw.answering_passages, "load", lambda: {
-        ("qalpha", "docalpha"): {"segments": ["alpha beta"]}})
+    if rows is None:
+        rows = {("qalpha", "docalpha"): {"segments": ["alpha beta"]}}
+    monkeypatch.setattr(pw.answering_passages, "load", lambda: rows)
     monkeypatch.setattr(pw, "check_passages", lambda passages, text_of: real(
-        passages, text_of, excluded=frozenset()))
+        passages, text_of, excluded=frozenset(excluded)))
 
 
 def _fx_refused(argv, expected, capsys):
@@ -1234,3 +1236,64 @@ def test_cli_verify_still_reports_a_clean_corpus_and_a_word_mismatch(monkeypatch
     _fx_verify(monkeypatch, extra_words)
     assert pw.main(["verify"]) == code
     assert "RESULT: " + result in capsys.readouterr().out
+
+
+# --- the verify report names no query and no document (ruled 2026-12-26) --------------------
+#
+# Three documents, the third cut into three windows. One passage fits a window. The other has
+# a segment in the first window and one in the last, so no window holds both, and it is
+# excluded unless a case says otherwise. Each failing case moves exactly one count.
+
+FX_FIT_KEY, FX_SPLIT_KEY = ("qalpha", "docalpha"), ("qbeta", "doclong")
+FX_GONE_KEY = ("qgone", "docgone")
+FX_VERIFY_ROWS = {FX_FIT_KEY: {"segments": ["alpha beta"]},
+                  FX_SPLIT_KEY: {"segments": ["w0 w1", "w1250"]}}
+FX_VERIFY_IDS = ("qalpha", "qbeta", "qgone", "docalpha", "docbeta", "doclong", "docgone")
+FX_VERIFY_OK = {"word count == len(text.split()) == manifest": "3 of 3",
+                "window layout as specified": "3 of 3",
+                "split across windows, not excluded": "0",
+                "excluded, but now fits one window": "0",
+                "excluded, but not a grade-2 row": "0"}
+
+
+def _fx_verify_rows(monkeypatch, extra_words=0, excluded=(FX_SPLIT_KEY,)):
+    monkeypatch.setitem(FX_TEXTS, "doclong", words(1251))
+    _fx_verify(monkeypatch, extra_words, rows=FX_VERIFY_ROWS, excluded=excluded)
+
+
+def _fx_verify_counts(capsys):
+    """The report's counts for FX_VERIFY_OK's labels, once it is seen to hold no fixture id."""
+    captured = capsys.readouterr()
+    for fixture_id in FX_VERIFY_IDS:
+        assert fixture_id not in captured.out + captured.err
+    lines = [line.split(":", 1) for line in captured.out.splitlines() if ":" in line]
+    counts = {label.strip(): value.strip() for label, value in lines}
+    return {label: counts.get(label) for label in FX_VERIFY_OK}
+
+
+# 38
+def test_cli_verify_reports_a_passing_run_with_counts_and_no_ids(monkeypatch, capsys):
+    _fx_verify_rows(monkeypatch)
+    assert pw.main(["verify"]) == 0
+    assert _fx_verify_counts(capsys) == FX_VERIFY_OK
+
+
+# 39
+@pytest.mark.parametrize("fault, label, count", [
+    pytest.param("words", "word count == len(text.split()) == manifest", "2 of 3", id="words"),
+    pytest.param("layout", "window layout as specified", "2 of 3", id="layout"),
+    pytest.param("split", "split across windows, not excluded", "1", id="split"),
+    pytest.param("fits", "excluded, but now fits one window", "1", id="fits"),
+    pytest.param("absent", "excluded, but not a grade-2 row", "1", id="absent"),
+])
+def test_cli_verify_reports_a_failing_run_with_counts_and_no_ids(monkeypatch, capsys, fault,
+                                                                 label, count):
+    excluded = {"split": (), "fits": (FX_SPLIT_KEY, FX_FIT_KEY),
+                "absent": (FX_SPLIT_KEY, FX_GONE_KEY)}.get(fault, (FX_SPLIT_KEY,))
+    _fx_verify_rows(monkeypatch, extra_words=int(fault == "words"), excluded=excluded)
+    if fault == "layout":
+        cut = pw.cut
+        monkeypatch.setattr(pw, "cut", lambda text, *args: cut(text, *args) * (
+            2 if text == DOC_B else 1))  # one window too many for docbeta
+    assert pw.main(["verify"]) == 1
+    assert _fx_verify_counts(capsys) == {**FX_VERIFY_OK, label: count}
