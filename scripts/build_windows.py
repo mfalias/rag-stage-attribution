@@ -16,6 +16,10 @@ check", and its annotations of 2026-11-10 and 2026-11-12; for the build, the ent
 2026-11-05 entry, and its annotations of 2026-11-16 and 2026-11-17. Output is counts
 only: no query id, document id or BIRD task key is printed or recorded.
 
+MF's rulings of 2026-12-29 add to these: the count record must carry
+counts.empty_documents, which changes point (4) of the 2026-11-12 annotation, and under
+skip or refuse the prep refuses when its own count finds an empty document.
+
 No project module is imported at the top. The count and the prep import score_retrieval,
 which installs a network guard. The build imports embeddings, stage2_rebuild and
 embed_corpus first, and never score_retrieval, because it needs the network. Some of the
@@ -121,15 +125,16 @@ def _refuse_before_claim(args) -> dict[str, Path]:
 
 def _completed_count_empty_documents(path: Path) -> int:
     """Item 12's count.json check, widened by the 2026-11-12 annotation's point (4) to one
-    field. A completed record with no counts.empty_documents records no empty document."""
+    field. MF's ruling of 2026-12-29 changes point (4) on this: a completed record with no
+    counts.empty_documents is refused under every rule, not read as no empty document."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raise SystemExit(COUNT_MESSAGE) from None
     if not isinstance(data, dict) or data.get("outcome") != "completed":
         raise SystemExit(COUNT_MESSAGE)
-    counts = data.get("counts", {})
-    empty = counts.get("empty_documents", 0) if isinstance(counts, dict) else None
+    counts = data.get("counts")
+    empty = counts.get("empty_documents") if isinstance(counts, dict) else None
     if isinstance(empty, bool) or not isinstance(empty, int) or empty < 0:
         raise SystemExit(COUNT_MESSAGE)
     return empty
@@ -139,6 +144,7 @@ _CODE_DIR = Path(__file__).resolve().parent
 
 MANIFEST_REASON = "the corpus manifest is missing or unreadable"
 TOKENIZER_REASON = "the tokenizer file is absent"
+TOKENIZER_LOAD_REASON = "the tokenizer could not be loaded"
 CORPUS_TEXT_REASON = "a corpus text is not valid UTF-8"
 UNEXPECTED_REASON = "an unexpected error"
 UNEXPECTED_MESSAGE = "failed: an unexpected error"
@@ -247,10 +253,30 @@ def _run(args) -> int:
     return 0
 
 
+def _load_tokenizer(args, record: dict):
+    """The tokenizer, for all three stages. An absent file has its own reason and every other
+    failure to load it has one, with the exception type recorded and never its message (MF's
+    rulings of 2026-12-29)."""
+    import embeddings
+
+    record["reads"]["tokenizer"] = _repo_relative(Path(args.tokenizer))
+    failure = reason = None
+    try:
+        tokenizer = embeddings.LocalVoyageTokenizer(args.tokenizer)
+    except FileNotFoundError:
+        failure, reason = "FileNotFoundError", TOKENIZER_REASON
+    except Exception as exc:
+        failure, reason = type(exc).__name__, TOKENIZER_LOAD_REASON
+    if failure is not None:
+        # Raised outside the handlers, so no __context__ keeps the error or its message.
+        raise _Refusal(TOKENIZER_OUTCOME, failure, reason)
+    record["tokenizer_sha256"] = tokenizer.tokenizer_sha256
+    return tokenizer
+
+
 def _count(args, record: dict) -> list[tuple[str, str, list]]:
     """Shared by the count and the prep: the manifest, the tokenizer, the verified texts
     as strict UTF-8, passage_windows.cut through the module, tokens over window texts."""
-    import embeddings
     import passage_windows
     import pool_candidates
 
@@ -263,12 +289,7 @@ def _count(args, record: dict) -> list[tuple[str, str, list]]:
         raise _Refusal("refused: corpus manifest", type(exc).__name__, MANIFEST_REASON) from None
     doc_ids = [entry["id"] for entry in manifest["documents"]]
 
-    record["reads"]["tokenizer"] = _repo_relative(Path(args.tokenizer))
-    try:
-        tokenizer = embeddings.LocalVoyageTokenizer(args.tokenizer)
-    except FileNotFoundError:
-        raise _Refusal("refused: tokenizer", "FileNotFoundError", TOKENIZER_REASON) from None
-    record["tokenizer_sha256"] = tokenizer.tokenizer_sha256
+    tokenizer = _load_tokenizer(args, record)
     record["window_plan"] = {"window_words": passage_windows.WINDOW_WORDS,
                              "window_stride": passage_windows.WINDOW_STRIDE}
 
@@ -300,6 +321,8 @@ PRICE_FUTURE_REASON = "the price check is dated after the run date"
 PRICE_RATE_REASON = "the price per million tokens differs from the recorded rate"
 CEILING_OUTCOME = "refused by the preflight"
 CEILING_REASON = "the projected cost passes the ceiling"
+EMPTY_FOUND_OUTCOME = "refused: empty documents"
+EMPTY_FOUND_REASON = "the corpus has an empty document that the count record does not show"
 
 
 def _prep(args, record: dict, cut_docs: list[tuple[str, str, list]]) -> None:
@@ -308,6 +331,11 @@ def _prep(args, record: dict, cut_docs: list[tuple[str, str, list]]) -> None:
     import embed_corpus
 
     record["empty_document_rule"] = args.empty_documents
+    if args.empty_documents in ("skip", "refuse"):
+        if record["counts"]["empty_documents"] > 0:
+            # _refuse_before_claim refused any that count.json shows, so it did not show this one.
+            raise _Refusal(EMPTY_FOUND_OUTCOME, "SystemExit", EMPTY_FOUND_REASON)
+        record["checks_run"].append("no_empty_document_missed")
     age = (_today() - args.price_checked).days
     record["price_check"] = {"checked": args.price_checked.isoformat(),
                              "price_per_mtok": args.price_per_mtok, "age_days": age,
@@ -386,7 +414,6 @@ PRICE_PREP_RATE_REASON = "the price per million tokens differs from the prep rec
 WINDOWS_OUTCOME = "refused: window texts"
 NO_WINDOWS_REASON = "the prep record counts no windows"
 TOKENIZER_OUTCOME = "refused: tokenizer"
-TOKENIZER_NOT_UTF8_REASON = "the tokenizer file is not valid UTF-8"
 TOKENIZER_DIGEST_REASON = "the tokenizer digest differs from the prep record's"
 WINDOWS_DIGEST_REASON = "the window texts digest differs from the prep record's"
 WINDOWS_PARSE_REASON = "the window texts are not valid UTF-8 JSON lines"
@@ -569,14 +596,7 @@ def _build_checks(args, record: dict, prep: dict, state: dict) -> tuple[list[str
     record["checks_run"].append("window_count")
 
     # (d) Tokenizer.
-    record["reads"]["tokenizer"] = _repo_relative(Path(args.tokenizer))
-    try:
-        tokenizer = embeddings.LocalVoyageTokenizer(args.tokenizer)
-    except FileNotFoundError:
-        raise _Refusal(TOKENIZER_OUTCOME, "FileNotFoundError", TOKENIZER_REASON) from None
-    except ValueError:
-        raise _Refusal(TOKENIZER_OUTCOME, "ValueError", TOKENIZER_NOT_UTF8_REASON) from None
-    record["tokenizer_sha256"] = tokenizer.tokenizer_sha256
+    tokenizer = _load_tokenizer(args, record)
     if tokenizer.tokenizer_sha256 != prep["tokenizer_sha256"]:
         raise _Refusal(TOKENIZER_OUTCOME, "SystemExit", TOKENIZER_DIGEST_REASON)
     record["checks_run"].append("tokenizer_digest")
