@@ -665,6 +665,8 @@ def test_prep_records_empty_document_rule(rule, env, mods):
     _prepare("prep", env)
     data = _complete("prep", env, mods, {"--empty-documents": rule})
     assert data["empty_document_rule"] == rule
+    listed = "no_empty_document_missed" in data["checks_run"]
+    assert listed is (rule != "one-window")
 
 
 def test_prep_window_texts_match_cut(env, mods):
