@@ -225,7 +225,8 @@ def _prepare(sub: str, env) -> None:
     if sub == "prep":
         path = _record(env, "count.json")
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"outcome": "completed", "reads": {}}), encoding="utf-8")
+        path.write_text(json.dumps({"outcome": "completed", "reads": {},
+                                    "counts": {"empty_documents": 0}}), encoding="utf-8")
 
 
 def _argv(sub: str, env, over: dict | None = None) -> list[str]:
@@ -327,6 +328,57 @@ def test_missing_tokenizer_writes_failure_record(sub, env, mods):
     assert env.calls["from_str"] == 0
     path_hits = (str(code) + text).count(str(env.root))
     assert path_hits == 0
+
+
+# MF's rulings of 2026-12-29: an absent file keeps its own reason, and every other failure to
+# load the tokenizer has this one, at all three stages. The exception type tells them apart.
+TOKENIZER_LOAD_REASON = "the tokenizer could not be loaded"
+TOKENIZER_LOAD_CASES = {"unreadable": "PermissionError", "not_utf8": "ValueError",
+                        "unparsable": "ValueError"}
+
+
+def _break_tokenizer(case: str, env, monkeypatch) -> None:
+    """Make the fixture tokenizer file fail to load in one way. The planted errors carry the
+    sentinel word and the fixture root, so a message that got through would be counted."""
+    planted = f"{WORD} {env.root}"
+    if case == "not_utf8":
+        env.tokenizer.write_bytes(b"\xff\xfe")
+    elif case == "unreadable":
+        target, original = env.tokenizer.resolve(), Path.read_bytes
+
+        def read(self):
+            if self == target:
+                raise PermissionError(planted)
+            return original(self)
+
+        monkeypatch.setattr(Path, "read_bytes", read)
+    elif case == "unparsable":
+        def from_str(text):
+            raise RuntimeError(planted)
+
+        monkeypatch.setattr(sys.modules["tokenizers"].Tokenizer, "from_str",
+                            staticmethod(from_str))
+
+
+@pytest.mark.parametrize("case", tuple(TOKENIZER_LOAD_CASES))
+@pytest.mark.parametrize("sub", SUBS)
+def test_tokenizer_load_failure_is_a_fixed_refusal(sub, case, env, mods, monkeypatch, capfd):
+    """Spec section 7, the 2026-12-17 annotation: a file that is there but cannot be loaded
+    is a refusal with its type and a fixed reason, not an unexpected error."""
+    _prepare(sub, env)
+    _break_tokenizer(case, env, monkeypatch)
+    code = _call(mods, _argv(sub, env))
+    out, err = capfd.readouterr()
+    assert code == "refused: " + TOKENIZER_LOAD_REASON
+    text = _record(env, f"{sub}.json").read_text(encoding="utf-8")
+    data = json.loads(text)
+    assert data["outcome"] == "refused: tokenizer"
+    assert data["exception_type"] == TOKENIZER_LOAD_CASES[case]
+    assert data["reason"] == TOKENIZER_LOAD_REASON
+    hits = sum((str(code) + out + err + text).count(s) for s in (*SENTINELS, str(env.root)))
+    assert hits == 0
+    data_written = _data_dir(env).exists()
+    assert not data_written
 
 
 @pytest.mark.parametrize("sub", SUBS)
@@ -786,6 +838,50 @@ def test_prep_no_record_order_pairs(first, second, env, mods, monkeypatch):
     assert code == expected
 
 
+# --- group D items 62 and 70, ruled 2026-12-29 ----------------------------------------
+@pytest.mark.parametrize("extra", ({}, {"counts": {"documents": 3}}),
+                         ids=("no_counts", "no_field"))
+@pytest.mark.parametrize("rule", ("skip", "refuse", "one-window"))
+def test_prep_refuses_a_count_record_without_the_empty_field(rule, extra, env, mods, capfd):
+    """Item 62: a completed count.json that does not say how many documents are empty is
+    refused before the claim under every rule, with no record and no window file."""
+    path = _record(env, "count.json")
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"outcome": "completed", "reads": {}, **extra}),
+                    encoding="utf-8")
+    code = _call(mods, _argv("prep", env, {"--empty-documents": rule}))
+    out, err = capfd.readouterr()
+    assert code == COUNT_MESSAGE
+    path_hits = (str(code) + out + err).count(str(env.root))
+    assert path_hits == 0
+    written = _record(env, "prep.json").exists() or _data_dir(env).exists()
+    assert not written
+
+
+EMPTY_FOUND_OUTCOME = "refused: empty documents"
+EMPTY_FOUND_REASON = "the corpus has an empty document that the count record does not show"
+
+
+@pytest.mark.parametrize("rule", ("skip", "refuse"))
+def test_prep_refuses_an_empty_document_the_count_record_missed(rule, env, mods, capfd):
+    """Item 70: the prep checks its own count. The count record says no document is empty and
+    the fixture corpus has one, so skip and refuse are refused, recorded, with no window file."""
+    _prepare("prep", env)
+    code = _call(mods, _argv("prep", env, {"--empty-documents": rule}))
+    out, err = capfd.readouterr()
+    assert code == "refused: " + EMPTY_FOUND_REASON
+    text = _record(env, "prep.json").read_text(encoding="utf-8")
+    data = json.loads(text)
+    assert data["outcome"] == EMPTY_FOUND_OUTCOME
+    assert data["exception_type"] == "SystemExit"
+    assert data["reason"] == EMPTY_FOUND_REASON
+    assert data["counts"]["empty_documents"] == 1
+    hits = sum((str(code) + out + err + text).count(s) for s in (*SENTINELS, str(env.root)))
+    assert hits == 0
+    data_written = _data_dir(env).exists()
+    assert not data_written
+
+
 @pytest.mark.parametrize("sub", SUBS)
 def test_unexpected_error_writes_failed_record(sub, env, mods, monkeypatch, capfd):
     """MF's ruling of 2026-11-12 on errors no other refusal covers: an exception after
@@ -869,7 +965,9 @@ POST_CLAIM_CASES = {
     "ceiling": (CEILING_OUTCOME, "the projected cost passes the ceiling"),
     "window_count_zero": (WINDOWS_OUTCOME, "the prep record counts no windows"),
     "tokenizer_absent": (TOKENIZER_OUTCOME, "the tokenizer file is absent"),
-    "tokenizer_not_utf8": (TOKENIZER_OUTCOME, "the tokenizer file is not valid UTF-8"),
+    "tokenizer_not_utf8": (TOKENIZER_OUTCOME, TOKENIZER_LOAD_REASON),
+    "tokenizer_unreadable": (TOKENIZER_OUTCOME, TOKENIZER_LOAD_REASON),
+    "tokenizer_unparsable": (TOKENIZER_OUTCOME, TOKENIZER_LOAD_REASON),
     "tokenizer_digest": (TOKENIZER_OUTCOME, "the tokenizer digest differs from the prep record's"),
     "windows_sha": (WINDOWS_OUTCOME, "the window texts digest differs from the prep record's"),
     "windows_lines_file": (WINDOWS_OUTCOME, _WINDOWS_COUNT_REASON),
@@ -1132,6 +1230,8 @@ def _post_claim_condition(case: str, b, monkeypatch) -> dict:
         path = env.root / "tokenizer-not-utf8.json"
         path.write_bytes(b"\xff\xfe")
         return {"--tokenizer": str(path)}
+    elif case in ("tokenizer_unreadable", "tokenizer_unparsable"):
+        _break_tokenizer(case.removeprefix("tokenizer_"), env, monkeypatch)
     elif case == "tokenizer_digest":
         path = env.root / "tokenizer-other.json"
         path.write_bytes(b'{"fixture": "other"}')
