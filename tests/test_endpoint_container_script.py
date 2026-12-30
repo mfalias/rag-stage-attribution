@@ -180,3 +180,37 @@ def test_173_run_refuses_a_port_outside_1_to_65535(tmp_path, port):
         ec.main(["run", "--host-config", str(_host_config(tmp_path)), "--name", "fixture",
                  "--port", port], runner)
     assert runner.docker() == []
+
+
+def _docker_option(argv: list[str], flag: str) -> list[str]:
+    """flag's values among docker's own options, which end at the image tag. A copy after the
+    tag, or one written flag=value, fails here."""
+    options = argv[:argv.index(TAG)]
+    assert [a for a in argv if a.split("=", 1)[0] == flag] == [flag] * options.count(flag)
+    return _after(options, flag)
+
+
+@pytest.mark.parametrize("with_log", [False, True])
+def test_190_the_container_drops_every_capability_and_adds_none(tmp_path, with_log):
+    argv = _run_argv(tmp_path, with_log)
+    assert _docker_option(argv, "--cap-drop") == ["ALL"]
+    assert not any(a.split("=", 1)[0] in ("--cap-add", "--privileged") for a in argv)
+
+
+@pytest.mark.parametrize("with_log", [False, True])
+def test_191_the_container_cannot_gain_new_privileges(tmp_path, with_log):
+    argv = _run_argv(tmp_path, with_log)
+    assert _docker_option(argv, "--security-opt") == ["no-new-privileges"]
+
+
+@pytest.mark.parametrize("with_log", [False, True])
+def test_192_the_process_count_is_limited_to_256(tmp_path, with_log):
+    argv = _run_argv(tmp_path, with_log)
+    assert _docker_option(argv, "--pids-limit") == ["256"]
+
+
+@pytest.mark.parametrize("with_log", [False, True])
+def test_193_memory_is_limited_to_3072m_with_no_swap(tmp_path, with_log):
+    argv = _run_argv(tmp_path, with_log)
+    assert _docker_option(argv, "--memory") == ["3072m"]
+    assert _docker_option(argv, "--memory-swap") == ["3072m"]
