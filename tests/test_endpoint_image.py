@@ -1,4 +1,4 @@
-"""Step 7: the image definition (tests 68 to 77, with 71a).
+"""Step 7: the image definition (tests 68 to 77, with 68a and 71a).
 
 These read the Dockerfile, .dockerignore and requirements.txt as text, and the running
 interpreter's installed distribution metadata. Test 71 imports endpoint_app in a
@@ -27,8 +27,8 @@ REQUIREMENTS = REPO / "requirements.txt"
 sys.path.insert(0, str(SCRIPTS))
 import endpoint_guard as eg  # noqa: E402
 
-BASE_IMAGE = ("python:3.13.9-slim@sha256:"
-              "326df678c20c78d465db501563f3492d17c42a4afe33a1f2bf5406a1d56b0e86")
+BASE_IMAGE = ("python:3.14.11-slim@sha256:"
+              "6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0")
 ENTRYPOINT = ["python", "/app/scripts/endpoint_app.py", "--host", "0.0.0.0", "--port", "8000"]
 
 
@@ -85,6 +85,11 @@ def test_68_the_base_image_is_pinned_by_digest_and_redeclared_after_from():
     froms = [i for i, (k, _) in enumerate(ins) if k == "FROM"]
     assert len(froms) == 1 and ins[froms[0]][1] == "${BASE_IMAGE}"
     assert ("ARG", "BASE_IMAGE") in ins[froms[0] + 1:]
+
+
+def test_68a_the_running_python_and_the_base_image_share_major_and_minor():
+    tag = _instructions()[0][1].removeprefix("BASE_IMAGE=python:")
+    assert tag.split(".")[:2] == [str(part) for part in sys.version_info[:2]]
 
 
 def test_69_env_records_the_base_image_and_commit_and_sets_utf8_mode():
