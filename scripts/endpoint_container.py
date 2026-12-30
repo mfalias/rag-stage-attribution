@@ -8,8 +8,9 @@ Dockerfile's pinned default, which the image records as BASE_IMAGE_DIGEST.
 run reads --host-config, a JSON object of artefact name to host path kept untracked, writes
 container-config.json beside it mapping each name to /mnt/<name>, and starts the container
 detached and read-only, with every artefact and that config mounted read-only. --log-dir
-adds the one writable mount, at /logs. Every run has the same limits, fixed in this file:
-no capabilities, no new privileges, at most 256 processes, and 3072 MiB of memory, no swap.
+is required, and adds the one writable mount, at /logs. Every run has the same limits, fixed
+in this file: no capabilities, no new privileges, at most 256 processes, and 3072 MiB of
+memory, no swap.
 
 No provider key is passed in any form: the endpoint refuses to start when one is reachable.
 This file holds no artefact path, and no refusal names a path.
@@ -134,12 +135,12 @@ def cmd_build(runner: Runner) -> int:
 def cmd_run(args: argparse.Namespace, runner: Runner) -> int:
     if not 1 <= args.port <= 65535:
         raise SystemExit("refused: --port must be an integer from 1 to 65535")
+    if args.log_dir is None:
+        raise SystemExit("refused: --log-dir is required; the endpoint does not start without one")
     host_paths = resolve_host_paths(args.host_config)
-    log_dir = None
-    if args.log_dir is not None:
-        log_dir = args.log_dir.expanduser().resolve()
-        if not log_dir.is_dir():
-            raise SystemExit("refused: --log-dir is not a directory")
+    log_dir = args.log_dir.expanduser().resolve()
+    if not log_dir.is_dir():
+        raise SystemExit("refused: --log-dir is not a directory")
     config_file = write_container_config(args.host_config, host_paths)
     tag = args.tag or default_tag(runner)
     return runner(run_argv(host_paths, config_file, tag, args.name, args.port, log_dir), False).returncode
@@ -156,7 +157,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     r.add_argument("--name", default=DEFAULT_NAME, help="container name")
     r.add_argument("--port", type=int, default=CONTAINER_PORT, help="loopback port to publish on")
     r.add_argument("--log-dir", type=Path, default=None,
-                   help="host log directory, mounted writable at /logs")
+                   help="required: host log directory, mounted writable at /logs")
     return p.parse_args(argv)
 
 
