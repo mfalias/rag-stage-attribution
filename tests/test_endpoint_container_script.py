@@ -161,7 +161,8 @@ def test_170_build_passes_the_full_head_and_tags_the_short_one():
 def test_171_run_through_main_writes_the_config_and_uses_the_computed_tag(tmp_path):
     host = _host_config(tmp_path)
     runner = Runner()
-    assert ec.main(["run", "--host-config", str(host), "--name", "fixture"], runner) == 0
+    assert ec.main(["run", "--host-config", str(host), "--log-dir", str(tmp_path),
+                    "--name", "fixture"], runner) == 0
     (docker,) = runner.docker()
     assert docker[:2] == ["docker", "run"] and docker[-1] == f"rag-endpoint:{HEAD[:7]}"
     assert _after(docker, "-p") == ["127.0.0.1:8000:8000"]
@@ -178,7 +179,7 @@ def test_173_run_refuses_a_port_outside_1_to_65535(tmp_path, port):
     runner = Runner()
     with pytest.raises(SystemExit):
         ec.main(["run", "--host-config", str(_host_config(tmp_path)), "--name", "fixture",
-                 "--port", port], runner)
+                 "--log-dir", str(tmp_path), "--port", port], runner)
     assert runner.docker() == []
 
 
@@ -214,3 +215,12 @@ def test_193_memory_is_limited_to_3072m_with_no_swap(tmp_path, with_log):
     argv = _run_argv(tmp_path, with_log)
     assert _docker_option(argv, "--memory") == ["3072m"]
     assert _docker_option(argv, "--memory-swap") == ["3072m"]
+
+
+def test_194_run_refuses_without_a_log_directory_and_writes_nothing(tmp_path):
+    runner = Runner()
+    with pytest.raises(SystemExit) as exc:
+        ec.main(["run", "--host-config", str(_host_config(tmp_path)), "--name", "fixture"], runner)
+    assert str(exc.value).startswith("refused:") and "--log-dir" in str(exc.value)
+    assert runner.docker() == []
+    assert not (tmp_path / "container-config.json").exists()
