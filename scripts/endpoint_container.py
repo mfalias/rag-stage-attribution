@@ -8,7 +8,8 @@ Dockerfile's pinned default, which the image records as BASE_IMAGE_DIGEST.
 run reads --host-config, a JSON object of artefact name to host path kept untracked, writes
 container-config.json beside it mapping each name to /mnt/<name>, and starts the container
 detached and read-only, with every artefact and that config mounted read-only. --log-dir
-adds the one writable mount, at /logs.
+adds the one writable mount, at /logs. Every run has the same limits, fixed in this file:
+no capabilities, no new privileges, at most 256 processes, and 3072 MiB of memory, no swap.
 
 No provider key is passed in any form: the endpoint refuses to start when one is reachable.
 This file holds no artefact path, and no refusal names a path.
@@ -33,6 +34,10 @@ LOG_TARGET = "/logs"
 CONFIG_VAR = "ENDPOINT_CONFIG"  # endpoint_app.CONFIG_ENV, pinned by the test
 LOG_DIR_VAR = "ENDPOINT_LOG_DIR"  # endpoint_log.LOG_DIR_ENV, pinned by the test
 CONTAINER_CONFIG_NAME = "container-config.json"
+# Passed on every run, with no option to change them. The two memory values are equal, so
+# the container gets no swap.
+LIMITS = ("--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "256",
+          "--memory", "3072m", "--memory-swap", "3072m")
 
 Runner = Callable[[Sequence[str], bool], subprocess.CompletedProcess]
 
@@ -105,8 +110,9 @@ def write_container_config(host_config: Path, names) -> Path:
 def run_argv(host_paths: dict[str, Path], config_file: Path, tag: str, name: str, port: int,
              log_dir: Path | None = None) -> list[str]:
     """docker run, detached and read-only: loopback publish only, every artefact and the
-    container config mounted read-only, and /logs the one writable mount when log_dir is given."""
-    argv = ["docker", "run", "-d", "--name", name, "--read-only", "--tmpfs", "/tmp",
+    container config mounted read-only, /logs the one writable mount when log_dir is given,
+    and LIMITS always passed."""
+    argv = ["docker", "run", "-d", "--name", name, "--read-only", "--tmpfs", "/tmp", *LIMITS,
             "-p", f"127.0.0.1:{port}:{CONTAINER_PORT}", "-e", f"{CONFIG_VAR}={CONFIG_TARGET}"]
     if log_dir is not None:
         argv += ["-e", f"{LOG_DIR_VAR}={LOG_TARGET}"]
