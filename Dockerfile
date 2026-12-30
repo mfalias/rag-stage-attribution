@@ -2,7 +2,7 @@
 # The base is pinned by its index digest; the ARG is redeclared after FROM so the same
 # reference is recorded as BASE_IMAGE_DIGEST (D3). CODE_COMMIT comes from the build
 # argument (D2): build only from a clean tree. No provider key is set in any layer.
-ARG BASE_IMAGE=python:3.13.9-slim@sha256:326df678c20c78d465db501563f3492d17c42a4afe33a1f2bf5406a1d56b0e86
+ARG BASE_IMAGE=python:3.14.11-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 FROM ${BASE_IMAGE}
 ARG BASE_IMAGE
 ARG CODE_COMMIT

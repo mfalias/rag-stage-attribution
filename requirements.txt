@@ -14,7 +14,7 @@
 # backed out; that is what this file exists to prevent recurring.
 # The lint tools are pinned apart, in requirements-lint.txt (README, "Lint and type check").
 #
-#   python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt
+#   python3.14 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt
 #   .venv/bin/python scripts/embed_corpus.py run --queries <dev-only query file> --out-dir <new directory>
 
 numpy==2.3.5
@@ -48,6 +48,7 @@ pytest==9.2.0
 # pip itself is not pinned. Test 74 checks that these pins match .venv and cover their
 # own requirements.
 # certifi and filelock raised on 2026-12-22 under the 2026-12-15 security review.
+# 2026-12-30: .venv and the base image moved from Python 3.13.9 to 3.14.11; no package pin changed.
 PyYAML==6.0.3
 Pygments==2.21.0
 annotated-doc==0.0.7
