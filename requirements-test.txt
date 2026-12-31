@@ -1,0 +1,17 @@
+# Test tools only, pinned exactly but not hashed. The image does not install them. The suite
+# reaches no network, and `pytest` is what `make`-less repos here run directly.
+#
+# Installed into .venv/ after the lock (requirements.txt), in a command of its own: one hash
+# makes pip require hashes for everything in the same command.
+#
+#   .venv/bin/python -m pip install --no-deps -r requirements-test.txt
+#   .venv/bin/python -m pip check
+#
+# Test 74c checks that these pins match .venv, cover their own requirements together with the
+# lock, and are not in the lock.
+pytest==9.2.0
+
+# What pytest needs that the lock does not hold.
+iniconfig==2.3.0
+pluggy==1.6.0
+Pygments==2.21.0

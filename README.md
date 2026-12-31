@@ -35,15 +35,17 @@ Run everything from the repository root. The corpus is not stored here. The fetc
 script downloads it and needs no account or API key.
 
 ```
-python3 -m venv .venv                                   # once
-.venv/bin/python -m pip install -r requirements.txt
+python3.14 -m venv .venv                                # once
+.venv/bin/python -m pip install --require-hashes --no-deps --only-binary=:all: -r requirements.txt
+.venv/bin/python -m pip install --no-deps -r requirements-test.txt
+.venv/bin/python -m pip check
 
 .venv/bin/python scripts/fetch_corpus.py fetch     # download, extract, write the manifest
 .venv/bin/python scripts/fetch_corpus.py verify    # recheck every checksum, non-zero on drift
 ```
 
 Use `.venv/bin/python` as shown, not a bare `python3`. The exact package versions
-matter, and `requirements.txt` says why.
+matter, and `requirements.in` says why.
 
 To check the queries and rebuild the lists of documents that were labelled:
 

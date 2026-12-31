@@ -15,7 +15,7 @@ ENV BASE_IMAGE_DIGEST=${BASE_IMAGE} \
 
 WORKDIR /app
 COPY requirements.txt /app/requirements.txt
-RUN python -m pip install --no-deps -r /app/requirements.txt && python -m pip check
+RUN python -m pip install --require-hashes --no-deps --only-binary=:all: -r /app/requirements.txt && python -m pip check
 
 # Only the scripts the endpoint imports, by name (test 71 holds this list to the import closure).
 COPY scripts/embeddings.py scripts/endpoint_app.py scripts/endpoint_guard.py \
