@@ -181,6 +181,8 @@ same count. Row order is bound by the query bound digest, not by the order of
 
 *Annotation, 2026-12-30, MF's ruling of 2026-12-30: run requires --log-dir.* `run` in `scripts/endpoint_container.py` now refuses without `--log-dir`, before any docker call and before `container-config.json` is written, so `/logs` is always mounted. The reason: a container started without it exited with "refusing to start: ENDPOINT_LOG_DIR is not set", seen 2026-12-30. The text above is not edited.
 
+*Annotation, 2026-12-31, MF's rulings of 2026-12-31: the hash lock.* `requirements.txt` is now a hash lock, compiled from `requirements.in` by `pip-compile` (pip-tools 7.7.0). It holds the runtime packages only, 33 pins, with the runtime versions unchanged. The image installs it with `--require-hashes --no-deps --only-binary=:all:`. The test tools moved to `requirements-test.txt`, pinned exactly and without hashes. The tests for this were committed at `f0dc052` and the lock at `77851f1`. The latest host-against-container transcript (§6, annotation of 2026-12-23) predates the lock, and its rerun is pending. The text above is not edited.
+
 ## 4. The prediction
 
 For each transcript query, per system and per k, the prediction is the ordered list of
