@@ -1,6 +1,6 @@
-"""Step 7: the image definition (tests 68 to 77, with 68a and 71a).
+"""Step 7: the image definition (tests 68 to 77, with 68a, 71a and 74a to 74c).
 
-These read the Dockerfile, .dockerignore and requirements.txt as text, and the running
+These read the Dockerfile, .dockerignore and the requirements files as text, and the running
 interpreter's installed distribution metadata. Test 71 imports endpoint_app in a
 subprocess to list the scripts it loads; test 71a parses only the scripts the Dockerfile
 copies. No test builds or runs an image, and nothing under data/, runs/ or judging/ is read.
@@ -11,6 +11,7 @@ from __future__ import annotations
 import ast
 import json
 import os
+import re
 import subprocess
 import sys
 from importlib import metadata
@@ -23,13 +24,17 @@ REPO = Path(__file__).resolve().parent.parent
 SCRIPTS = REPO / "scripts"
 DOCKERFILE = REPO / "Dockerfile"
 DOCKERIGNORE = REPO / ".dockerignore"
-REQUIREMENTS = REPO / "requirements.txt"
+REQUIREMENTS = REPO / "requirements.txt"  # the compiled lock
+REQUIREMENTS_IN = REPO / "requirements.in"
+REQUIREMENTS_TEST = REPO / "requirements-test.txt"
 sys.path.insert(0, str(SCRIPTS))
 import endpoint_guard as eg  # noqa: E402
 
 BASE_IMAGE = ("python:3.14.11-slim@sha256:"
               "6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0")
 ENTRYPOINT = ["python", "/app/scripts/endpoint_app.py", "--host", "0.0.0.0", "--port", "8000"]
+INSTALL_FLAGS = "--require-hashes --no-deps --only-binary=:all:"
+_HASH = re.compile(r"sha256:[0-9a-f]{64}")
 
 
 def _instructions() -> list[tuple[str, str]]:
@@ -106,7 +111,7 @@ def test_70_requirements_are_copied_to_app_and_installed_no_deps_then_checked():
     ins = _instructions()
     copy = ins.index(("COPY", "requirements.txt /app/requirements.txt"))
     runs = [i for i, (k, r) in enumerate(ins)
-            if k == "RUN" and "pip install --no-deps -r /app/requirements.txt" in r]
+            if k == "RUN" and f"pip install {INSTALL_FLAGS} -r /app/requirements.txt" in r]
     assert len(runs) == 1 and runs[0] > copy
     assert "pip check" in ins[runs[0]][1]
 
@@ -168,16 +173,33 @@ def test_73_dockerignore_excludes_everything_then_admits_only_what_is_copied():
     assert admitted == {"requirements.txt"} | {f"scripts/{n}" for n in _copied_scripts()}
 
 
-def _pins() -> dict[str, tuple[str, str]]:
-    pins = {}
-    for line in REQUIREMENTS.read_text(encoding="utf-8").splitlines():
-        line = line.split("#", 1)[0].strip()
-        if not line:
+def _entries(path: Path) -> dict[str, tuple[str, str, list[str]]]:
+    """{canonical name: (name, version, hashes)} per requirement; comments and blanks
+    skipped, backslash continuations joined."""
+    entries, buf = {}, ""
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if line.endswith("\\"):
+            buf += line[:-1].strip() + " "
             continue
-        name, sep, version = line.partition("==")
-        assert sep, "every requirement is an exact == pin"
-        pins[canonicalize_name(name.strip())] = (name.strip(), version.strip())
-    return pins
+        logical, buf = (buf + line).strip(), ""
+        if not logical:
+            continue
+        text, *hashes = re.split(r"\s+--hash=", logical)
+        requirement = Requirement(text)
+        specs = list(requirement.specifier)
+        assert len(specs) == 1 and specs[0].operator == "==" and "*" not in specs[0].version, (
+            "every requirement is an exact == pin")
+        canonical = canonicalize_name(requirement.name)
+        assert canonical not in entries, "every distribution is pinned once"
+        entries[canonical] = (requirement.name, specs[0].version, hashes)
+    assert not buf, "the file ends inside a continuation"
+    return entries
+
+
+def _pins(path: Path = REQUIREMENTS) -> dict[str, tuple[str, str]]:
+    return {canonical: (name, version)
+            for canonical, (name, version, _) in _entries(path).items()}
 
 
 def test_74_pins_match_installed_versions_and_close_over_their_requirements():
@@ -193,6 +215,43 @@ def test_74_pins_match_installed_versions_and_close_over_their_requirements():
                 continue
             if canonicalize_name(requirement.name) not in pins:
                 unpinned.add(canonicalize_name(requirement.name))
+    assert wrong == []
+    assert sorted(unpinned) == []
+
+
+def test_74a_every_pin_in_the_lock_has_a_sha256_hash():
+    entries = _entries(REQUIREMENTS)
+    assert entries
+    bare = [canonical for canonical, (_, _, hashes) in sorted(entries.items())
+            if not hashes or not all(_HASH.fullmatch(h) for h in hashes)]
+    assert bare == []
+
+
+def test_74b_the_direct_pins_match_the_lock():
+    direct, lock = _pins(REQUIREMENTS_IN), _pins()
+    assert direct
+    differ = [canonical for canonical, (_, version) in sorted(direct.items())
+              if canonical not in lock or lock[canonical][1] != version]
+    assert differ == []
+
+
+def test_74c_the_test_pins_are_installed_complete_and_separate_from_the_lock():
+    # Exact pins are asserted in _entries. Complete: every requirement is pinned here or in the lock.
+    pins, lock = _pins(REQUIREMENTS_TEST), _pins()
+    assert "pytest" in pins
+    assert sorted(set(pins) & set(lock)) == []
+    wrong, unpinned = [], set()
+    for canonical, (name, version) in sorted(pins.items()):
+        dist = metadata.distribution(name)
+        if dist.version != version:
+            wrong.append(canonical)
+        for spec in dist.requires or []:
+            requirement = Requirement(spec)
+            if requirement.marker is not None and not requirement.marker.evaluate({"extra": ""}):
+                continue
+            required = canonicalize_name(requirement.name)
+            if required not in pins and required not in lock:
+                unpinned.add(required)
     assert wrong == []
     assert sorted(unpinned) == []
 

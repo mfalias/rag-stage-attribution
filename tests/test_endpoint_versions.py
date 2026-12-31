@@ -1,4 +1,4 @@
-"""Step 6: the version report (tests 57 to 67, with 59a and 60a).
+"""Step 6: the version report (tests 57 to 67, with 59a, 59b and 60a).
 
 Synthetic fixtures only: a requirements file under tmp_path with placeholder distribution
 names, environ dicts, and a fake numpy build config that carries directory strings. No test
@@ -41,6 +41,17 @@ FAKE_NUMPY = {"Build Dependencies": {"blas": _backend("fixture-blas", "1.2.3"),
 REQUIREMENTS = ("# fixture requirements\nalpha-dist==1.0.0\nbravo_dist==2.0\n\n"
                 "charlie==3.1.4  # trailing\n")
 INSTALLED = {"alpha-dist": "1.0.0", "bravo_dist": "2.0", "charlie": "3.1.4"}
+# The shape pip-compile --generate-hashes writes: continuations, hash lines, via comments.
+HASHED = ("# compiled fixture\n"
+          "alpha-dist==1.0.0 \\\n"
+          "    --hash=sha256:" + "ab" * 32 + " \\\n"
+          "    --hash=sha256:" + "cd" * 32 + "\n"
+          "    # via -r requirements.in\n"
+          "charlie==3.1.4 ; python_version >= \"3\" \\\n"
+          "    --hash=sha256:" + "ef" * 32 + "\n"
+          "    # via\n"
+          "    #   -r requirements.in\n"
+          "    #   alpha-dist\n")
 
 
 def make_record(tmp_path, monkeypatch, *, environ=None, installed=INSTALLED,
@@ -95,6 +106,12 @@ def test_59_packages_follow_the_requirements_file_in_order(tmp_path, monkeypatch
 def test_59a_a_missing_distribution_is_null(tmp_path, monkeypatch):
     installed = {k: v for k, v in INSTALLED.items() if k != "charlie"}
     assert make_record(tmp_path, monkeypatch, installed=installed)["packages"]["charlie"] is None
+
+
+def test_59b_hash_lines_and_via_comments_add_no_names(tmp_path, monkeypatch):
+    record = make_record(tmp_path, monkeypatch, requirements=HASHED)
+    assert ev.requirement_names(tmp_path / "requirements.txt") == ["alpha-dist", "charlie"]
+    assert list(record["packages"].items()) == [("alpha-dist", "1.0.0"), ("charlie", "3.1.4")]
 
 
 def test_60_only_the_backend_name_and_version_are_kept(tmp_path, monkeypatch):
